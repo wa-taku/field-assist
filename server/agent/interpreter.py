@@ -1,0 +1,214 @@
+"""1つのルームの通訳。「誰の声を、何語に」の組ごとに翻訳を動かす。"""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from livekit import rtc
+from livekit.agents.beta.translation import (
+    TranslationModel,
+    TranslationRoomOptions,
+    TranslationSession,
+)
+from livekit.agents.voice.room_io import AudioInputOptions, AudioOutputOptions
+
+from . import captions
+from .captions import CaptionBuilder
+from .glossary import Glossary
+
+log = logging.getLogger("interpreter")
+
+LANGUAGES = ("ja", "en", "zh")
+RETRY_SECONDS = (2, 5, 10, 30)
+
+
+@dataclass(frozen=True)
+class Pair:
+    speaker: str
+    track_sid: str
+    source: str
+    target: str
+
+
+@dataclass(frozen=True)
+class Person:
+    identity: str
+    language: str
+    microphone: str | None  # マイクのトラックID。まだ公開していなければNone
+
+
+def required_pairs(people: list[Person]) -> set[Pair]:
+    """必要な翻訳。同じ言語を聞く人が何人いても、1つの訳を共有する。"""
+    return {
+        Pair(p.identity, p.microphone, p.language, other.language)
+        for p in people if p.microphone
+        for other in people if other.identity != p.identity and other.language != p.language}
+
+
+def track_name(pair: Pair) -> str:
+    """アプリはこの名前から、自分が聞くべき翻訳音声を見つける。"""
+    return f"tr|{pair.speaker}|{pair.target}"
+
+
+class Interpreter:
+    def __init__(self, room: rtc.Room, glossary: Glossary, engine: str,
+                 create_model: Callable[[str, str, Glossary], TranslationModel]) -> None:
+        self._room, self._glossary, self._engine = room, glossary, engine
+        self._create_model = create_model
+        self._enabled = True
+        self._sessions: dict[Pair, TranslationSession] = {}
+        self._failures: dict[Pair, int] = {}
+        self._waiting: set[Pair] = set()  # 失敗後、再試行を待っている組
+        self._changed = asyncio.Event()
+        self._tasks: set[asyncio.Task] = set()
+        self._session_count = 0
+        self._closing = False
+
+    # ---- 外から呼ぶもの ----
+
+    def start(self) -> None:
+        for event in ("participant_connected", "participant_disconnected", "track_published",
+                      "track_unpublished", "participant_attributes_changed"):
+            self._room.on(event, lambda *_: self._changed.set())
+        self._room.local_participant.register_rpc_method("set_translation", self._set_translation)
+        self._changed.set()
+        self._spawn(self._run())
+
+    async def aclose(self) -> None:
+        self._closing = True
+        for task in list(self._tasks):
+            task.cancel()
+        sessions, self._sessions = list(self._sessions.values()), {}
+        await asyncio.gather(*(s.aclose() for s in sessions), return_exceptions=True)
+
+    # ---- 内部 ----
+
+    async def _run(self) -> None:
+        """状況が変わるたびに、動いている翻訳を必要なものに合わせる。"""
+        while True:
+            await self._changed.wait()
+            self._changed.clear()
+            try:
+                await self._reconcile()
+                await self._publish_state()
+            except Exception:  # 一時的な失敗で通訳全体を止めない
+                log.exception("reconcile failed")
+                await asyncio.sleep(1)
+                self._changed.set()
+
+    def _people(self) -> list[Person]:
+        people = []
+        for p in self._room.remote_participants.values():
+            language = p.attributes.get("language")
+            if p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD or language not in LANGUAGES:
+                continue
+            mic = next((t.sid for t in p.track_publications.values()
+                        if t.source == rtc.TrackSource.SOURCE_MICROPHONE), None)
+            people.append(Person(p.identity, language, mic))
+        return people
+
+    async def _set_translation(self, data: rtc.RpcInvocationData) -> str:
+        if data.payload not in ("on", "off"):
+            raise rtc.RpcError(1400, "payload must be on or off")
+        self._enabled = data.payload == "on"
+        self._changed.set()
+        return data.payload
+
+    async def _reconcile(self) -> None:
+        wanted = required_pairs(self._people()) if self._enabled else set()
+        for pair in [p for p in self._sessions if p not in wanted]:
+            await self._sessions.pop(pair).aclose()
+        # LiveKitの部品は、終わった翻訳の音声トラックを残す。残っているとアプリが訳を待ち続け、
+        # 原音に戻らないため、ここで取り下げる
+        speaking = {track_name(p) for p in self._sessions}
+        for publication in list(self._room.local_participant.track_publications.values()):
+            if publication.name not in speaking:
+                await self._room.local_participant.unpublish_track(publication.sid)
+        self._waiting &= wanted
+        self._failures = {p: n for p, n in self._failures.items() if p in wanted}
+        for pair in wanted - self._sessions.keys() - self._waiting:
+            try:
+                await self._start(pair)
+            except Exception:
+                log.exception("failed to start a translation")
+                self._retry_later(pair)
+
+    async def _start(self, pair: Pair) -> None:
+        self._session_count += 1
+        builder = CaptionBuilder(
+            key=f"{self._room.local_participant.sid}-{self._session_count}", speaker=pair.speaker,
+            source_language=pair.source, language=pair.target, glossary=self._glossary,
+            send=self._send_caption, now=asyncio.get_running_loop().time)
+        session = TranslationSession(
+            model=self._create_model(pair.source, pair.target, self._glossary))
+
+        def on_translated(event) -> None:
+            self._failures.pop(pair, None)  # 訳が出たので、次に失敗しても短い間隔から再試行する
+            builder.on_translation(event.transcript, event.is_final)
+
+        def on_close(_) -> None:
+            if not self._closing and self._sessions.get(pair) is session:
+                del self._sessions[pair]
+                self._retry_later(pair)
+                self._changed.set()
+
+        session.on("user_input_transcribed", lambda e: builder.on_source(e.transcript, e.is_final))
+        session.on("translation_transcribed", on_translated)
+        session.on("close", on_close)
+        self._sessions[pair] = session
+        try:
+            await session.start(room=self._room, room_options=TranslationRoomOptions(
+                track=pair.track_sid,
+                audio_input=AudioInputOptions(pre_connect_audio=False),
+                audio_output=AudioOutputOptions(track_name=track_name(pair)),
+                text_output=False,  # 発言者・言語・用語を含めた独自の字幕を送る
+                close_on_disconnect=False))
+        except BaseException:
+            self._sessions.pop(pair, None)
+            raise
+        log.info("translation started: %s -> %s", pair.source, pair.target)
+
+    def _retry_later(self, pair: Pair) -> None:
+        n = self._failures.get(pair, 0)
+        self._failures[pair] = n + 1
+        self._waiting.add(pair)
+
+        async def wait() -> None:
+            await asyncio.sleep(RETRY_SECONDS[min(n, len(RETRY_SECONDS) - 1)])
+            self._waiting.discard(pair)
+            self._changed.set()
+
+        self._spawn(wait())
+
+    async def _publish_state(self) -> None:
+        """アプリに表示する翻訳の状態。"""
+        if not self._enabled:
+            state = "off"
+        elif self._waiting:
+            state = "error"
+        elif self._sessions:
+            state = "on"
+        else:
+            state = "idle"
+        await self._room.local_participant.set_attributes(
+            {"translation": state, "engine": self._engine})
+
+    def _send_caption(self, caption: captions.Caption) -> None:
+        # 送る順番が入れ替わらないよう、内容はここで確定させる
+        payload = captions.encode(caption)
+        self._spawn(self._room.local_participant.publish_data(
+            payload, reliable=True, topic=captions.TOPIC))
+
+    def _spawn(self, coro) -> None:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+
+        def done(t: asyncio.Task) -> None:
+            self._tasks.discard(t)
+            if not t.cancelled() and t.exception():
+                log.error("background task failed", exc_info=t.exception())
+
+        task.add_done_callback(done)
+
+

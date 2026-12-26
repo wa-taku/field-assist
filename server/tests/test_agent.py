@@ -1,0 +1,92 @@
+import json
+
+from agent.captions import CaptionBuilder, encode
+from agent.glossary import Glossary
+from agent.interpreter import Pair, Person, required_pairs
+from agent.main import GLOSSARY
+from agent.models import GlossaryTranslationModel, _GlossarySession
+
+GLOSSARY = Glossary.load(GLOSSARY)
+
+
+def test_glossary_finds_terms_and_prefers_the_longest():
+    found = GLOSSARY.find("冷却水ポンプのオイルシールから漏れ。締め付けトルクは？", "ja", "en")
+    assert [f["target"] for f in found] == ["tightening torque", "oil seal", "cooling water pump"]
+    assert GLOSSARY.find("Two Check-Valves are open.", "en", "zh") == [
+        {"source": "check valve", "target": "止回阀"}]
+    pump = {"ja": "ポンプ", "en": "pump"}
+    big = {"ja": "冷却水ポンプ", "en": "cooling water pump"}
+    assert Glossary([pump, big]).find("冷却水ポンプ", "ja", "en") == [
+        {"source": "冷却水ポンプ", "target": "cooling water pump"}]
+
+
+def test_instruction_lists_both_directions():
+    assert 'Always translate "配電盤" as "distribution board".' in GLOSSARY.instruction("ja", "en")
+    assert 'Always translate "distribution board" as "配電盤".' in GLOSSARY.instruction("en", "ja")
+    assert 'Keep "Modbus" untranslated.' in GLOSSARY.instruction("ja", "zh")
+    assert Glossary([]).instruction("ja", "en") is None
+
+
+async def test_glossary_reaches_the_gemini_connection():
+    model = GlossaryTranslationModel(instruction="G", target_language="zh-Hans", api_key="x",
+                                     model="gemini-4-live-translate", echo_target_language=True)
+    session = object.__new__(_GlossarySession)
+    session._model, session._opts = model, model._opts
+    config = session._build_connect_config()
+    assert config.system_instruction == "G"
+    assert config.translation_config.target_language_code == "zh-Hans"
+    assert config.translation_config.echo_target_language is True
+
+
+def builder():
+    sent, clock = [], [0.0]
+    b = CaptionBuilder(key="k", speaker="u1", source_language="ja", language="en",
+                       glossary=GLOSSARY, send=lambda c: sent.append(json.loads(encode(c))),
+                       now=lambda: clock[0])
+    return b, sent, clock
+
+
+def test_translation_is_attached_to_its_source():
+    b, sent, _ = builder()
+    b.on_source("配電盤", False)
+    b.on_source("配電盤を開けて", True)
+    b.on_translation("Open", False)
+    b.on_source("次です", True)  # 訳が終わる前に次の話が始まる
+    b.on_translation("Open the distribution board", True)
+    b.on_translation("Next", True)
+    last = {c["id"]: c for c in sent}
+    assert (last["k-1"]["source"], last["k-1"]["translation"]) == (
+        "配電盤を開けて", "Open the distribution board")
+    assert (last["k-2"]["source"], last["k-2"]["translation"]) == ("次です", "Next")
+    assert last["k-1"]["terms"] == [{"source": "配電盤", "target": "distribution board"}]
+    assert (last["k-1"]["speaker"], last["k-1"]["language"]) == ("u1", "en")
+
+
+def test_untranslated_source_does_not_shift_later_captions():
+    b, sent, clock = builder()
+    b.on_source("えーと", True)
+    clock[0] = 20
+    b.on_source("止めて", True)
+    b.on_translation("Stop", True)
+    last = {c["id"]: c for c in sent}
+    assert last["k-1"]["translation"] == ""
+    assert (last["k-2"]["source"], last["k-2"]["translation"]) == ("止めて", "Stop")
+
+
+def test_translation_without_source_is_still_shown():
+    b, sent, _ = builder()
+    b.on_translation("", True)
+    assert sent == []
+    b.on_translation("Hello", True)
+    assert (sent[-1]["source"], sent[-1]["translation"]) == ("", "Hello")
+
+
+def test_required_pairs():
+    worker = Person("w", "ja", "TR_w")
+    a, b, c = Person("a", "en", "TR_a"), Person("b", "en", "TR_b"), Person("c", "zh", "TR_c")
+    assert required_pairs([worker]) == set()
+    assert required_pairs([worker, a]) == {Pair("w", "TR_w", "ja", "en"), Pair("a", "TR_a", "en", "ja")}
+    assert len(required_pairs([worker, a, b])) == 3  # 同じ言語の支援者は訳を共有
+    assert len(required_pairs([worker, a, c])) == 6
+    assert required_pairs([worker, Person("d", "ja", "TR_d")]) == set()  # 同じ言語なら訳さない
+    assert required_pairs([worker, Person("a", "en", None)]) == {Pair("w", "TR_w", "ja", "en")}
