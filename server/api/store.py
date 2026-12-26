@@ -1,5 +1,6 @@
 """配信と参加者の状態をPostgreSQLで管理する。"""
 
+import contextlib
 import uuid
 from pathlib import Path
 
@@ -39,6 +40,13 @@ class Store:
 
     async def close(self) -> None:
         await self._pool.close()
+
+    @contextlib.asynccontextmanager
+    async def exclusive(self, broadcast_id: str):
+        """同じ配信に対する処理を、APIが複数動いていても1つずつにする。"""
+        async with self._pool.connection() as c:
+            await c.execute("SELECT pg_advisory_xact_lock(7002, hashtext(%s))", (broadcast_id,))
+            yield
 
     @property
     def _params(self) -> dict:

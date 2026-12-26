@@ -244,6 +244,21 @@ async def test_webhook_needs_a_valid_signature(world):
     assert r.status_code == 401
 
 
+async def test_sweep_calls_the_translator_again(world, monkeypatch):
+    monkeypatch.setattr("api.main.SWEEP_SECONDS", 0)
+    worker, a = await world.user("作業者"), await world.user("A")
+    broadcast = await worker.broadcast()
+    world.livekit.present[broadcast] = {worker.id}
+    await sweep(world.app.state.store, world.livekit)
+    assert world.livekit.translators == []  # 支援者がいない間は翻訳を動かさない
+    await a.join(broadcast)
+    await a.connect(broadcast, "PA_2")
+    world.livekit.present[broadcast].add(a.id)
+    world.livekit.translators.clear()
+    await sweep(world.app.state.store, world.livekit)
+    assert world.livekit.translators == [broadcast]
+
+
 @pytest.mark.parametrize("world", [{"reconnect_seconds": 1}], indirect=True)
 async def test_sweep_ends_broadcasts_when_notices_are_lost(world, monkeypatch):
     monkeypatch.setattr("api.main.SWEEP_SECONDS", 0)

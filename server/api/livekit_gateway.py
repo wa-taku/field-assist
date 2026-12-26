@@ -1,10 +1,13 @@
 """LiveKitの操作をまとめた部分。"""
 
 import datetime
+import time
 
 from livekit import api
 
 from .config import Config
+
+ARRIVAL_SECONDS = 20  # 呼んだ翻訳エージェントが入室するまで待つ時間
 
 # ボタンは画面を選ぶだけ。実際に送れるものは、ここで決めた権限で制限される
 SOURCES = {"broadcaster": ["camera", "microphone"], "supporter": ["microphone"]}
@@ -45,11 +48,18 @@ class LiveKitGateway:
                 raise
 
     async def ensure_translator(self, room: str) -> None:
-        """翻訳エージェントがまだいなければ呼ぶ。"""
+        """翻訳エージェントがいなければ呼ぶ。同時に2つ呼ばないよう、排他して使うこと。"""
         name = self._config.agent_name
+        response = await self._api.room.list_participants(api.ListParticipantsRequest(room=room))
+        if any(p.kind == api.ParticipantInfo.Kind.AGENT for p in response.participants):
+            return
         for d in await self._api.agent_dispatch.list_dispatch(room):
-            if d.agent_name == name and not d.state.deleted_at:
+            if d.agent_name != name or d.state.deleted_at:
+                continue
+            if time.time() - d.state.created_at / 1e9 < ARRIVAL_SECONDS:
                 return
+            # エージェントが途中で落ちると、呼び出しの記録だけが残る。消して呼び直す
+            await self._api.agent_dispatch.delete_dispatch(d.id, room)
         await self._api.agent_dispatch.create_dispatch(
             api.CreateAgentDispatchRequest(agent_name=name, room=room))
 

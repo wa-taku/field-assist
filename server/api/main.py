@@ -53,13 +53,23 @@ class Broadcast(BaseModel):
     available: bool  # falseなら「対応中」
 
 
+async def call_translator(store: Store, livekit: LiveKitGateway, broadcast_id: str) -> None:
+    async with store.exclusive(broadcast_id):
+        await livekit.ensure_translator(broadcast_id)
+
+
 async def sweep(store: Store, livekit: LiveKitGateway) -> None:
-    """LiveKitからの通知が届かなかった場合も含めて、終わった配信を片付ける。"""
+    """通知が届かなかった場合も含めて、終わった配信を片付け、いなくなった翻訳を呼び直す。"""
     rooms = await livekit.rooms()
     for broadcast_id, users in (await store.joined_since(SWEEP_SECONDS)).items():
         present = await livekit.participants(broadcast_id) if broadcast_id in rooms else set()
         for user_id in users - present:
             await store.leave(broadcast_id, user_id)
+        if len(users & present) > 1:
+            try:
+                await call_translator(store, livekit, broadcast_id)
+            except Exception:
+                log.exception("failed to dispatch the translator")
     for broadcast_id in await store.abandoned():
         if await store.end(broadcast_id, "abandoned"):
             await livekit.delete_room(broadcast_id)
@@ -140,7 +150,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None) -> FastAPI
             raise HTTPException(409, "broadcast_busy") from None
         if role == "supporter":
             try:
-                await gateway.ensure_translator(broadcast_id)
+                await call_translator(store, gateway, broadcast_id)
             except Exception:
                 # 翻訳がなくても映像と音声はつなぐ。アプリは翻訳なしと表示する
                 log.exception("failed to dispatch the translator")
