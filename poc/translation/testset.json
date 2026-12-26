@@ -1,0 +1,39 @@
+{
+  "note": "架空の作業会話。negationは、否定の意味が残るべき文ならtrue。",
+  "units": {
+    "N·m": {"ja": ["ニュートンメートル", "N·m", "Nm"], "en": ["newton meter", "newton metre", "N·m", "Nm"], "zh": ["牛米", "牛顿米", "N·m", "Nm"]},
+    "MPa": {"ja": ["メガパスカル", "MPa"], "en": ["megapascal", "MPa"], "zh": ["兆帕", "MPa"]},
+    "V": {"ja": ["ボルト", "V"], "en": ["volt", "V"], "zh": ["伏", "V"]},
+    "min": {"ja": ["分"], "en": ["minute", "min"], "zh": ["分钟", "分"]},
+    "mm": {"ja": ["ミリ", "mm"], "en": ["millimeter", "millimetre", "mm"], "zh": ["毫米", "mm"]},
+    "deg": {"ja": ["度", "°C"], "en": ["degree", "°C"], "zh": ["度", "°C"]},
+    "rpm": {"ja": ["回転", "rpm"], "en": ["revolutions per minute", "rpm"], "zh": ["转", "rpm"]}
+  },
+  "items": [
+    {"id": "t01", "terms": ["distribution_board", "circuit_breaker"], "ja": "配電盤の遮断器を切ってください。", "en": "Please turn off the circuit breaker in the distribution board.", "zh": "请断开配电柜里的断路器。"},
+    {"id": "t02", "terms": ["pressure_gauge"], "ja": "圧力計の値を読み上げてください。", "en": "Please read out the value on the pressure gauge.", "zh": "请读出压力表的数值。"},
+    {"id": "t03", "terms": ["bearing", "grease"], "ja": "軸受にグリースを塗ってください。", "en": "Please apply grease to the bearing.", "zh": "请给轴承涂抹润滑脂。"},
+    {"id": "t04", "terms": ["inverter"], "ja": "インバーターの表示を見せてください。", "en": "Please show me the display on the inverter.", "zh": "请让我看一下变频器的显示屏。"},
+    {"id": "t05", "terms": ["flange", "gasket"], "ja": "フランジのガスケットを交換します。", "en": "I will replace the gasket on the flange.", "zh": "我来更换法兰的垫片。"},
+    {"id": "t06", "terms": ["voltage_detector", "terminal_block"], "ja": "検電器で端子台を確認しました。", "en": "I checked the terminal block with the voltage detector.", "zh": "我用验电器检查了端子排。"},
+    {"id": "t07", "terms": ["check_valve"], "ja": "逆止弁の向きが逆に見えます。", "en": "The check valve looks like it is installed backwards.", "zh": "止回阀看起来装反了。"},
+    {"id": "t08", "terms": ["cooling_water_pump", "oil_seal"], "ja": "冷却水ポンプのオイルシールから漏れています。", "en": "The oil seal on the cooling water pump is leaking.", "zh": "冷却水泵的油封在漏。"},
+    {"id": "t09", "terms": ["modbus"], "ja": "Modbusの通信ケーブルを抜いてください。", "en": "Please unplug the Modbus communication cable.", "zh": "请拔下Modbus通信电缆。"},
+    {"id": "n01", "terms": ["tightening_torque"], "numbers": [[35, "N·m"]], "ja": "締付トルクは35ニュートンメートルです。", "en": "The tightening torque is 35 newton meters.", "zh": "拧紧力矩是35牛米。"},
+    {"id": "n02", "numbers": [[0.6, "MPa"]], "ja": "圧力を0.6メガパスカルまで上げてください。", "en": "Please raise the pressure to 0.6 megapascals.", "zh": "请把压力升到0.6兆帕。"},
+    {"id": "n03", "numbers": [[200, "V"], [3, null], [5, null]], "ja": "200ボルトの端子は3番と5番です。", "en": "The 200-volt terminals are number 3 and number 5.", "zh": "200伏的端子是3号和5号。"},
+    {"id": "n04", "numbers": [[15, "min"]], "ja": "15分ごとに温度を記録してください。", "en": "Please record the temperature every 15 minutes.", "zh": "请每15分钟记录一次温度。"},
+    {"id": "n05", "numbers": [[0.05, "mm"]], "ja": "すき間は0.05ミリメートル以下にしてください。", "en": "Please keep the gap at 0.05 millimeters or less.", "zh": "请把间隙控制在0.05毫米以下。"},
+    {"id": "n06", "numbers": [[80, "deg"]], "ja": "温度が80度を超えたら、すぐに止めてください。", "en": "If the temperature goes above 80 degrees, stop immediately.", "zh": "如果温度超过80度，请立即停机。"},
+    {"id": "n07", "numbers": [[1500, "rpm"]], "ja": "回転数は毎分1500回転です。", "en": "The speed is 1500 revolutions per minute.", "zh": "转速是每分钟1500转。"},
+    {"id": "n08", "numbers": [[12000, null]], "ja": "部品の在庫は1万2千個です。", "en": "We have 12,000 parts in stock.", "zh": "零件库存有1万2千个。"},
+    {"id": "p01", "negation": true, "ja": "まだ電源を入れないでください。", "en": "Do not turn on the power yet.", "zh": "先不要接通电源。"},
+    {"id": "p02", "negation": true, "ja": "このボルトは緩めてはいけません。", "en": "You must not loosen this bolt.", "zh": "这个螺栓不能松开。"},
+    {"id": "p03", "negation": true, "terms": ["safety_valve"], "ja": "安全弁には絶対に触らないでください。", "en": "Never touch the safety valve.", "zh": "绝对不要触碰安全阀。"},
+    {"id": "p04", "ja": "この配線は外しても大丈夫です。", "en": "It is fine to disconnect this wire.", "zh": "这根线可以拆下来。"},
+    {"id": "p05", "negation": true, "ja": "圧力が下がるまで、バルブを開けないでください。", "en": "Do not open the valve until the pressure drops.", "zh": "压力降下来之前，不要打开阀门。"},
+    {"id": "p06", "negation": true, "terms": ["emergency_stop_button"], "ja": "非常停止ボタンは押していません。", "en": "I have not pressed the emergency stop button.", "zh": "我没有按急停按钮。"},
+    {"id": "x01", "negation": true, "terms": ["lockout_tagout", "distribution_board", "voltage_detector"], "numbers": [[200, "V"]], "ja": "ロックアウト・タグアウトが終わるまで、配電盤の扉を開けないでください。終わったら、200ボルトの端子に電圧がないことを検電器で確認してください。", "en": "Do not open the door of the distribution board until lockout tagout is complete. Once it is done, use the voltage detector to confirm there is no voltage on the 200-volt terminals.", "zh": "上锁挂牌完成之前，不要打开配电柜的门。完成后，请用验电器确认200伏端子上没有电压。"},
+    {"id": "x02", "negation": true, "terms": ["cooling_water_pump", "pressure_gauge", "flange", "torque_wrench"], "numbers": [[0.1, "MPa"]], "ja": "冷却水ポンプを止めて、圧力計が0.1メガパスカルを下回ったら、フランジのボルトを緩めてください。トルクレンチは使わないでください。", "en": "Stop the cooling water pump. When the pressure gauge drops below 0.1 megapascals, loosen the bolts on the flange. Do not use the torque wrench.", "zh": "请停止冷却水泵。压力表降到0.1兆帕以下后，松开法兰的螺栓。不要使用扭矩扳手。"}
+  ]
+}

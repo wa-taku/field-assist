@@ -1,0 +1,24 @@
+{
+  "note": "仮の用語集。現場の用語が決まったら差し替える。alsoは原文の字幕から用語を見つけるときの別表記。",
+  "terms": [
+    {"id": "distribution_board", "ja": "配電盤", "en": "distribution board", "zh": "配电柜"},
+    {"id": "circuit_breaker", "ja": "遮断器", "en": "circuit breaker", "zh": "断路器"},
+    {"id": "pressure_gauge", "ja": "圧力計", "en": "pressure gauge", "zh": "压力表"},
+    {"id": "safety_valve", "ja": "安全弁", "en": "safety valve", "zh": "安全阀"},
+    {"id": "check_valve", "ja": "逆止弁", "en": "check valve", "zh": "止回阀"},
+    {"id": "tightening_torque", "ja": "締付トルク", "en": "tightening torque", "zh": "拧紧力矩", "also": {"ja": ["締め付けトルク", "締付けトルク"]}},
+    {"id": "torque_wrench", "ja": "トルクレンチ", "en": "torque wrench", "zh": "扭矩扳手"},
+    {"id": "bearing", "ja": "軸受", "en": "bearing", "zh": "轴承", "also": {"ja": ["軸受け"]}},
+    {"id": "grease", "ja": "グリース", "en": "grease", "zh": "润滑脂", "also": {"ja": ["グリス"]}},
+    {"id": "inverter", "ja": "インバーター", "en": "inverter", "zh": "变频器", "also": {"ja": ["インバータ"]}},
+    {"id": "terminal_block", "ja": "端子台", "en": "terminal block", "zh": "端子排"},
+    {"id": "voltage_detector", "ja": "検電器", "en": "voltage detector", "zh": "验电器"},
+    {"id": "flange", "ja": "フランジ", "en": "flange", "zh": "法兰"},
+    {"id": "gasket", "ja": "ガスケット", "en": "gasket", "zh": "垫片"},
+    {"id": "oil_seal", "ja": "オイルシール", "en": "oil seal", "zh": "油封"},
+    {"id": "cooling_water_pump", "ja": "冷却水ポンプ", "en": "cooling water pump", "zh": "冷却水泵"},
+    {"id": "emergency_stop_button", "ja": "非常停止ボタン", "en": "emergency stop button", "zh": "急停按钮"},
+    {"id": "lockout_tagout", "ja": "ロックアウト・タグアウト", "en": "lockout tagout", "zh": "上锁挂牌"},
+    {"id": "modbus", "ja": "Modbus", "en": "Modbus", "zh": "Modbus", "also": {"ja": ["モドバス"]}}
+  ]
+}
