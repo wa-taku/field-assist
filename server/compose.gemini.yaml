@@ -1,0 +1,7 @@
+# 本物の翻訳を使うときに重ねる。先に gcloud auth application-default login を済ませておく
+services:
+  agent:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/google-credentials.json
+    volumes:
+      - ${GOOGLE_CREDENTIALS_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/google-credentials.json:ro

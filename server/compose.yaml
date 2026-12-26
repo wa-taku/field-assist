@@ -1,0 +1,77 @@
+# 手元のPCでサーバー一式を動かす。インターネットに公開する構成ではない
+x-server: &server
+  build: .
+  image: remote-assist-server
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: assist
+      POSTGRES_PASSWORD: assist # Dockerの中からだけ接続できる
+      POSTGRES_DB: assist
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: pg_isready -U assist
+      interval: 2s
+      retries: 15
+
+  livekit:
+    image: livekit/livekit-server:v1.14.1
+    restart: unless-stopped
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          node_ip: ${HOST_IP:?.env に HOST_IP を設定してください}
+          advertise_internal_ip: true # 同じDocker内のエージェントが直接つながるようにする
+        keys:
+          local: ${LIVEKIT_API_SECRET:?.env に LIVEKIT_API_SECRET を設定してください}
+        webhook:
+          api_key: local
+          urls:
+            - http://api:8000/v1/livekit/webhook
+
+  api:
+    <<: *server
+    command: uvicorn --factory api.main:app_from_env --host 0.0.0.0 --port 8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://assist:assist@postgres/assist
+      LIVEKIT_URL: ws://${HOST_IP}:7880
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: local
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      SESSION_SECRET: ${SESSION_SECRET:?.env に SESSION_SECRET を設定してください}
+      ACCESS_CODE: ${ACCESS_CODE:?.env に ACCESS_CODE を設定してください}
+      MAX_SUPPORTERS: ${MAX_SUPPORTERS:-1}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
+
+  agent:
+    <<: *server
+    command: python -m agent.main start
+    depends_on:
+      - livekit
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: local
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      TRANSLATION_ENGINE: ${TRANSLATION_ENGINE:-fake}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+
+volumes:
+  postgres:

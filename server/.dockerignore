@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!glossary.json
+!api
+!agent
+**/__pycache__
