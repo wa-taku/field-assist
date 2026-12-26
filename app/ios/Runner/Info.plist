@@ -34,6 +34,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>現場の映像を支援者に送るために使います。 / Used to send video from the site to your supporter. / 用于向支持人员发送现场画面。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>同じネットワークにあるサーバーや相手の端末と接続するために使います。 / Used to connect to a server or device on the same network. / 用于连接同一网络中的服务器或设备。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>会話と翻訳のために使います。 / Used for the conversation and its translation. / 用于通话和翻译。</string>
 	<key>UIBackgroundModes</key>

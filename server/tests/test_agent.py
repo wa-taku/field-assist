@@ -90,3 +90,19 @@ def test_required_pairs():
     assert len(required_pairs([worker, a, c])) == 6
     assert required_pairs([worker, Person("d", "ja", "TR_d")]) == set()  # 同じ言語なら訳さない
     assert required_pairs([worker, Person("a", "en", None)]) == {Pair("w", "TR_w", "ja", "en")}
+
+
+async def test_livekit_recording_is_always_off(monkeypatch):
+    """LiveKit Cloudの記録機能は国外に保存するため、接続する前に必ず止める。"""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from agent import main
+
+    monkeypatch.setattr(main, "Interpreter", MagicMock())
+    monkeypatch.setenv("TRANSLATION_ENGINE", "fake")
+    ctx = MagicMock(connect=AsyncMock())
+    await main.translator(ctx)
+    calls = [c[0] for c in ctx.method_calls]
+    assert calls.index("init_recording") < calls.index("connect")
+    options = ctx.init_recording.call_args.args[0]
+    assert options == {"audio": False, "transcript": False, "traces": False, "logs": False}

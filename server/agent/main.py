@@ -11,6 +11,9 @@ from .models import create_model, engine_name
 
 GLOSSARY = os.environ.get("GLOSSARY_PATH") or Path(__file__).parent.parent / "glossary.json"
 
+# LiveKit Cloudの記録機能は、録音・字幕・ログを国外に保存する。プロジェクトの設定にかかわらず使わない
+NO_RECORDING = {"audio": False, "transcript": False, "traces": False, "logs": False}
+
 MAX_CALLS = int(os.environ.get("MAX_CALLS_PER_AGENT", "10"))
 
 
@@ -27,6 +30,7 @@ server = AgentServer(load_fnc=load, load_threshold=0.99)
 
 @server.rtc_session(agent_name="translator")
 async def translator(ctx: JobContext) -> None:
+    ctx.init_recording(NO_RECORDING)
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
     interpreter = Interpreter(ctx.room, Glossary.load(GLOSSARY), engine_name(), create_model,
                               leave=lambda: ctx.shutdown("duplicate"))
