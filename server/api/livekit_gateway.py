@@ -7,7 +7,9 @@ from livekit import api
 
 from .config import Config
 
-ARRIVAL_SECONDS = 20  # 呼んだ翻訳エージェントが入室するまで待つ時間
+# 呼んだ翻訳エージェントを待つ時間。引き受け手が見つからなかったときは、早めに呼び直す
+ARRIVAL_SECONDS = 20
+UNANSWERED_SECONDS = 5
 
 # ボタンは画面を選ぶだけ。実際に送れるものは、ここで決めた権限で制限される
 SOURCES = {"broadcaster": ["camera", "microphone"], "supporter": ["microphone"]}
@@ -56,7 +58,8 @@ class LiveKitGateway:
         for d in await self._api.agent_dispatch.list_dispatch(room):
             if d.agent_name != name or d.state.deleted_at:
                 continue
-            if time.time() - d.state.created_at / 1e9 < ARRIVAL_SECONDS:
+            patience = ARRIVAL_SECONDS if d.state.jobs else UNANSWERED_SECONDS
+            if time.time() - d.state.created_at / 1e9 < patience:
                 return
             # エージェントが途中で落ちると、呼び出しの記録だけが残る。消して呼び直す
             await self._api.agent_dispatch.delete_dispatch(d.id, room)

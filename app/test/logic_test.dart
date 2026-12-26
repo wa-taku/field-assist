@@ -1,0 +1,154 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:livekit_client/livekit_client.dart' show MediaDevice;
+import 'package:remote_assist/call/audio_policy.dart';
+import 'package:remote_assist/call/caption.dart';
+import 'package:remote_assist/core/api_client.dart';
+import 'package:remote_assist/devices/compact_text.dart';
+import 'package:remote_assist/devices/devices.dart';
+import 'package:remote_assist/devices/phone.dart';
+
+Caption caption({
+  String id = 'c1',
+  String speaker = 'w',
+  String language = 'en',
+  String translation = 'Hello',
+}) => Caption(
+  id: id,
+  speaker: speaker,
+  sourceLanguage: 'ja',
+  language: language,
+  source: 'こんにちは',
+  translation: translation,
+  translationFinal: true,
+);
+
+void main() {
+  group('再生するトラック', () {
+    final tracks = [
+      const PeerTrack(sid: 'cam', role: TrackRole.camera, speaker: 'w'),
+      const PeerTrack(sid: 'mic', role: TrackRole.microphone, speaker: 'w'),
+      PeerTrack.translation('w-en', 'tr|w|en')!,
+      PeerTrack.translation('w-zh', 'tr|w|zh')!,
+      PeerTrack.translation('me-ja', 'tr|me|ja')!,
+      PeerTrack.translation('me-en', 'tr|me|en')!,
+    ];
+    Set<String> receive({String language = 'en', bool translate = true}) =>
+        tracksToPlay(me: 'me', language: language, translate: translate, tracks: tracks);
+
+    test('訳があれば訳だけを聞き、原音と自分の声の訳は聞かない', () => expect(receive(), {'cam', 'w-en'}));
+    test('翻訳を切ると原音に戻る', () => expect(receive(translate: false), {'cam', 'mic'}));
+    test('自分の言語への訳がなければ原音を聞く', () => expect(receive(language: 'ja'), {'cam', 'mic'}));
+    test('翻訳以外の名前は無視する', () => expect(PeerTrack.translation('x', 'roomio_audio'), isNull));
+  });
+
+  group('マイク', () {
+    MicState state({
+      bool muted = false,
+      bool pushToTalk = false,
+      bool pressed = false,
+      bool playing = true,
+      bool speaker = true,
+      bool hold = true,
+    }) => micState(
+      muted: muted,
+      pushToTalk: pushToTalk,
+      pressed: pressed,
+      translationPlaying: playing,
+      speakerReachesMic: speaker,
+      holdWhilePlaying: hold,
+    );
+
+    test('スピーカーで訳を再生している間は止める', () => expect(state(), MicState.held));
+    test('再生が終われば話せる', () => expect(state(playing: false), MicState.open));
+    test('イヤホンなら止めない', () => expect(state(speaker: false), MicState.open));
+    test('設定で切れる', () => expect(state(hold: false), MicState.open));
+    test('自分で止めたら、ほかの条件によらず止まる', () {
+      expect(state(muted: true, pushToTalk: true, pressed: true), MicState.muted);
+    });
+    test('押している間は、再生中でも話せる', () {
+      expect(state(pushToTalk: true), MicState.waitingForPress);
+      expect(state(pushToTalk: true, pressed: true), MicState.open);
+    });
+  });
+
+  group('字幕', () {
+    test('エージェントの形式を読み取る', () {
+      final parsed = Caption.parse(
+        utf8.encode(
+          '{"v":1,"id":"a-1","speaker":"w","source_language":"ja","language":"en",'
+          '"source":"配電盤","source_final":true,"translation":"distribution board",'
+          '"translation_final":false,"terms":[{"source":"配電盤","target":"distribution board"}]}',
+        ),
+      )!;
+      expect(parsed.source, '配電盤');
+      expect(parsed.terms.single.target, 'distribution board');
+      expect(Caption.parse(utf8.encode('{"v":2}')), isNull);
+      expect(Caption.parse([0xff, 0x00]), isNull);
+    });
+
+    test('更新は同じ行に反映し、他人向けの訳は出さない', () {
+      final log = CaptionLog(me: 'me', language: 'en', limit: 2);
+      expect(log.add(caption(translation: 'He')), isTrue);
+      expect(log.add(caption(id: 'c2', speaker: 'me', language: 'ja')), isTrue);
+      expect(log.add(caption(id: 'c3', language: 'zh')), isFalse);
+      log.add(caption(translation: 'Hello'));
+      expect(log.items.map((c) => c.translation), ['Hello', 'Hello']);
+      log.add(caption(id: 'c4'));
+      expect(log.items.map((c) => c.id), ['c2', 'c4']);
+    });
+  });
+
+  group('小型ディスプレイ', () {
+    const display = DisplayCapabilities(languages: {'ja', 'en'}, columns: 10, lines: 2);
+
+    test('全角は2文字分として折り返す', () {
+      expect(wrapText('配電盤の遮断器', 10), ['配電盤の遮', '断器']);
+      expect(wrapText('Open the main valve', 10), ['Open the', 'main valve']);
+      expect(wrapText('supercalifragilistic', 10), ['supercalif', 'ragilistic']);
+      expect(wrapText('バルブV-12を閉める', 10), ['バルブV-12', 'を閉める']);
+      expect(wrapText('  ', 10), isEmpty);
+    });
+    test('入りきらなければ新しい部分を残す', () {
+      expect(compactLines(caption(translation: 'one two three four five six'), display), [
+        'three four',
+        'five six',
+      ]);
+    });
+    test('文字が内蔵されていない言語は送らない', () {
+      expect(compactLines(caption(language: 'zh'), display), isNull);
+    });
+  });
+
+  test('イヤホンの見分け', () {
+    MediaDevice device(String id, [String label = '', String? group]) =>
+        MediaDevice(id, label, 'audiooutput', group);
+    expect(isHeadset(device('bluetooth', 'Pixel Buds')), isTrue);
+    expect(isHeadset(device('wired-headset')), isTrue);
+    expect(isHeadset(device('00:11:22', 'WH-1000XM5', 'BluetoothA2DPOutput')), isTrue);
+    expect(isHeadset(device('Wired Headphones', 'Headphones', 'Headphones')), isTrue);
+    expect(isHeadset(device('speaker', 'Speakerphone')), isFalse);
+    expect(isHeadset(device('earpiece', 'Earpiece')), isFalse);
+    expect(isHeadset(device('Built-In Speaker', 'Speaker', 'Speaker')), isFalse);
+  });
+
+  group('API', () {
+    ApiClient client(http.Response response) =>
+        ApiClient(baseUrl: 'http://api.test', client: MockClient((_) async => response));
+    Matcher fails(String code) => throwsA(isA<ApiException>().having((e) => e.code, 'code', code));
+
+    test('サーバーのエラー名を伝える', () async {
+      await expectLater(
+        client(http.Response('{"detail":"broadcast_busy"}', 409)).join('b', 'ja'),
+        fails('broadcast_busy'),
+      );
+      await expectLater(client(http.Response('<html>', 502)).broadcasts(), fails('http_502'));
+      await expectLater(client(http.Response('<html>', 200)).broadcasts(), fails('invalid_url'));
+      await expectLater(ApiClient(baseUrl: 'てすと').broadcasts(), fails('invalid_url'));
+    });
+    test('本文のない応答を受け付ける', () => client(http.Response('', 204)).end('b'));
+  });
+}

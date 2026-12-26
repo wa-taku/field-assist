@@ -1,0 +1,62 @@
+/// 映像と音声の入り口・出口、文字の表示先。
+///
+/// 通話の処理はこの4つの部品だけを使い、相手がスマートフォン本体かスマートグラスかを知らない。
+/// 外部機器に対応するときは、機器ごとの実装を追加して [CallDevices] に渡す。
+library;
+
+import 'package:livekit_client/livekit_client.dart';
+
+abstract interface class VideoInput {
+  Future<LocalVideoTrack> open();
+
+  /// 前後のカメラなど、切り替えられる映像があるか。
+  bool get canSwitch;
+  Future<void> switchCamera();
+}
+
+abstract interface class AudioInput {
+  Future<LocalAudioTrack> open();
+}
+
+abstract interface class AudioOutput {
+  /// 再生した音をマイクが拾うおそれがあるか。イヤホンならfalse。
+  bool get reachesMicrophone;
+
+  /// つなぎ替えなどで [reachesMicrophone] が変わったことを知らせる。
+  Stream<void> get changes;
+
+  Future<void> start();
+  Future<void> dispose();
+}
+
+/// 表示先が対応している範囲。文字の形は機器に内蔵されたものを使うため、
+/// アプリは文字データだけを送り、対応していない言語は送らない。
+class DisplayCapabilities {
+  const DisplayCapabilities({required this.languages, required this.columns, required this.lines});
+
+  final Set<String> languages;
+
+  /// 1行に入る半角文字の数。漢字やかなは2文字分として数える。
+  final int columns;
+  final int lines;
+}
+
+/// 外部の小さな表示先。スマートフォンの画面には、いつも全文を出す。
+abstract interface class CaptionDisplay {
+  DisplayCapabilities get capabilities;
+  Future<void> show(List<String> lines);
+}
+
+class CallDevices {
+  const CallDevices({
+    required this.camera,
+    required this.microphone,
+    required this.speaker,
+    this.displays = const [],
+  });
+
+  final VideoInput camera;
+  final AudioInput microphone;
+  final AudioOutput speaker;
+  final List<CaptionDisplay> displays;
+}

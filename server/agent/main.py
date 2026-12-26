@@ -11,7 +11,18 @@ from .models import create_model, engine_name
 
 GLOSSARY = os.environ.get("GLOSSARY_PATH") or Path(__file__).parent.parent / "glossary.json"
 
-server = AgentServer()
+MAX_CALLS = int(os.environ.get("MAX_CALLS_PER_AGENT", "10"))
+
+
+def load(server: AgentServer) -> float:
+    """担当中の通話の数で、空き具合を決める。
+
+    既定ではマシン全体のCPU使用率を使うため、ほかの処理で混んでいるだけで通話を断ってしまう。
+    """
+    return min(len(server.active_jobs) / MAX_CALLS, 1.0)
+
+
+server = AgentServer(load_fnc=load, load_threshold=0.99)
 
 
 @server.rtc_session(agent_name="translator")
