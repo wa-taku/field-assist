@@ -1,8 +1,12 @@
+import asyncio
 import json
+from types import SimpleNamespace
 
 import jwt
 from aiohttp import web
+from livekit import rtc
 
+from agent import interpreter
 from agent.archive import CaptionArchive
 from agent.captions import Caption, CaptionBuilder, encode
 from agent.glossary import Glossary
@@ -148,3 +152,34 @@ async def test_archive_sends_the_latest_captions_and_retries(monkeypatch):
     assert [(c["id"], c["source"], c["translation"]) for c in batch] == [
         ("k-1", "配電盤", "Distribution board"), ("k-2", "Yes", "")]
     assert all(c["spoken_at"] > 1_700_000_000 for c in batch)
+
+
+async def test_lost_subscription_is_requested_again(monkeypatch):
+    """つなぎ直しの最中に、音声を受け取る要求が捨てられても、訳が出ないままにならない。"""
+    monkeypatch.setattr(interpreter, "LISTEN_CHECK_SECONDS", 0.01)
+    requests = []
+
+    def track(sid, source, subscribed):
+        return SimpleNamespace(
+            sid=sid, source=source, subscribed=subscribed,
+            set_subscribed=lambda on: requests.append((sid, on)))
+
+    microphone, camera = rtc.TrackSource.SOURCE_MICROPHONE, rtc.TrackSource.SOURCE_CAMERA
+    lost = track("lost", microphone, False)
+    tracks = [lost, track("heard", microphone, True), track("video", camera, False)]
+    person = SimpleNamespace(
+        kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
+        track_publications={t.sid: t for t in tracks})
+    room = SimpleNamespace(remote_participants={"u": person})
+    watching = asyncio.create_task(
+        interpreter.Interpreter(room, Glossary([]), "fake", None, None)._keep_listening())
+    while not requests:
+        await asyncio.sleep(0.01)
+    lost.subscribed = True
+    await asyncio.sleep(0.03)
+    done = len(requests)
+    await asyncio.sleep(0.05)
+    watching.cancel()
+    assert requests[:2] == [("lost", False), ("lost", True)]
+    assert {sid for sid, _ in requests} == {"lost"}
+    assert len(requests) == done  # 受け取れたら、それ以上は要求しない

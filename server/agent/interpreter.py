@@ -23,6 +23,7 @@ log = logging.getLogger("interpreter")
 
 LANGUAGES = ("ja", "en", "zh")
 RETRY_SECONDS = (2, 5, 10, 30)
+LISTEN_CHECK_SECONDS = 2
 VOICE_TOPIC = "voice"  # 翻訳音声の再生の開始と終了を知らせる
 
 
@@ -79,6 +80,7 @@ class Interpreter:
         self._room.local_participant.register_rpc_method("set_translation", self._set_translation)
         self._changed.set()
         self._spawn(self._run())
+        self._spawn(self._keep_listening())
 
     async def aclose(self) -> None:
         self._closing = True
@@ -124,6 +126,25 @@ class Interpreter:
                         if t.source == rtc.TrackSource.SOURCE_MICROPHONE), None)
             people.append(Person(p.identity, language, mic))
         return people
+
+    async def _keep_listening(self) -> None:
+        """マイクの音声を受け取れているかを確かめ、受け取れていなければ要求し直す。
+
+        つなぎ直しの最中に出した要求は、LiveKitのSDKが捨ててしまい、再送しない。放っておくと、
+        「翻訳中」の表示のまま訳が出なくなる。
+        """
+        missing: set[str] = set()
+        while True:
+            await asyncio.sleep(LISTEN_CHECK_SECONDS)
+            silent = {t.sid: t for p in self._room.remote_participants.values()
+                      if p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD
+                      for t in p.track_publications.values()
+                      if t.source == rtc.TrackSource.SOURCE_MICROPHONE and not t.subscribed}
+            for sid in missing & silent.keys():  # 公開された直後は、受け取り始めるのを待つ
+                log.warning("not receiving %s; subscribing again", sid)
+                silent[sid].set_subscribed(False)  # 一度戻さないと、要求が送られない
+                silent[sid].set_subscribed(True)
+            missing = set(silent)
 
     async def _set_translation(self, data: rtc.RpcInvocationData) -> str:
         if data.payload not in ("on", "off"):
