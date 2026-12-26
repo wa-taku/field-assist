@@ -157,9 +157,23 @@ class _Item extends StatelessWidget {
           broadcast.broadcasterName,
           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
         ),
-        subtitle: Text(
-          '${languages[broadcast.language] ?? broadcast.language} · '
-          '${strings.startedAgo(minutes < 0 ? 0 : minutes)}',
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 4,
+          children: [
+            Text(
+              '${languages[broadcast.language] ?? broadcast.language} · '
+              '${strings.startedAgo(minutes < 0 ? 0 : minutes)}',
+            ),
+            // 入る前に、記録が残ることを知らせる
+            if (broadcast.keepRecording || broadcast.keepCaptions)
+              Text(
+                [
+                  if (broadcast.keepRecording) strings.willBeRecorded,
+                  if (broadcast.keepCaptions) strings.captionsKept,
+                ].join(' · '),
+              ),
+          ],
         ),
         trailing: Text(
           open ? strings.available : strings.busy,

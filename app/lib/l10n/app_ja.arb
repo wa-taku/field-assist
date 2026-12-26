@@ -79,5 +79,85 @@
         "type": "int"
       }
     }
+  },
+  "signInEntraBody": "会社のアカウント、またはメールアドレスでサインインします。",
+  "changeServer": "接続先を変える",
+  "connect": "接続する",
+  "errorSignIn": "サインインできませんでした。もう一度お試しください。",
+  "errorWebSignIn": "ブラウザ版は、このサインイン方法にまだ対応していません。スマートフォンのアプリをお使いください。",
+  "joinTitle": "会社に参加",
+  "joinBody": "管理者から受け取った招待コードを入力してください。配信と履歴は、同じ会社の人だけが見られます。",
+  "inviteCode": "招待コード",
+  "join": "参加する",
+  "errorInvite": "招待コードが正しくありません",
+  "errorOrganization": "会社への参加が取り消されています。管理者に確認してください。",
+  "recordSection": "配信の記録",
+  "recordSectionHint": "次に始める配信に使われます。始める前の画面でも変えられます。",
+  "keepRecording": "録画を残す",
+  "keepRecordingHint": "映像と会話の音声を保存します。相手にも録画中と表示されます。",
+  "recordingUnavailable": "このサーバーには、録画の保存先が設定されていません。",
+  "keepCaptions": "字幕を残す",
+  "keepCaptionsHint": "原文と訳を保存します。翻訳していない間の会話は残りません。",
+  "recordingPeriod": "録画の保存期間",
+  "captionsPeriod": "字幕の保存期間",
+  "keepForever": "自動で消さない",
+  "keepThisTime": "この配信で残すもの",
+  "recordingLabel": "録画",
+  "captionsLabel": "字幕",
+  "recordingOn": "録画中",
+  "recordingStarting": "録画の準備中",
+  "recordingWaiting": "支援者が入ると録画を始めます",
+  "recordingFailed": "録画できていません",
+  "captionsKept": "字幕を保存",
+  "willBeRecorded": "録画されます",
+  "history": "履歴",
+  "noHistory": "残っている履歴はありません",
+  "noHistoryHint": "録画か字幕を残した通話が、終わった後にここへ表示されます。",
+  "historyGone": "この履歴はもうありません",
+  "recordingProcessing": "録画を保存しています。しばらくしてから開き直してください。",
+  "recordingLost": "録画を保存できませんでした",
+  "recordingSides": "左から元の声、右から翻訳が聞こえます。",
+  "playbackFailed": "再生できませんでした",
+  "play": "再生",
+  "pause": "一時停止",
+  "deleteHistory": "この履歴を削除",
+  "deleteHistoryTitle": "この履歴を削除しますか？",
+  "deleteHistoryBody": "録画と字幕が、参加した全員の履歴から消えます。元に戻せません。",
+  "expireNowTitle": "すぐに削除されます",
+  "expireNowBody": "選んだ期間はすでに過ぎています。変えると、すぐに削除され、元に戻せません。",
+  "delete": "削除",
+  "cancel": "キャンセル",
+  "endedNoStorage": "サーバーに録画の保存先がありません。録画をオフにして始めてください。",
+  "daysCount": "{days}日",
+  "@daysCount": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "yearsCount": "{years}年",
+  "@yearsCount": {
+    "placeholders": {
+      "years": {
+        "type": "int"
+      }
+    }
+  },
+  "deletedOn": "{date} に自動で削除",
+  "@deletedOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "minutesLong": "{minutes, plural, =0{1分未満} other{{minutes}分}}",
+  "@minutesLong": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
   }
 }

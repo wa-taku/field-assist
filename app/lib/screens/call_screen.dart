@@ -16,6 +16,7 @@ import '../devices/phone.dart';
 import '../devices/preview_display.dart';
 import '../l10n/strings.dart';
 import 'caption_panel.dart';
+import 'retention.dart';
 import 'theme.dart';
 
 /// 配信と視聴の通話画面。
@@ -51,6 +52,9 @@ class _CallScreenState extends State<CallScreen> {
     broadcastId: widget.broadcast?.id,
   );
   bool _denied = false;
+
+  /// この配信で残すもの。最初は設定に合わせ、ここでの変更は今回だけに使う。
+  late Retention _retention = widget.settings.retention;
 
   @override
   void initState() {
@@ -179,6 +183,7 @@ class _CallScreenState extends State<CallScreen> {
         EndReason.openedElsewhere => strings.endedElsewhere,
         EndReason.connectionLost => strings.endedLost,
         EndReason.signInRequired => strings.endedSignIn,
+        EndReason.recordingUnavailable => strings.endedNoStorage,
       },
       actions: [
         FilledButton(
@@ -202,6 +207,14 @@ class _CallScreenState extends State<CallScreen> {
       children: [
         Expanded(child: _Video(track: _call.localVideo)),
         Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: RetentionChips(
+            retention: _retention,
+            recordingAvailable: widget.settings.recordingAvailable,
+            onChanged: (value) => setState(() => _retention = value),
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
             spacing: 12,
@@ -224,7 +237,10 @@ class _CallScreenState extends State<CallScreen> {
                     backgroundColor: liveColor,
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: _call.start,
+                  onPressed: () => _call.start(
+                    retention: _retention,
+                    portrait: MediaQuery.orientationOf(context) == Orientation.portrait,
+                  ),
                   child: Text(strings.beginBroadcast),
                 ),
               ),
@@ -412,6 +428,7 @@ class _Header extends StatelessWidget {
                 color: active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
               ),
             ),
+          _RecordLine(call: call),
           if (active && call.isFakeTranslation)
             Text(
               strings.fakeTranslation,
@@ -419,6 +436,65 @@ class _Header extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// 録画と字幕の保存の状態。残さない配信では何も出さない。
+class _RecordLine extends StatelessWidget {
+  const _RecordLine({required this.call});
+
+  final CallController call;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), theme = Theme.of(context);
+    final recording = call.recording;
+    final color = switch (recording) {
+      RecordingStatus.on => liveColorOn(Brightness.dark),
+      RecordingStatus.failed => theme.colorScheme.error,
+      _ => theme.colorScheme.onSurfaceVariant,
+    };
+    final text = switch (recording) {
+      RecordingStatus.none => null,
+      RecordingStatus.waiting => strings.recordingWaiting,
+      RecordingStatus.starting => strings.recordingStarting,
+      RecordingStatus.on => strings.recordingOn,
+      RecordingStatus.failed => strings.recordingFailed,
+    };
+    if (text == null && !call.keepsCaptions) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (text != null)
+          Text.rich(
+            TextSpan(
+              children: [
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Icon(
+                      recording == RecordingStatus.failed
+                          ? Icons.error_outline
+                          : Icons.fiber_manual_record,
+                      size: 14,
+                      color: color,
+                    ),
+                  ),
+                ),
+                TextSpan(text: text),
+              ],
+            ),
+            style: theme.textTheme.bodyMedium?.copyWith(color: color),
+          ),
+        if (call.keepsCaptions)
+          Text(
+            strings.captionsKept,
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+      ],
     );
   }
 }

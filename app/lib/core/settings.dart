@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
+import 'session.dart';
 
 /// 通話で使える言語。増やすときは、サーバーの設定と用語集も合わせて増やす。
 const languages = {'ja': '日本語', 'en': 'English', 'zh': '中文'};
@@ -11,21 +15,46 @@ const _defaultApiUrl = String.fromEnvironment(
   defaultValue: 'http://127.0.0.1:8000',
 );
 
-/// 端末に保存する設定とログイン状態。
-///
-/// 試作用のログインなので、トークンは通常の設定と同じ場所に置いている。
-/// 本番のログインに替えるときは、OSの安全な保管場所に移す。
-class Settings extends ChangeNotifier {
-  Settings._(this._prefs);
+/// 選べる保存期間（日）。nullは自動では消さない。
+const retentionDays = <int?>[7, 30, 90, 180, 365, 1095, null];
+const _defaultDays = 30;
 
-  static Future<Settings> load() async => Settings._(await SharedPreferences.getInstance());
+/// 端末に保存する設定とログイン状態。トークンだけは [TokenVault] に保管する。
+class Settings extends ChangeNotifier {
+  Settings._(this._prefs, this._session, this._auth, this._http);
+
+  static Future<Settings> load({
+    TokenVault? vault,
+    EntraAuth auth = const EntraAuth(),
+    http.Client? client,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final storage = vault ?? TokenVault(prefs);
+    await prefs.remove('token'); // 以前の版が保存していたもの
+    final settings = Settings._(
+      prefs,
+      SessionKeeper(storage, auth, await storage.read()),
+      auth,
+      client ?? http.Client(),
+    );
+    if (settings.signedIn) unawaited(settings.refreshServerInfo());
+    return settings;
+  }
 
   final SharedPreferences _prefs;
+  final SessionKeeper _session;
+  final EntraAuth _auth;
+  final http.Client _http;
+  bool _recordingAvailable = false;
 
   String get apiUrl => _prefs.getString('api_url') ?? _defaultApiUrl;
   String? get name => _prefs.getString('name');
   String? get userId => _prefs.getString('user_id');
-  bool get signedIn => _prefs.getString('token') != null;
+  bool get signedIn => _session.signedIn && userId != null;
+
+  /// 所属する会社の名前。開発用のログインでは空文字。
+  String? get organization => _prefs.getString('organization');
+  bool get needsOrganization => organization == null;
 
   /// 自分が話し、聞く言語。最初はスマートフォンの言語に合わせる。
   String get language {
@@ -44,27 +73,103 @@ class Settings extends ChangeNotifier {
   /// 外部の小型ディスプレイに送る文字を、画面上で確認する。
   bool get showCompactPreview => _prefs.getBool('compact_preview') ?? false;
 
-  ApiClient get api => ApiClient(baseUrl: apiUrl, token: _prefs.getString('token'));
+  /// サーバーに録画の保存先があるか。
+  bool get recordingAvailable => _recordingAvailable;
 
-  Future<void> signIn({
-    required String apiUrl,
-    required String accessCode,
-    required String name,
-  }) async {
-    final url = apiUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-    final session = await ApiClient(baseUrl: url).signIn(accessCode: accessCode, name: name);
+  /// 配信を始めるときに残すもの。配信ごとに、始める前の画面でも変えられる。
+  Retention get retention => Retention(
+    recording: _recordingAvailable && (_prefs.getBool('keep_recording') ?? false),
+    recordingDays: _days('recording_days'),
+    captions: _prefs.getBool('keep_captions') ?? false,
+    captionsDays: _days('captions_days'),
+  );
+
+  int? _days(String key) => switch (_prefs.getInt(key) ?? _defaultDays) {
+    0 => null,
+    final days => days,
+  };
+
+  ApiClient get api => ApiClient(baseUrl: apiUrl, token: _session.token, client: _http);
+
+  // ---- サインイン ----
+
+  static String _normalize(String url) => url.trim().replaceFirst(RegExp(r'/+$'), '');
+
+  /// サーバーに合ったサインインの方法を調べる。
+  Future<ServerInfo> connect(String apiUrl) async {
+    final url = _normalize(apiUrl);
+    final info = await ApiClient(baseUrl: url, client: _http).info();
     await _prefs.setString('api_url', url);
-    await _prefs.setString('user_id', session.userId);
-    await _prefs.setString('name', session.name);
-    await _prefs.setString('token', session.token);
+    _recordingAvailable = info.recordingAvailable;
+    return info;
+  }
+
+  Future<void> refreshServerInfo() async {
+    try {
+      final available = (await api.info()).recordingAvailable;
+      if (available == _recordingAvailable) return;
+      _recordingAvailable = available;
+      notifyListeners();
+    } on ApiException catch (error) {
+      debugPrint('could not get the server info: $error');
+    }
+  }
+
+  Future<void> signInWithCode({required String accessCode, required String name}) async {
+    final token = await ApiClient(
+      baseUrl: apiUrl,
+      client: _http,
+    ).signIn(accessCode: accessCode, name: name);
+    await _signedIn(Tokens(access: token));
+  }
+
+  /// 途中でやめたときは、何も変えない。
+  Future<void> signInWithEntra(EntraLogin login) async {
+    final tokens = await _auth.signIn(login);
+    if (tokens != null) await _signedIn(tokens);
+  }
+
+  Future<void> _signedIn(Tokens tokens) async {
+    final me = await ApiClient(
+      baseUrl: apiUrl,
+      token: () async => tokens.access,
+      client: _http,
+    ).me();
+    await _session.set(tokens);
+    await _saveMe(me);
+  }
+
+  Future<void> joinOrganization({required String invite, required String name}) async {
+    try {
+      await api.joinOrganization(invite: invite, name: name);
+    } on ApiException catch (error) {
+      if (error.code != 'already_member') rethrow; // 応答が届かず、もう一度押した場合
+    }
+    await _saveMe(await api.me());
+  }
+
+  Future<void> _saveMe(Me me) async {
+    await _prefs.setString('user_id', me.userId);
+    await _prefs.setString('name', me.name);
+    final organization = me.organization;
+    await (organization == null
+        ? _prefs.remove('organization')
+        : _prefs.setString('organization', organization));
     notifyListeners();
   }
 
   Future<void> signOut() async {
-    await _prefs.remove('token');
+    await _session.set(null);
     notifyListeners();
   }
 
+  // ---- 設定の変更 ----
+
+  Future<void> setKeepRecording(bool value) => _set(() => _prefs.setBool('keep_recording', value));
+  Future<void> setRecordingDays(int? days) =>
+      _set(() => _prefs.setInt('recording_days', days ?? 0));
+  Future<void> setKeepCaptions(bool value) => _set(() => _prefs.setBool('keep_captions', value));
+  Future<void> setCaptionsDays(int? days) => _set(() => _prefs.setInt('captions_days', days ?? 0));
   Future<void> setLanguage(String value) => _set(() => _prefs.setString('language', value));
   Future<void> setPushToTalk(bool value) => _set(() => _prefs.setBool('push_to_talk', value));
   Future<void> setHoldMicWhilePlaying(bool value) => _set(() => _prefs.setBool('hold_mic', value));

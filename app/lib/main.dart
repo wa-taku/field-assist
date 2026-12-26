@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/settings.dart';
 import 'l10n/strings.dart';
 import 'screens/home_screen.dart';
+import 'screens/join_organization_screen.dart';
 import 'screens/sign_in_screen.dart';
 import 'screens/theme.dart';
 
@@ -27,7 +28,11 @@ class RemoteAssistApp extends StatelessWidget {
       supportedLocales: Strings.supportedLocales,
       // 画面の文字も、選んだ言語に合わせる
       locale: Locale(settings.language),
-      home: settings.signedIn ? HomeScreen(settings: settings) : SignInScreen(settings: settings),
+      home: !settings.signedIn
+          ? SignInScreen(settings: settings)
+          : settings.needsOrganization
+          ? JoinOrganizationScreen(settings: settings)
+          : HomeScreen(settings: settings),
     ),
   );
 }

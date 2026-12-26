@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/settings.dart';
 import '../l10n/strings.dart';
 import 'language_picker.dart';
+import 'retention.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.settings});
@@ -13,7 +14,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: settings,
     builder: (context, _) {
-      final strings = Strings.of(context);
+      final strings = Strings.of(context), retention = settings.retention;
       Widget heading(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 28, 20, 4),
         child: Text(text, style: Theme.of(context).textTheme.titleSmall),
@@ -44,6 +45,39 @@ class SettingsScreen extends StatelessWidget {
                     // 「押して話す」では押したときだけ話すので、この設定は使わない
                     onChanged: settings.pushToTalk ? null : settings.setHoldMicWhilePlaying,
                   ),
+                  heading(strings.recordSection),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                    child: Text(strings.recordSectionHint),
+                  ),
+                  SwitchListTile(
+                    title: Text(strings.keepRecording),
+                    subtitle: Text(
+                      settings.recordingAvailable
+                          ? strings.keepRecordingHint
+                          : strings.recordingUnavailable,
+                    ),
+                    value: retention.recording,
+                    onChanged: settings.recordingAvailable ? settings.setKeepRecording : null,
+                  ),
+                  if (retention.recording)
+                    PeriodTile(
+                      title: strings.recordingPeriod,
+                      days: retention.recordingDays,
+                      onChanged: settings.setRecordingDays,
+                    ),
+                  SwitchListTile(
+                    title: Text(strings.keepCaptions),
+                    subtitle: Text(strings.keepCaptionsHint),
+                    value: retention.captions,
+                    onChanged: settings.setKeepCaptions,
+                  ),
+                  if (retention.captions)
+                    PeriodTile(
+                      title: strings.captionsPeriod,
+                      days: retention.captionsDays,
+                      onChanged: settings.setCaptionsDays,
+                    ),
                   heading(strings.displaySection),
                   SwitchListTile(
                     title: Text(strings.showCompact),
@@ -52,7 +86,15 @@ class SettingsScreen extends StatelessWidget {
                     onChanged: settings.setShowCompactPreview,
                   ),
                   heading(strings.accountSection),
-                  ListTile(title: Text(settings.name ?? ''), subtitle: Text(settings.apiUrl)),
+                  ListTile(
+                    title: Text(settings.name ?? ''),
+                    subtitle: Text(
+                      [
+                        settings.organization,
+                        settings.apiUrl,
+                      ].nonNulls.where((text) => text.isNotEmpty).join('\n'),
+                    ),
+                  ),
                   ListTile(
                     leading: const Icon(Icons.logout),
                     title: Text(strings.signOut),

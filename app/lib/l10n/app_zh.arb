@@ -72,5 +72,85 @@
   "showCompactHint": "在通话画面中查看将发送到智能眼镜等设备的文字。",
   "accountSection": "账户",
   "signOut": "退出登录",
-  "startedAgo": "{minutes, plural, =0{刚刚开始} other{{minutes}分钟前开始}}"
+  "startedAgo": "{minutes, plural, =0{刚刚开始} other{{minutes}分钟前开始}}",
+  "signInEntraBody": "使用公司账号或电子邮箱登录。",
+  "changeServer": "更改服务器",
+  "connect": "连接",
+  "errorSignIn": "登录失败，请重试。",
+  "errorWebSignIn": "浏览器版暂不支持此登录方式，请使用手机应用。",
+  "joinTitle": "加入公司",
+  "joinBody": "请输入管理员提供的邀请码。直播和历史记录仅限同一公司的人查看。",
+  "inviteCode": "邀请码",
+  "join": "加入",
+  "errorInvite": "邀请码不正确",
+  "errorOrganization": "您已不在公司成员中，请联系管理员。",
+  "recordSection": "直播记录",
+  "recordSectionHint": "用于下一次直播。开始前也可以更改。",
+  "keepRecording": "保留录像",
+  "keepRecordingHint": "保存视频和通话声音。对方也会看到正在录像。",
+  "recordingUnavailable": "此服务器未设置录像存储位置。",
+  "keepCaptions": "保留字幕",
+  "keepCaptionsHint": "保存原文和译文。未翻译期间的对话不会保留。",
+  "recordingPeriod": "录像保留期限",
+  "captionsPeriod": "字幕保留期限",
+  "keepForever": "不自动删除",
+  "keepThisTime": "本次直播保留的内容",
+  "recordingLabel": "录像",
+  "captionsLabel": "字幕",
+  "recordingOn": "录像中",
+  "recordingStarting": "正在准备录像",
+  "recordingWaiting": "支援人员加入后开始录像",
+  "recordingFailed": "未能录像",
+  "captionsKept": "字幕将保存",
+  "willBeRecorded": "将会录像",
+  "history": "历史记录",
+  "noHistory": "没有历史记录",
+  "noHistoryHint": "保留了录像或字幕的通话结束后会显示在这里。",
+  "historyGone": "该历史记录已不存在",
+  "recordingProcessing": "正在保存录像，请稍后重新打开。",
+  "recordingLost": "录像保存失败",
+  "recordingSides": "左声道为原声，右声道为译音。",
+  "playbackFailed": "无法播放录像",
+  "play": "播放",
+  "pause": "暂停",
+  "deleteHistory": "删除此历史记录",
+  "deleteHistoryTitle": "要删除此历史记录吗？",
+  "deleteHistoryBody": "录像和字幕将从所有参与者的历史记录中删除，且无法恢复。",
+  "expireNowTitle": "将立即删除",
+  "expireNowBody": "所选期限已过。更改后将立即删除，且无法恢复。",
+  "delete": "删除",
+  "cancel": "取消",
+  "endedNoStorage": "服务器没有录像存储位置。请关闭录像后重新开始。",
+  "daysCount": "{days}天",
+  "@daysCount": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "yearsCount": "{years}年",
+  "@yearsCount": {
+    "placeholders": {
+      "years": {
+        "type": "int"
+      }
+    }
+  },
+  "deletedOn": "{date} 自动删除",
+  "@deletedOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "minutesLong": "{minutes, plural, =0{不到1分钟} other{{minutes}分钟}}",
+  "@minutesLong": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  }
 }

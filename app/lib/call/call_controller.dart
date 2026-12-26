@@ -28,7 +28,28 @@ enum CallPhase {
   ended,
 }
 
-enum EndReason { hungUp, broadcastEnded, busy, openedElsewhere, connectionLost, signInRequired }
+enum EndReason {
+  hungUp,
+  broadcastEnded,
+  busy,
+  openedElsewhere,
+  connectionLost,
+  signInRequired,
+  recordingUnavailable,
+}
+
+enum RecordingStatus {
+  /// この配信は録画しない。
+  none,
+
+  /// 支援者が入ると始まる。
+  waiting,
+  starting,
+  on,
+
+  /// 始まるはずの時間を過ぎても、録画されていない。
+  failed,
+}
 
 enum TranslationStatus {
   /// 相手がいない。
@@ -60,6 +81,9 @@ class CallController extends ChangeNotifier {
   /// 切れてから入り直すまでの待ち時間（秒）。サーバーが配信を終えるまでの猶予に合わせる。
   static const _retrySeconds = [1, 2, 4, 8, 8, 8, 8, 8];
 
+  /// 録画が始まるまでに待つ時間。過ぎたら、録画できていないと知らせる。
+  static const _recordingPatience = Duration(seconds: 20);
+
   /// 再生の終わりの通知より、実際の音はわずかに遅れて止まる。
   static const _playbackTail = Duration(milliseconds: 400);
 
@@ -86,10 +110,13 @@ class CallController extends ChangeNotifier {
   bool _pressed = false;
   bool _translate = true;
   bool _disposed = false;
+  Retention _retention = const Retention();
+  bool _portrait = false;
 
   /// 翻訳音声が再生中の話し手。
   final Set<String> _playing = {};
   final Map<String, Timer> _tails = {};
+  Timer? _recordingCheck;
 
   /// 受信を頼んで、まだ届いていないトラック。
   final Set<String> _requested = {};
@@ -138,6 +165,19 @@ class CallController extends ChangeNotifier {
     };
   }
 
+  /// 字幕を残す配信か。
+  bool get keepsCaptions => _retention.captions;
+
+  RecordingStatus get recording {
+    if (!_retention.recording) return RecordingStatus.none;
+    if (_room?.isRecording ?? false) return RecordingStatus.on;
+    final since = _talkingSince;
+    if (since == null) return RecordingStatus.waiting;
+    return DateTime.now().difference(since) < _recordingPatience
+        ? RecordingStatus.starting
+        : RecordingStatus.failed;
+  }
+
   /// 本物の翻訳ではなく、動作確認用の決まった文が返っている。
   bool get isFakeTranslation => _interpreter?.attributes['engine'] == 'fake';
 
@@ -172,7 +212,10 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  Future<void> start() async {
+  /// 配信者が始めるときは、残すものと端末の向きを渡す。支援者は、配信者の設定に従う。
+  Future<void> start({Retention retention = const Retention(), bool portrait = false}) async {
+    _retention = retention;
+    _portrait = portrait;
     _setPhase(CallPhase.connecting);
     try {
       await _connect();
@@ -242,9 +285,10 @@ class CallController extends ChangeNotifier {
   Future<void> _connect() async {
     final id = _broadcastId;
     final connection = id == null
-        ? await api.startBroadcast(language)
+        ? await api.startBroadcast(language, retention: _retention, portrait: _portrait)
         : await api.join(id, language);
     _broadcastId = connection.broadcastId;
+    _retention = Retention(recording: connection.keepRecording, captions: connection.keepCaptions);
     if (_phase == CallPhase.ended) {
       _reportEnd();
       throw StateError('ended while connecting');
@@ -362,6 +406,7 @@ class CallController extends ChangeNotifier {
     'broadcast_ended' => EndReason.broadcastEnded,
     'broadcast_busy' => EndReason.busy,
     'sign_in_required' => EndReason.signInRequired,
+    'recording_unavailable' => EndReason.recordingUnavailable,
     _ => null,
   };
 
@@ -373,6 +418,7 @@ class CallController extends ChangeNotifier {
     _room = null;
     _events = null;
     _stopAllTails();
+    _recordingCheck?.cancel();
     if (reason == EndReason.hungUp) _reportEnd();
     await _closeRoom(room, events);
     await _closeDevices();
@@ -463,8 +509,10 @@ class CallController extends ChangeNotifier {
     }
     if (peers.isEmpty) {
       _talkingSince = null;
-    } else {
-      _talkingSince ??= DateTime.now();
+      _recordingCheck?.cancel();
+    } else if (_talkingSince == null) {
+      _talkingSince = DateTime.now();
+      if (_retention.recording) _recordingCheck = Timer(_recordingPatience, _notify);
     }
     _syncTracks(room);
     _applyMic(room);

@@ -25,24 +25,25 @@ class Caption {
   static Caption? parse(List<int> data) {
     try {
       final json = jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
-      if (json['v'] != 1) return null;
-      return Caption(
-        id: json['id'] as String,
-        speaker: json['speaker'] as String,
-        sourceLanguage: json['source_language'] as String,
-        language: json['language'] as String,
-        source: json['source'] as String,
-        translation: json['translation'] as String,
-        translationFinal: json['translation_final'] as bool,
-        terms: [
-          for (final t in (json['terms'] as List<dynamic>).cast<Map<String, dynamic>>())
-            Term(t['source'] as String, t['target'] as String),
-        ],
-      );
+      return json['v'] == 1 ? Caption.fromJson(json) : null;
     } on Object {
       return null;
     }
   }
+
+  factory Caption.fromJson(Map<String, dynamic> json) => Caption(
+    id: json['id'] as String,
+    speaker: json['speaker'] as String,
+    sourceLanguage: json['source_language'] as String,
+    language: json['language'] as String,
+    source: json['source'] as String,
+    translation: json['translation'] as String,
+    translationFinal: json['translation_final'] as bool? ?? true, // 保存された字幕は確定している
+    terms: [
+      for (final t in (json['terms'] as List<dynamic>).cast<Map<String, dynamic>>())
+        Term(t['source'] as String, t['target'] as String),
+    ],
+  );
 
   final String id;
   final String speaker;

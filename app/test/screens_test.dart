@@ -1,22 +1,169 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:remote_assist/call/caption.dart';
+import 'package:remote_assist/core/api_client.dart';
+import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
+import 'package:remote_assist/screens/history_detail_screen.dart';
+import 'package:remote_assist/screens/history_screen.dart';
 import 'package:remote_assist/screens/home_screen.dart';
+import 'package:remote_assist/screens/join_organization_screen.dart';
+import 'package:remote_assist/screens/retention.dart';
 import 'package:remote_assist/screens/settings_screen.dart';
 import 'package:remote_assist/screens/sign_in_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<Settings> settings({bool signedIn = true, String language = 'ja'}) {
+const signedInUser = {'user_id': 'me', 'name': '山田', 'organization': '山田工業'};
+
+/// サーバーの代わり。受け取った変更は [requests] に残る。
+class FakeServer {
+  FakeServer({this.entra = false, this.recording = true, this.organization = '山田工業'});
+
+  final bool entra;
+  bool recording;
+  String? organization;
+  int recordingDays = 30;
+  bool deleted = false;
+  final requests = <String>[];
+
+  late final client = MockClient((request) async {
+    final body = request.body.isEmpty ? null : jsonDecode(request.body);
+    if (request.method != 'GET') {
+      requests.add('${request.method} ${request.url.path} ${request.body}');
+    }
+    Object? reply;
+    var status = 200;
+    switch ((request.method, request.url.path)) {
+      case (_, '/v1/info'):
+        reply = {
+          'login': {
+            'type': entra ? 'entra' : 'access_code',
+            'discovery_url': 'https://login.test',
+            'client_id': 'app',
+            'scopes': ['openid'],
+          },
+          'recording_available': recording,
+        };
+      case (_, '/v1/me'):
+        expect(request.headers['authorization'], startsWith('Bearer '));
+        reply = {'user_id': 'me', 'name': '山田', 'organization': organization};
+      case (_, '/v1/organization'):
+        if (body['invite'] == 'GOOD') {
+          organization = '山田工業';
+          status = 204;
+        } else {
+          status = 403;
+          reply = {'detail': 'invalid_invite'};
+        }
+      case ('GET', '/v1/history'):
+        reply = [if (!deleted) history];
+      case ('GET', _):
+        reply = {
+          ...history,
+          'recordings': [
+            {
+              'state': 'processing',
+              'started_at': '2026-12-01T01:00:00Z',
+              'seconds': null,
+              'url': null,
+            },
+            {'state': 'failed', 'started_at': '2026-12-01T01:10:00Z', 'seconds': null, 'url': null},
+          ],
+          'captions': [
+            for (final (id, speaker, from, to) in [
+              ('1', 'me', 'ja', 'en'),
+              ('2', 'w', 'en', 'ja'),
+              ('3', 'w', 'en', 'zh'),
+            ])
+              {
+                'id': id,
+                'speaker': speaker,
+                'source_language': from,
+                'language': to,
+                'source': '原文$id 配電盤の遮断器を切ってから、冷却水ポンプの止め弁を閉めてください。',
+                'translation': '訳$id Turn off the circuit breaker in the distribution board.',
+                'terms': [
+                  {'source': '配電盤', 'target': 'distribution board'},
+                ],
+              },
+          ],
+        };
+      case ('PATCH', _):
+        recordingDays = body['recording_days'] as int;
+        status = 204;
+      case ('DELETE', _):
+        deleted = true;
+        status = 204;
+      default:
+        status = 404;
+    }
+    return http.Response.bytes(status == 204 ? [] : utf8.encode(jsonEncode(reply)), status);
+  });
+
+  Map<String, dynamic> get history => {
+    'id': 'b_1',
+    'started_at': '2026-12-01T01:00:00Z',
+    'ended_at': '2026-12-01T01:25:00Z',
+    'mine': true,
+    'people': [
+      {'id': 'me', 'name': '山田', 'language': 'ja', 'role': 'broadcaster'},
+      {'id': 'w', 'name': 'Alexandra Thompson', 'language': 'en', 'role': 'supporter'},
+    ],
+    'has_recording': true,
+    'recording_days': recordingDays,
+    'has_captions': true,
+    'captions_days': null,
+  };
+}
+
+/// Microsoftの画面の代わり。
+class FakeEntra extends EntraAuth {
+  FakeEntra(this.result);
+
+  final Tokens? result;
+  int renewals = 0;
+
+  @override
+  Future<Tokens?> signIn(EntraLogin login) async => result;
+
+  @override
+  Future<Tokens> renew(Tokens old) async {
+    renewals++;
+    await Future<void>.delayed(const Duration(milliseconds: 1));
+    return Tokens(
+      access: 'renewed',
+      refresh: old.refresh,
+      expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      login: old.login,
+    );
+  }
+}
+
+const login = EntraLogin(discoveryUrl: 'https://login.test', clientId: 'app', scopes: ['openid']);
+
+Future<Settings> settings({
+  Tokens? tokens = const Tokens(access: 't'),
+  String language = 'ja',
+  FakeServer? server,
+  EntraAuth auth = const EntraAuth(),
+}) async {
   SharedPreferences.setMockInitialValues({
     'language': language,
-    if (signedIn) ...{'token': 't', 'user_id': 'me', 'name': '山田'},
+    if (tokens != null) ...signedInUser,
   });
   SharedPreferences.resetStatic();
-  return Settings.load();
+  FlutterSecureStorage.setMockInitialValues({
+    if (tokens != null) 'session': jsonEncode(tokens.toJson()),
+  });
+  return Settings.load(client: (server ?? FakeServer()).client, auth: auth);
 }
 
 Widget app(Widget home, {String language = 'ja', double textScale = 1}) => MaterialApp(
@@ -41,13 +188,154 @@ void main() {
     expect(find.text('观看直播'), findsOneWidget);
   });
 
-  testWidgets('ログインには名前とアクセスコードが必要', (tester) async {
-    await tester.pumpWidget(RemoteAssistApp(settings: await settings(signedIn: false)));
+  testWidgets('開発用のログインには名前とアクセスコードが必要', (tester) async {
+    await tester.pumpWidget(RemoteAssistApp(settings: await settings(tokens: null)));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'サインイン'));
     await tester.tap(find.widgetWithText(FilledButton, 'サインイン'));
     await tester.pump();
     expect(find.text('入力してください'), findsNWidgets(2));
+  });
+
+  testWidgets('Entraでサインインし、招待コードで会社に参加すると、ホームに進む', (tester) async {
+    final server = FakeServer(entra: true, organization: null);
+    await tester.pumpWidget(
+      RemoteAssistApp(
+        settings: await settings(
+          tokens: null,
+          server: server,
+          auth: FakeEntra(const Tokens(access: 'a', refresh: 'r', login: login)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('アクセスコード'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'サインイン'));
+    await tester.pumpAndSettle();
+    expect(find.text('会社に参加'), findsOneWidget);
+    Future<void> join(String code) async {
+      await tester.enterText(find.widgetWithText(TextFormField, '招待コード'), code);
+      await tester.tap(find.widgetWithText(FilledButton, '参加する'));
+      await tester.pumpAndSettle();
+    }
+
+    await join('BAD');
+    expect(find.text('招待コードが正しくありません'), findsOneWidget);
+    await join('GOOD');
+    expect(find.text('配信する'), findsOneWidget);
+  });
+
+  testWidgets('Entraの画面を途中で閉じたら、サインインの画面に残る', (tester) async {
+    final s = await settings(tokens: null, server: FakeServer(entra: true), auth: FakeEntra(null));
+    await tester.pumpWidget(RemoteAssistApp(settings: s));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'サインイン'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'サインイン'), findsOneWidget);
+    expect(s.signedIn, isFalse);
+  });
+
+  test('期限の近いトークンは、同時に使われても1回だけ更新する', () async {
+    final auth = FakeEntra(null);
+    final expiring = Tokens(
+      access: 'old',
+      refresh: 'r',
+      expiresAt: DateTime.now().add(const Duration(minutes: 1)),
+      login: login,
+    );
+    final s = await settings(tokens: expiring, auth: auth);
+    await Future.wait([s.api.me(), s.api.me(), s.api.history()]);
+    await s.api.me();
+    expect(auth.renewals, 1);
+    // 次に開いたときも、新しいトークンから始まる
+    final saved = await const FlutterSecureStorage().read(key: 'session');
+    expect(jsonDecode(saved!)['access'], 'renewed');
+  });
+
+  testWidgets('録画と字幕は、残すかと期間を別々に設定できる', (tester) async {
+    tester.view
+      ..physicalSize = const Size(600, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = await settings();
+    await s.refreshServerInfo();
+    await tester.pumpWidget(app(SettingsScreen(settings: s)));
+    await tester.pumpAndSettle();
+    expect((s.retention.recording, s.retention.captions), (false, false)); // 既定は残さない
+    expect(find.text('録画の保存期間'), findsNothing);
+
+    await tester.tap(find.text('録画を残す'));
+    await tester.tap(find.text('字幕を残す'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('録画の保存期間'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1年'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('字幕の保存期間'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自動で消さない'));
+    await tester.pumpAndSettle();
+    final kept = s.retention;
+    expect((kept.recording, kept.recordingDays), (true, 365));
+    expect((kept.captions, kept.captionsDays), (true, null));
+  });
+
+  testWidgets('録画の保存先がないサーバーでは、録画を選べない', (tester) async {
+    final s = await settings(server: FakeServer(recording: false));
+    await s.setKeepRecording(true);
+    expect(s.retention.recording, isFalse);
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: RetentionChips(
+            retention: s.retention,
+            recordingAvailable: s.recordingAvailable,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('録画'), findsNothing);
+    expect(find.text('字幕'), findsOneWidget);
+  });
+
+  testWidgets('履歴で字幕を読み、期間を変え、削除できる', (tester) async {
+    tester.view
+      ..physicalSize = const Size(600, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final server = FakeServer();
+    await tester.pumpWidget(app(HistoryScreen(settings: await settings(server: server))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('25分'), findsOneWidget);
+    await tester.tap(find.text('Alexandra Thompson'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('原文1'), findsOneWidget);
+    expect(find.textContaining('訳2'), findsOneWidget);
+    expect(find.textContaining('訳3'), findsNothing); // 自分向けでない訳は出さない
+    expect(find.text('録画を保存できませんでした'), findsOneWidget);
+
+    // 過ぎている期間に縮めるとすぐ消えるので、確認する
+    await tester.tap(find.text('録画の保存期間'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('7日'));
+    await tester.pumpAndSettle();
+    expect(find.text('すぐに削除されます'), findsOneWidget);
+    await tester.tap(find.text('キャンセル'));
+    await tester.pumpAndSettle();
+    expect(server.requests, isEmpty);
+    await tester.tap(find.text('録画の保存期間'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('3年'));
+    await tester.pumpAndSettle();
+    expect(server.requests, ['PATCH /v1/history/b_1 {"recording_days":1095}']);
+    expect(find.textContaining('3年'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('この履歴を削除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '削除'));
+    await tester.pumpAndSettle();
+    expect(find.text('残っている履歴はありません'), findsOneWidget);
   });
 
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる
@@ -63,6 +351,9 @@ void main() {
           ..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         final s = await settings(language: language);
+        await s.refreshServerInfo();
+        await s.setKeepRecording(true);
+        await s.setKeepCaptions(true);
         const caption = Caption(
           id: '1',
           speaker: 'w',
@@ -78,6 +369,16 @@ void main() {
           HomeScreen(settings: s),
           SettingsScreen(settings: s),
           SignInScreen(settings: s),
+          JoinOrganizationScreen(settings: s),
+          HistoryScreen(settings: s),
+          HistoryDetailScreen(settings: s, id: 'b_1'),
+          Scaffold(
+            body: RetentionChips(
+              retention: s.retention,
+              recordingAvailable: true,
+              onChanged: (_) {},
+            ),
+          ),
           Scaffold(
             body: ListView(
               children: const [

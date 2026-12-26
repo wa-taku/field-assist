@@ -27,6 +27,10 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // Entra External ID のサインイン後に、ブラウザからアプリへ戻るためのURL
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.example.remoteassist"
+        // 手元のPCに置いた録画（http）を再生するときだけtrueにする。配信するアプリでは使わない
+        manifestPlaceholders["allowHttp"] = project.findProperty("allowHttp") ?: "false"
     }
 
     buildTypes {

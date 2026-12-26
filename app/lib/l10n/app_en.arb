@@ -72,5 +72,85 @@
   "showCompactHint": "Shows in the call what would be sent to a device such as smart glasses.",
   "accountSection": "Account",
   "signOut": "Sign out",
-  "startedAgo": "{minutes, plural, =0{Started just now} =1{Started 1 minute ago} other{Started {minutes} minutes ago}}"
+  "startedAgo": "{minutes, plural, =0{Started just now} =1{Started 1 minute ago} other{Started {minutes} minutes ago}}",
+  "signInEntraBody": "Sign in with your work account or your email address.",
+  "changeServer": "Change server",
+  "connect": "Connect",
+  "errorSignIn": "Could not sign in. Please try again.",
+  "errorWebSignIn": "The browser version does not support this sign-in yet. Please use the phone app.",
+  "joinTitle": "Join your company",
+  "joinBody": "Enter the invite code from your administrator. Only people in your company can see your broadcasts and history.",
+  "inviteCode": "Invite code",
+  "join": "Join",
+  "errorInvite": "That invite code is not valid",
+  "errorOrganization": "You are no longer a member of the company. Please ask your administrator.",
+  "recordSection": "Broadcast records",
+  "recordSectionHint": "Used for your next broadcast. You can also change these before you start.",
+  "keepRecording": "Keep a recording",
+  "keepRecordingHint": "Saves the video and the conversation. The other person also sees that it is being recorded.",
+  "recordingUnavailable": "This server has no storage set up for recordings.",
+  "keepCaptions": "Keep captions",
+  "keepCaptionsHint": "Saves the original text and the translation. Speech is not saved while translation is off.",
+  "recordingPeriod": "Keep recordings for",
+  "captionsPeriod": "Keep captions for",
+  "keepForever": "Until deleted",
+  "keepThisTime": "Keep from this broadcast",
+  "recordingLabel": "Recording",
+  "captionsLabel": "Captions",
+  "recordingOn": "Recording",
+  "recordingStarting": "Starting the recording",
+  "recordingWaiting": "Recording starts when a supporter joins",
+  "recordingFailed": "Not being recorded",
+  "captionsKept": "Captions are saved",
+  "willBeRecorded": "Will be recorded",
+  "history": "History",
+  "noHistory": "No history",
+  "noHistoryHint": "Calls with a saved recording or captions appear here after they end.",
+  "historyGone": "This history is no longer available",
+  "recordingProcessing": "Saving the recording. Please open this again in a moment.",
+  "recordingLost": "The recording could not be saved",
+  "recordingSides": "Original voices are on the left, translations on the right.",
+  "playbackFailed": "Could not play the recording",
+  "play": "Play",
+  "pause": "Pause",
+  "deleteHistory": "Delete this history",
+  "deleteHistoryTitle": "Delete this history?",
+  "deleteHistoryBody": "The recording and captions are removed for everyone in the call. This cannot be undone.",
+  "expireNowTitle": "This deletes it now",
+  "expireNowBody": "The period you chose has already passed. Changing it deletes the data now and cannot be undone.",
+  "delete": "Delete",
+  "cancel": "Cancel",
+  "endedNoStorage": "This server cannot store recordings. Turn recording off and start again.",
+  "daysCount": "{days, plural, =1{1 day} other{{days} days}}",
+  "@daysCount": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "yearsCount": "{years, plural, =1{1 year} other{{years} years}}",
+  "@yearsCount": {
+    "placeholders": {
+      "years": {
+        "type": "int"
+      }
+    }
+  },
+  "deletedOn": "Deleted automatically on {date}",
+  "@deletedOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "minutesLong": "{minutes, plural, =0{Under 1 min} other{{minutes} min}}",
+  "@minutesLong": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  }
 }

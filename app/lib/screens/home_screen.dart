@@ -4,6 +4,7 @@ import '../core/settings.dart';
 import '../l10n/strings.dart';
 import 'broadcast_list_screen.dart';
 import 'call_screen.dart';
+import 'history_screen.dart';
 import 'language_picker.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
@@ -23,6 +24,11 @@ class HomeScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(strings.appTitle),
         actions: [
+          IconButton(
+            tooltip: strings.history,
+            icon: const Icon(Icons.history),
+            onPressed: () => open(HistoryScreen(settings: settings)),
+          ),
           IconButton(
             tooltip: strings.settings,
             icon: const Icon(Icons.settings_outlined),
