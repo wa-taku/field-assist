@@ -666,7 +666,7 @@ class _TalkButton extends StatelessWidget {
     final talking = call.mic == MicState.open;
     return Semantics(
       button: true,
-      label: strings.holdToTalk,
+      label: talking ? strings.talkingNow : strings.holdToTalk,
       excludeSemantics: true,
       child: Listener(
         onPointerDown: (_) => call.pressToTalk(true),

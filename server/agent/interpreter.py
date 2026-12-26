@@ -55,9 +55,11 @@ def track_name(pair: Pair) -> str:
 
 class Interpreter:
     def __init__(self, room: rtc.Room, glossary: Glossary, engine: str,
-                 create_model: Callable[[str, str, Glossary], TranslationModel]) -> None:
+                 create_model: Callable[[str, str, Glossary], TranslationModel],
+                 leave: Callable[[], None]) -> None:
         self._room, self._glossary, self._engine = room, glossary, engine
         self._create_model = create_model
+        self._leave = leave
         self._enabled = True
         self._sessions: dict[Pair, TranslationSession] = {}
         self._failures: dict[Pair, int] = {}
@@ -91,6 +93,10 @@ class Interpreter:
         while True:
             await self._changed.wait()
             self._changed.clear()
+            if self._is_duplicate():
+                log.warning("another translator is in the room; leaving")
+                self._leave()
+                return
             try:
                 await self._reconcile()
                 await self._publish_state()
@@ -98,6 +104,12 @@ class Interpreter:
                 log.exception("reconcile failed")
                 await asyncio.sleep(1)
                 self._changed.set()
+
+    def _is_duplicate(self) -> bool:
+        """通信の復旧などで翻訳エージェントが2つになったら、二重に訳さないよう片方だけが残る。"""
+        me = self._room.local_participant.identity
+        return any(p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT and p.identity < me
+                   for p in self._room.remote_participants.values())
 
     def _people(self) -> list[Person]:
         people = []
@@ -126,7 +138,11 @@ class Interpreter:
         speaking = {track_name(p) for p in self._sessions}
         for publication in list(self._room.local_participant.track_publications.values()):
             if publication.name not in speaking:
-                await self._room.local_participant.unpublish_track(publication.sid)
+                try:
+                    await self._room.local_participant.unpublish_track(publication.sid)
+                except rtc.participant.UnpublishTrackError:
+                    # つなぎ直しの後は、古いトラックがすでにサーバーから消えていることがある
+                    log.debug("the track is already gone: %s", publication.sid)
         self._waiting &= wanted
         self._failures = {p: n for p, n in self._failures.items() if p in wanted}
         for pair in wanted - self._sessions.keys() - self._waiting:

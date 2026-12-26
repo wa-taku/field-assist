@@ -1,6 +1,6 @@
 """起動中のサーバー一式を使い、実際に音声を送って確かめるテスト。
 
-E2E_API_URL と E2E_ACCESS_CODE を設定したときだけ実行する。TRANSLATION_ENGINE=fake が前提。
+E2E_API_URL、E2E_ACCESS_CODE、LIVEKIT_URL、LIVEKIT_API_KEY、LIVEKIT_API_SECRET を設定して実行する。TRANSLATION_ENGINE=fake が前提。
 """
 
 import asyncio
@@ -12,7 +12,7 @@ from array import array
 
 import httpx
 import pytest
-from livekit import rtc
+from livekit import api, rtc
 
 API = os.environ.get("E2E_API_URL")
 pytestmark = pytest.mark.skipif(not API, reason="E2E_API_URL がありません")
@@ -190,6 +190,22 @@ async def test_translation_follows_a_supporter_who_reconnects():
         await asyncio.sleep(1)
         await supporter.say()
         await until(lambda: worker.captions)
+
+
+async def test_only_one_translator_stays():
+    async with call() as (_, supporter):
+        await until(lambda: supporter.state() == "on")
+        async with api.LiveKitAPI(os.environ["LIVEKIT_URL"].replace("ws", "http", 1)) as livekit:
+            await livekit.agent_dispatch.create_dispatch(
+                api.CreateAgentDispatchRequest(agent_name="translator", room=supporter.broadcast))
+
+        def translators():
+            return [p for p in supporter.room.remote_participants.values()
+                    if p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT]
+        # 重複した側は入室の通知が届く前に抜けることもあるので、落ち着いた後の状態で確かめる
+        await asyncio.sleep(5)
+        assert len(translators()) == 1
+        await until(lambda: supporter.state() == "on")
 
 
 async def test_supporter_cannot_publish_video():

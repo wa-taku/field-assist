@@ -28,7 +28,8 @@ server = AgentServer(load_fnc=load, load_threshold=0.99)
 @server.rtc_session(agent_name="translator")
 async def translator(ctx: JobContext) -> None:
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
-    interpreter = Interpreter(ctx.room, Glossary.load(GLOSSARY), engine_name(), create_model)
+    interpreter = Interpreter(ctx.room, Glossary.load(GLOSSARY), engine_name(), create_model,
+                              leave=lambda: ctx.shutdown("duplicate"))
     ctx.add_shutdown_callback(interpreter.aclose)
     interpreter.start()
 
