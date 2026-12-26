@@ -8,20 +8,26 @@ import json
 import os
 
 import httpx
+import jwt
 import psycopg
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 from livekit import api as lkapi
 
-from api.config import Config
+from api.auth import EntraVerifier
+from api.config import Config, EntraConfig, StorageConfig
 from api.livekit_gateway import LiveKitGateway
 from api.main import create_app, sweep
+from api.storage import Storage
+from api.store import RecordingInfo
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL がありません")
 
 CONFIG = Config(database_url=DATABASE_URL or "", livekit_url="ws://livekit.test",
                 livekit_api_url="http://livekit.test", livekit_api_key="devkey",
-                livekit_api_secret="s" * 32, session_secret="x" * 32, access_code="open-sesame")
+                livekit_api_secret="s" * 32, session_secret="x" * 32, access_code="open-sesame",
+                storage=StorageConfig(account="assist", key="a2V5"), settle_seconds=0)
 
 
 class FakeLiveKit(LiveKitGateway):
@@ -29,20 +35,24 @@ class FakeLiveKit(LiveKitGateway):
 
     def __init__(self, config):
         super().__init__(config)
-        self.present: dict[str, set[str]] = {}
+        self.present: dict[str, dict[str, str]] = {}  # ルームにいる人と、接続のID
         self.translators: list[str] = []
+        self.keep_captions = None
         self.dispatch_error = False
+        self.egress: dict[str, list[RecordingInfo]] = {}
+        self.recording_error = False
 
     async def create_room(self, room):
-        self.present[room] = set()
+        self.present[room] = {}
 
     async def delete_room(self, room):
         self.present.pop(room, None)
 
-    async def ensure_translator(self, room):
+    async def ensure_translator(self, room, keep_captions):
         if self.dispatch_error:
             raise RuntimeError("no worker")
         self.translators.append(room)
+        self.keep_captions = keep_captions
 
     async def rooms(self):
         return set(self.present)
@@ -50,10 +60,53 @@ class FakeLiveKit(LiveKitGateway):
     async def participants(self, room):
         return self.present[room]
 
+    async def recordings(self, room):
+        return self.egress.get(room, [])
+
+    async def start_recording(self, room, broadcaster_id, portrait):
+        if self.recording_error:
+            raise RuntimeError("no egress")
+        items = self.egress.setdefault(room, [])
+        items.append(RecordingInfo(f"EG_{room[-4:]}_{len(items)}", "recording",
+                                   f"{room}/{len(items)}.mp4"))
+        return items[-1]
+
+    async def stop_recording(self, id):
+        self.set_recording(id, "stopping")
+
+    def set_recording(self, id, state, **more):
+        for items in self.egress.values():
+            items[:] = [dataclasses.replace(r, state=state, **more) if r.id == id else r
+                        for r in items]
+
+
+class FakeStorage(Storage):
+    """通信だけを置き換える。再生用のURLの署名は本物を使う。"""
+
+    def __init__(self, config):
+        super().__init__(config)
+        self.deleted, self.error = [], False
+
+    async def prepare(self):
+        pass
+
+    async def delete_all(self, prefix):
+        if self.error:
+            raise RuntimeError("storage is down")
+        self.deleted.append(prefix)
+
 
 class World:
-    def __init__(self, app, livekit, client):
-        self.app, self.livekit, self.client = app, livekit, client
+    def __init__(self, app, livekit, client, storage):
+        self.app, self.livekit, self.client, self.storage = app, livekit, client, storage
+
+    async def sweep(self):
+        state = self.app.state
+        await sweep(state.store, self.livekit, state.recorder)
+
+    async def sql(self, query, *args):
+        async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as c:
+            return await c.execute(query, args)
 
     async def user(self, name):
         r = await self.client.post("/v1/sessions", json={"access_code": "open-sesame", "name": name})
@@ -62,6 +115,11 @@ class World:
         return Person(self, body["user_id"], {"authorization": f"Bearer {body['token']}"})
 
     async def notify(self, event, room, identity="", sid=""):
+        people = self.livekit.present.get(room, {})
+        if event == "participant_joined":
+            people[identity] = sid
+        elif people.get(identity) == sid:
+            del people[identity]
         body = json.dumps({"event": event, "room": {"name": room},
                            "participant": {"identity": identity, "sid": sid}})
         digest = base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
@@ -69,6 +127,7 @@ class World:
         r = await self.client.post("/v1/livekit/webhook", content=body,
                                    headers={"authorization": token})
         assert r.status_code == 200
+        await self.app.state.recorder.idle()
 
 
 class Person:
@@ -78,8 +137,17 @@ class Person:
     async def post(self, path, **body):
         return await self.world.client.post(path, json=body, headers=self.headers)
 
-    async def broadcast(self, language="ja", connect=True):
-        r = await self.post("/v1/broadcasts", language=language)
+    async def request(self, method, path, **body):
+        return await self.world.client.request(method, path, json=body or None,
+                                               headers=self.headers)
+
+    async def history(self):
+        r = await self.request("GET", "/v1/history")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def broadcast(self, language="ja", connect=True, **options):
+        r = await self.post("/v1/broadcasts", language=language, **options)
         assert r.status_code == 201, r.text
         id = r.json()["broadcast_id"]
         if connect:
@@ -98,22 +166,20 @@ class Person:
         return r.json()
 
 
-def make_world_factory():
-    @pytest.fixture
-    async def fixture(request):
-        config = dataclasses.replace(CONFIG, **getattr(request, "param", {}))
-        async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as c:
-            await c.execute("DROP TABLE IF EXISTS participants, broadcasts")
-        livekit = FakeLiveKit(config)
-        app = create_app(config, livekit)
-        async with app.router.lifespan_context(app):
-            transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                yield World(app, livekit, client)
-    return fixture
-
-
-world = make_world_factory()
+@pytest.fixture
+async def world(request):
+    config = dataclasses.replace(CONFIG, **getattr(request, "param", {}))
+    async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as c:
+        await c.execute("DROP TABLE IF EXISTS captions, recordings, participants, broadcasts, "
+                        "members, organizations")
+    livekit = FakeLiveKit(config)
+    storage = FakeStorage(config.storage) if config.storage else None
+    app = create_app(config, livekit, storage,
+                     EntraVerifier(config.entra, fetch_entra) if config.entra else None)
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield World(app, livekit, client, storage)
 
 
 def claims(connection):
@@ -244,31 +310,341 @@ async def test_webhook_needs_a_valid_signature(world):
     assert r.status_code == 401
 
 
-async def test_sweep_calls_the_translator_again(world, monkeypatch):
-    monkeypatch.setattr("api.main.SWEEP_SECONDS", 0)
+async def test_sweep_calls_the_translator_again(world):
     worker, a = await world.user("作業者"), await world.user("A")
     broadcast = await worker.broadcast()
-    world.livekit.present[broadcast] = {worker.id}
-    await sweep(world.app.state.store, world.livekit)
+    await world.sweep()
     assert world.livekit.translators == []  # 支援者がいない間は翻訳を動かさない
     await a.join(broadcast)
-    await a.connect(broadcast, "PA_2")
-    world.livekit.present[broadcast].add(a.id)
+    world.livekit.present[broadcast][a.id] = "PA_2"
     world.livekit.translators.clear()
-    await sweep(world.app.state.store, world.livekit)
+    await world.sweep()
     assert world.livekit.translators == [broadcast]
 
 
+async def test_sweep_works_without_any_notice(world):
+    """LiveKitからの通知を受け取れない環境（公開URLのない開発用PC）でも、一覧と席が正しく動く。"""
+    worker, a, b = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast(connect=False)
+    await world.sweep()
+    assert await a.list() == []
+    world.livekit.present[broadcast][worker.id] = "PA_1"
+    await world.sweep()
+    assert [x["id"] for x in await a.list()] == [broadcast]
+    await a.join(broadcast)
+    world.livekit.present[broadcast][a.id] = "PA_2"
+    await world.sweep()
+    assert (await b.join(broadcast)).status_code == 409
+    del world.livekit.present[broadcast][a.id]  # アプリが落ちて、退出の連絡もなかった
+    await world.sweep()
+    assert (await b.join(broadcast)).status_code == 200
+
+
 @pytest.mark.parametrize("world", [{"reconnect_seconds": 1}], indirect=True)
-async def test_sweep_ends_broadcasts_when_notices_are_lost(world, monkeypatch):
-    monkeypatch.setattr("api.main.SWEEP_SECONDS", 0)
+async def test_sweep_ends_broadcasts_when_notices_are_lost(world):
     worker, other, a = [await world.user(n) for n in ("作業者", "作業者2", "A")]
     lost, alive = await worker.broadcast(), await other.broadcast()
-    world.livekit.present[alive] = {other.id}
-    store = world.app.state.store
-    await sweep(store, world.livekit)
+    world.livekit.present[lost].clear()
+    await world.sweep()
     assert [x["id"] for x in await a.list()] == [alive]  # 接続していない配信はすぐ一覧から消える
     await asyncio.sleep(1.1)
-    await sweep(store, world.livekit)
+    await world.sweep()
     assert set(world.livekit.present) == {alive}
     assert (await a.join(lost)).status_code == 404
+
+
+# ---- 録画と字幕の履歴 ----
+
+def caption(id="c1", translation="Open the panel", **changes):
+    return {"id": id, "speaker": "u1", "source_language": "ja", "language": "en",
+            "source": "配電盤を開けて", "translation": translation,
+            "terms": [{"source": "配電盤", "target": "distribution board"}],
+            "spoken_at": 1_800_000_000.0} | changes
+
+
+async def save_captions(world, broadcast, *captions, room=None, aud="captions"):
+    token = jwt.encode({"sub": room or broadcast, "aud": aud, "exp": 4_000_000_000}, "s" * 32)
+    return await world.client.post(f"/v1/internal/broadcasts/{broadcast}/captions",
+                                   json=list(captions),
+                                   headers={"authorization": f"Bearer {token}"})
+
+
+async def talk(world, **options):
+    """2人がつながった配信を用意する。"""
+    worker, a = await world.user("作業者"), await world.user("A")
+    broadcast = await worker.broadcast(**options)
+    r = await a.join(broadcast)
+    assert (r.json()["keep_recording"], r.json()["keep_captions"]) == (
+        options.get("keep_recording", False), options.get("keep_captions", False))
+    await a.connect(broadcast, "PA_2")
+    return worker, a, broadcast
+
+
+async def finish(world, worker, broadcast):
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    await world.app.state.recorder.idle()
+    for r in world.livekit.egress.get(broadcast, []):
+        world.livekit.set_recording(r.id, "saved", seconds=65.0, bytes=1000)
+    await world.sweep()
+
+
+async def test_nothing_is_kept_by_default(world):
+    worker, a, broadcast = await talk(world)
+    assert world.livekit.keep_captions is False
+    assert (await save_captions(world, broadcast, caption())).status_code == 204
+    await world.sweep()
+    await finish(world, worker, broadcast)
+    assert world.livekit.egress == {}
+    assert await worker.history() == await a.history() == []
+    assert (await (await world.sql("SELECT count(*) FROM captions")).fetchone())[0] == 0
+
+
+async def test_recording_starts_when_both_are_there_and_can_be_played(world):
+    worker, a, other = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast(keep_recording=True, recording_days=30)
+    await world.sweep()
+    assert world.livekit.egress == {}  # 支援者を待っている間は録画しない
+    assert (await a.list())[0]["keep_recording"] is True  # 入る前に、録画されると分かる
+    await a.join(broadcast)
+    await a.connect(broadcast, "PA_2")
+    await world.sweep()
+    assert [r.state for r in world.livekit.egress[broadcast]] == ["recording"]
+
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    await world.app.state.recorder.idle()
+    [item] = await a.history()
+    assert (item["has_recording"], item["has_captions"], item["mine"]) == (True, False, False)
+    detail = (await a.request("GET", f"/v1/history/{broadcast}")).json()
+    assert [(r["state"], r["url"]) for r in detail["recordings"]] == [("processing", None)]
+
+    await finish(world, worker, broadcast)
+    detail = (await worker.request("GET", f"/v1/history/{broadcast}")).json()
+    [recording] = detail["recordings"]
+    assert (recording["state"], recording["seconds"]) == ("saved", 65.0)
+    assert recording["url"].startswith(
+        f"https://assist.blob.core.windows.net/recordings/{broadcast}/0.mp4?")
+    assert "sp=r&" in recording["url"] + "&"  # 読み取りだけができる
+    assert [p["name"] for p in detail["people"]] == ["作業者", "A"]
+
+    assert await other.history() == []  # 参加していない人には見せない
+    assert (await other.request("GET", f"/v1/history/{broadcast}")).status_code == 404
+
+
+@pytest.mark.parametrize("world", [{"reconnect_seconds": 1}], indirect=True)
+async def test_recording_survives_a_short_break_and_stops_after_a_long_one(world):
+    worker, a, broadcast = await talk(world, keep_recording=True)
+    await world.notify("participant_left", broadcast, a.id, "PA_2")
+    assert [r.state for r in world.livekit.egress[broadcast]] == ["recording"]
+    await asyncio.sleep(1.1)
+    await world.sweep()
+    assert [r.state for r in world.livekit.egress[broadcast]] == ["stopping"]
+    world.livekit.set_recording(world.livekit.egress[broadcast][0].id, "saved")
+    world.app.state.recorder._retry_at.clear()
+    await a.join(broadcast)
+    await a.connect(broadcast, "PA_3")
+    assert [r.state for r in world.livekit.egress[broadcast]] == ["saved", "recording"]
+
+
+async def test_recording_failure_does_not_stop_the_call_or_repeat_forever(world):
+    world.livekit.recording_error = True
+    worker, a, broadcast = await talk(world, keep_recording=True)
+    assert broadcast not in world.livekit.egress
+    world.livekit.recording_error = False
+    for _ in range(6):
+        world.app.state.recorder._retry_at.clear()
+        await world.sweep()
+        for r in world.livekit.egress.get(broadcast, []):
+            world.livekit.set_recording(r.id, "failed", error="bad key")
+    assert len(world.livekit.egress[broadcast]) == 3
+    await finish(world, worker, broadcast)
+    detail = (await a.request("GET", f"/v1/history/{broadcast}")).json()
+    assert {r["state"] for r in detail["recordings"]} == {"failed"}  # 残っていないと分かるようにする
+
+
+@pytest.mark.parametrize("world", [{"storage": None}], indirect=True)
+async def test_recording_needs_a_place_to_store(world):
+    assert (await world.client.get("/v1/info")).json()["recording_available"] is False
+    worker = await world.user("作業者")
+    r = await worker.post("/v1/broadcasts", language="ja", keep_recording=True)
+    assert (r.status_code, r.json()["detail"]) == (409, "recording_unavailable")
+    assert (await worker.post("/v1/broadcasts", language="ja", keep_captions=True)).status_code == 201
+
+
+async def test_captions_are_updated_and_shown_to_participants(world):
+    worker, a, broadcast = await talk(world, keep_captions=True, captions_days=7)
+    assert world.livekit.keep_captions is True
+    assert (await save_captions(world, broadcast, caption(translation="Open"))).status_code == 204
+    await save_captions(world, broadcast, caption("c2", spoken_at=1_800_000_005.0), caption())
+    assert (await save_captions(world, broadcast, caption(), room="b_other")).status_code == 403
+    assert (await save_captions(world, broadcast, caption(), aud="x")).status_code == 401
+    user_token = (await a.join(broadcast)).json()["token"]  # 参加者のトークンでは書き込めない
+    r = await world.client.post(f"/v1/internal/broadcasts/{broadcast}/captions", json=[],
+                                headers={"authorization": f"Bearer {user_token}"})
+    assert r.status_code == 401
+
+    await finish(world, worker, broadcast)
+    await save_captions(world, broadcast, caption("c3", spoken_at=1_800_000_009.0))  # 終了直後の残り
+    detail = (await a.request("GET", f"/v1/history/{broadcast}")).json()
+    assert [(c["id"], c["translation"]) for c in detail["captions"]] == [
+        ("c1", "Open the panel"), ("c2", "Open the panel"), ("c3", "Open the panel")]
+    assert detail["captions"][0]["terms"] == [{"source": "配電盤", "target": "distribution board"}]
+    assert (detail["has_recording"], detail["captions_days"]) == (False, 7)
+
+
+async def test_recording_and_captions_expire_separately(world):
+    worker, a, broadcast = await talk(world, keep_recording=True, recording_days=7,
+                                      keep_captions=True)
+    await save_captions(world, broadcast, caption())
+    await finish(world, worker, broadcast)
+    purge = world.app.state.recorder.purge
+
+    await world.sql("UPDATE broadcasts SET ended_at = now() - interval '6 days 23 hours'")
+    await purge()
+    assert world.storage.deleted == []
+    await world.sql("UPDATE broadcasts SET ended_at = now() - interval '7 days 1 minute'")
+    [item] = await a.history()
+    assert (item["has_recording"], item["has_captions"]) == (False, True)  # 消す前でも見せない
+    world.storage.error = True
+    with pytest.raises(RuntimeError):
+        await purge()
+    world.storage.error = False
+    await purge()  # 失敗しても、次の回で消す
+    assert world.storage.deleted == [f"{broadcast}/"]
+    await purge()
+    assert world.storage.deleted == [f"{broadcast}/"]
+
+    await world.sql("UPDATE broadcasts SET ended_at = now() - interval '20 years'")
+    await purge()
+    assert len(await a.history()) == 1  # 日数なしの字幕は、自動では消えない
+
+
+async def test_only_the_broadcaster_can_change_or_delete(world):
+    worker, a, broadcast = await talk(world, keep_recording=True, recording_days=7,
+                                      keep_captions=True, captions_days=30)
+    await save_captions(world, broadcast, caption())
+    path = f"/v1/history/{broadcast}"
+    assert (await worker.request("DELETE", path)).status_code == 404  # 通話中は履歴にない
+    await finish(world, worker, broadcast)
+
+    assert (await a.request("PATCH", path, recording_days=1)).status_code == 403
+    assert (await a.request("DELETE", path)).status_code == 403
+    assert (await worker.request("PATCH", path, recording_days=0)).status_code == 422
+    assert (await worker.request("PATCH", path, recording_days=365)).status_code == 204
+    r = await world.client.patch(path, json={"captions_days": None}, headers=worker.headers)
+    assert r.status_code == 204
+    [item] = await a.history()
+    assert (item["recording_days"], item["captions_days"]) == (365, None)
+
+    assert (await worker.request("DELETE", path)).status_code == 204
+    assert world.storage.deleted == [f"{broadcast}/"]
+    assert await worker.history() == await a.history() == []
+    await save_captions(world, broadcast, caption("late"))
+    assert (await (await world.sql("SELECT count(*) FROM captions")).fetchone())[0] == 0
+
+
+# ---- Microsoft Entra External ID ----
+
+ENTRA = EntraConfig(subdomain="contoso", tenant_id="tenant-1", api_client_id="api-1",
+                    app_client_id="app-1")
+ISSUER = "https://tenant-1.ciamlogin.com/tenant-1/v2.0"
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+fetched = []
+
+
+async def fetch_entra(url):
+    fetched.append(url)
+    if url == ENTRA.discovery_url:
+        return {"issuer": ISSUER, "jwks_uri": "https://keys.test"}
+    assert url == "https://keys.test"
+    return {"keys": [jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
+                     | {"kid": "k1", "use": "sig"}]}
+
+
+def entra_token(oid="person-1", key=KEY, kid="k1", alg="RS256", **changes):
+    claims = {"iss": ISSUER, "aud": "api-1", "tid": "tenant-1", "oid": oid, "scp": "access",
+              "name": "佐藤", "exp": 4_000_000_000} | changes
+    return jwt.encode({k: v for k, v in claims.items() if v is not None}, key, algorithm=alg,
+                      headers={"kid": kid})
+
+
+entra_world = pytest.mark.parametrize(
+    "world", [{"entra": ENTRA, "access_code": None, "session_secret": ""}], indirect=True)
+
+
+@entra_world
+async def test_only_genuine_entra_tokens_are_accepted(world):
+    async def status(token):
+        r = await world.client.get("/v1/me", headers={"authorization": f"Bearer {token}"})
+        return r.status_code
+    assert await status(entra_token()) == 200
+    for bad in (entra_token(key=OTHER_KEY), entra_token(aud="app-1"), entra_token(tid="tenant-2"),
+                entra_token(iss="https://evil.test"), entra_token(exp=1), entra_token(scp="other"),
+                entra_token(scp=None), entra_token(oid=None), "nonsense",
+                jwt.encode({"sub": "u_x", "name": "x", "exp": 4_000_000_000}, "x" * 32),
+                jwt.encode({"sub": "u_x", "exp": 4_000_000_000}, "", algorithm="none")):
+        assert await status(bad) == 401
+    count = len(fetched)
+    for i in range(5):
+        assert await status(entra_token(kid=f"unknown-{i}")) == 401
+    assert len(fetched) == count  # 知らない鍵のたびに問い合わせない
+    r = await world.client.post("/v1/sessions", json={"access_code": "", "name": "A"})
+    assert r.status_code == 404  # 開発用の入り口は開いていない
+    login = (await world.client.get("/v1/info")).json()["login"]
+    assert (login["type"], login["client_id"]) == ("entra", "app-1")
+    assert "api://api-1/access" in login["scopes"]
+
+
+@entra_world
+async def test_people_only_see_their_own_organization(world):
+    orgs = world.app.state.organizations
+    _, invite_a = await orgs.create("A社")
+    b, invite_b = await orgs.create("B社")
+
+    async def member(oid, invite, name):
+        headers = {"authorization": f"Bearer {entra_token(oid)}"}
+        me = (await world.client.get("/v1/me", headers=headers)).json()
+        assert (me["name"], me["organization"]) == ("佐藤", None)
+        assert (await world.client.get("/v1/broadcasts", headers=headers)).status_code == 403
+        r = await world.client.post("/v1/organization", json={"invite": invite, "name": name},
+                                    headers=headers)
+        assert r.status_code == 204, r.text
+        return Person(world, me["user_id"], headers)
+
+    worker = await member("p1", invite_a, "作業者")
+    colleague = await member("p2", invite_a.lower().replace("-", " "), "同僚")
+    outsider = await member("p3", invite_b, "他社")
+    r = await worker.post("/v1/organization", invite=invite_b, name="作業者")
+    assert (r.status_code, r.json()["detail"]) == (409, "already_member")
+    r = await worker.post("/v1/organization", invite="WRONG", name="作業者")
+    assert r.status_code == 403
+
+    broadcast = await worker.broadcast(keep_captions=True)
+    assert len(await colleague.list()) == 1
+    assert await outsider.list() == []
+    assert (await outsider.join(broadcast)).status_code == 404
+    assert (await colleague.join(broadcast)).status_code == 200
+    await colleague.connect(broadcast, "PA_2")
+    await save_captions(world, broadcast, caption())
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    assert len(await colleague.history()) == 1
+
+    await orgs.renew_invite(b)
+    late = {"authorization": f"Bearer {entra_token('p4')}"}
+    r = await world.client.post("/v1/organization", json={"invite": invite_b, "name": "後の人"},
+                                headers=late)
+    assert r.status_code == 403  # 作り直す前の招待コードは使えない
+    await orgs.remove_member(colleague.id)
+    r = await colleague.request("GET", "/v1/history")
+    assert (r.status_code, r.json()["detail"]) == (403, "organization_required")
+
+
+def test_entra_and_the_shared_code_cannot_be_mixed(monkeypatch):
+    for name, value in {"DATABASE_URL": "x", "LIVEKIT_URL": "ws://x", "LIVEKIT_API_KEY": "k",
+                        "LIVEKIT_API_SECRET": "s", "ENTRA_TENANT_ID": "t", "ACCESS_CODE": "c",
+                        "SESSION_SECRET": "x" * 32}.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(RuntimeError, match="どちらか一方"):
+        Config.from_env()
+    monkeypatch.delenv("ENTRA_TENANT_ID")
+    assert Config.from_env().access_code == "c"

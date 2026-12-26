@@ -1,3 +1,18 @@
+-- 会社などの単位。配信と履歴は、同じ組織の人だけに見せる
+CREATE TABLE IF NOT EXISTS organizations (
+    id          text PRIMARY KEY,
+    name        text NOT NULL,
+    invite_hash text UNIQUE,     -- 招待コードそのものは保存しない
+    created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS members (
+    user_id         text PRIMARY KEY,
+    organization_id text NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
+    name            text NOT NULL,
+    joined_at       timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS broadcasts (
     id               text PRIMARY KEY,
     broadcaster_id   text NOT NULL,
@@ -6,6 +21,15 @@ CREATE TABLE IF NOT EXISTS broadcasts (
     ended_at         timestamptz,
     end_reason       text
 );
+
+-- 録画と字幕を残すか、終了から何日残すか。日数がNULLなら自動では消さない
+ALTER TABLE broadcasts
+    ADD COLUMN IF NOT EXISTS organization_id text NOT NULL DEFAULT 'default',
+    ADD COLUMN IF NOT EXISTS portrait        boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS keep_recording  boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS recording_days  integer,
+    ADD COLUMN IF NOT EXISTS keep_captions   boolean NOT NULL DEFAULT false,
+    ADD COLUMN IF NOT EXISTS captions_days   integer;
 
 -- 1人が同時に行える配信は1つ
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_broadcast_per_user
@@ -22,4 +46,33 @@ CREATE TABLE IF NOT EXISTS participants (
     livekit_sid  text,          -- 古い接続の退出通知を、新しい接続と取り違えないために使う
     changed_at   timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (broadcast_id, user_id)
+);
+
+-- 実際に通話に入った時刻。履歴は、入ったことのある人だけに見せる
+ALTER TABLE participants ADD COLUMN IF NOT EXISTS joined_at timestamptz;
+CREATE INDEX IF NOT EXISTS participants_by_user ON participants (user_id);
+
+-- 支援者が入り直すと、1つの配信に複数の録画ができる
+CREATE TABLE IF NOT EXISTS recordings (
+    id           text PRIMARY KEY,   -- LiveKitの録画ID
+    broadcast_id text NOT NULL REFERENCES broadcasts (id) ON DELETE CASCADE,
+    path         text NOT NULL,
+    state        text NOT NULL CHECK (state IN ('recording', 'stopping', 'saved', 'failed')),
+    started_at   timestamptz NOT NULL DEFAULT now(),
+    seconds      double precision,
+    bytes        bigint
+);
+CREATE INDEX IF NOT EXISTS recordings_by_broadcast ON recordings (broadcast_id);
+
+CREATE TABLE IF NOT EXISTS captions (
+    broadcast_id    text NOT NULL REFERENCES broadcasts (id) ON DELETE CASCADE,
+    id              text NOT NULL,
+    speaker         text NOT NULL,
+    source_language text NOT NULL,
+    language        text NOT NULL,
+    source          text NOT NULL,
+    translation     text NOT NULL,
+    terms           jsonb NOT NULL,
+    spoken_at       timestamptz NOT NULL,
+    PRIMARY KEY (broadcast_id, id)
 );

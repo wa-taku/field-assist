@@ -1,4 +1,4 @@
-"""配信の作成・一覧・入室・終了を扱うAPI。"""
+"""配信の作成・一覧・入室・終了と、録画・字幕の履歴を扱うAPI。"""
 
 import asyncio
 import contextlib
@@ -6,26 +6,48 @@ import datetime
 import logging
 from typing import Annotated, Literal
 
+import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from . import auth
-from .auth import User
+from .auth import EntraVerifier, Identity, User
 from .config import Config
 from .livekit_gateway import LiveKitGateway
-from .store import Full, NotFound, Store
+from .organizations import AlreadyMember, InvalidInvite, Organizations
+from .recorder import Recorder
+from .storage import Storage
+from .store import Full, NotFound, Retention, Store, open_pool
 
 log = logging.getLogger("api")
 
 Language = Literal["ja", "en", "zh"]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+Days = Annotated[int, Field(ge=1, le=3650)] | None  # Noneなら自動では消さない
 CurrentUser = Annotated[User, Depends(auth.current_user)]
-SWEEP_SECONDS = 10
+CurrentIdentity = Annotated[Identity, Depends(auth.current_identity)]
+
+CAPTION_AUDIENCE = "captions"  # 翻訳エージェントが字幕を保存するときのトークン
+
+
+class Login(BaseModel):
+    """アプリがサインインに使う情報。秘密の値は含まない。"""
+
+    type: Literal["access_code", "entra"]
+    discovery_url: str | None = None
+    client_id: str | None = None
+    scopes: list[str] = []
+
+
+class ServerInfo(BaseModel):
+    login: Login
+    recording_available: bool
 
 
 class SignIn(BaseModel):
     access_code: str
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+    name: Name
 
 
 class Session(BaseModel):
@@ -34,8 +56,27 @@ class Session(BaseModel):
     token: str
 
 
+class JoinOrganization(BaseModel):
+    invite: Annotated[str, StringConstraints(max_length=100)]
+    name: Name
+
+
+class Me(BaseModel):
+    user_id: str
+    name: str
+    organization: str | None = None
+
+
 class Enter(BaseModel):
     language: Language
+
+
+class Start(Enter):
+    portrait: bool = False  # 端末を縦に持っているか。録画の向きに使う
+    keep_recording: bool = False
+    recording_days: Days = None
+    keep_captions: bool = False
+    captions_days: Days = None
 
 
 class Connection(BaseModel):
@@ -43,6 +84,8 @@ class Connection(BaseModel):
     role: Literal["broadcaster", "supporter"]
     livekit_url: str
     token: str
+    keep_recording: bool
+    keep_captions: bool
 
 
 class Broadcast(BaseModel):
@@ -51,21 +94,91 @@ class Broadcast(BaseModel):
     language: Language
     started_at: datetime.datetime
     available: bool  # falseなら「対応中」
+    keep_recording: bool
+    keep_captions: bool
+
+
+class Participant(BaseModel):
+    id: str
+    name: str
+    language: Language
+    role: Literal["broadcaster", "supporter"]
+
+
+class HistoryItem(BaseModel):
+    id: str
+    started_at: datetime.datetime
+    ended_at: datetime.datetime
+    people: list[Participant]
+    mine: bool  # 保存期間の変更と削除ができるか
+    has_recording: bool
+    recording_days: int | None
+    has_captions: bool
+    captions_days: int | None
+
+
+class Recording(BaseModel):
+    state: Literal["processing", "saved", "failed"]
+    started_at: datetime.datetime
+    seconds: float | None
+    url: str | None  # 約2時間だけ使える
+
+
+class SavedCaption(BaseModel):
+    id: str
+    speaker: str
+    source_language: Language
+    language: Language
+    source: str
+    translation: str
+    terms: list[dict]
+    spoken_at: datetime.datetime
+
+
+class HistoryDetail(HistoryItem):
+    recordings: list[Recording]
+    captions: list[SavedCaption]
+
+
+class ChangeRetention(BaseModel):
+    """送られた項目だけを変える。"""
+
+    recording_days: Days = None
+    captions_days: Days = None
+
+
+class CaptionToSave(BaseModel):
+    id: Annotated[str, StringConstraints(max_length=100)]
+    speaker: Annotated[str, StringConstraints(max_length=100)]
+    source_language: Language
+    language: Language
+    source: str
+    translation: str
+    terms: list[dict]
+    spoken_at: float
 
 
 async def call_translator(store: Store, livekit: LiveKitGateway, broadcast_id: str) -> None:
-    async with store.exclusive(broadcast_id):
-        await livekit.ensure_translator(broadcast_id)
+    async with store.exclusive(broadcast_id) as c:
+        await livekit.ensure_translator(broadcast_id, await store.keeps_captions(c, broadcast_id))
 
 
-async def sweep(store: Store, livekit: LiveKitGateway) -> None:
-    """通知が届かなかった場合も含めて、終わった配信を片付け、いなくなった翻訳を呼び直す。"""
+async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> None:
+    """LiveKitの実際の様子に、こちらの記録を合わせる。通知が届かない環境でも、これだけで動く。"""
     rooms = await livekit.rooms()
-    for broadcast_id, users in (await store.joined_since(SWEEP_SECONDS)).items():
-        present = await livekit.participants(broadcast_id) if broadcast_id in rooms else set()
-        for user_id in users - present:
-            await store.leave(broadcast_id, user_id)
-        if len(users & present) > 1:
+    for broadcast_id, seats in (await store.seats()).items():
+        present = await livekit.participants(broadcast_id) if broadcast_id in rooms else {}
+        here = 0
+        for seat in seats:
+            user_id, state = seat["user_id"], seat["state"]
+            if user_id in present:
+                here += 1
+                # 退出の直後は、まだルームに残っていることがある
+                if state == "reserved" or (state == "left" and seat["settled"]):
+                    await store.connected(broadcast_id, user_id, present[user_id])
+            elif state == "joined" and seat["settled"]:
+                await store.leave(broadcast_id, user_id)
+        if here > 1:
             try:
                 await call_translator(store, livekit, broadcast_id)
             except Exception:
@@ -73,63 +186,118 @@ async def sweep(store: Store, livekit: LiveKitGateway) -> None:
     for broadcast_id in await store.abandoned():
         if await store.end(broadcast_id, "abandoned"):
             await livekit.delete_room(broadcast_id)
+    await recorder.sweep()
 
 
-def create_app(config: Config, livekit: LiveKitGateway | None = None) -> FastAPI:
+def create_app(config: Config, livekit: LiveKitGateway | None = None,
+               storage: Storage | None = None, entra: EntraVerifier | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.config = config
-        app.state.store = store = Store(config)
-        app.state.livekit = gateway = livekit or LiveKitGateway(config)
-        await store.open()
+        pool = await open_pool(config.database_url)
+        blobs = storage or (Storage(config.storage) if config.storage else None)
+        gateway = livekit or LiveKitGateway(config)
+        store = Store(config, pool)
+        recorder = Recorder(store, gateway, blobs)
+        app.state.config, app.state.store, app.state.livekit = config, store, gateway
+        app.state.storage, app.state.recorder = blobs, recorder
+        app.state.organizations = Organizations(pool)
+        app.state.entra = entra or (EntraVerifier(config.entra) if config.entra else None)
 
-        async def sweeper() -> None:
+        async def every(seconds: float, work) -> None:
             while True:
-                await asyncio.sleep(SWEEP_SECONDS)
+                await asyncio.sleep(seconds)
                 try:
-                    await sweep(store, gateway)
+                    await work()
                 except Exception:
-                    log.exception("sweep failed")
+                    log.exception("periodic work failed")
 
-        task = asyncio.create_task(sweeper())
+        tasks = [asyncio.create_task(every(config.sweep_seconds,
+                                           lambda: sweep(store, gateway, recorder))),
+                 asyncio.create_task(every(config.purge_seconds, recorder.purge))]
         try:
             yield
         finally:
-            task.cancel()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await recorder.idle()
             await gateway.aclose()
-            await store.close()
+            if blobs:
+                await blobs.aclose()
+            await pool.close()
 
     app = FastAPI(title="Remote Assist API", lifespan=lifespan)
     app.add_middleware(CORSMiddleware, allow_origins=list(config.allowed_origins),
-                       allow_methods=["GET", "POST"], allow_headers=["authorization", "content-type"])
+                       allow_methods=["GET", "POST", "PATCH", "DELETE"],
+                       allow_headers=["authorization", "content-type"])
 
-    def connection(request: Request, broadcast_id: str, user: User, role: str,
-                   language: str) -> Connection:
+    def connection(request: Request, broadcast_id: str, user: User, role: str, language: str,
+                   retention: Retention) -> Connection:
         return Connection(
             broadcast_id=broadcast_id, role=role, livekit_url=config.livekit_url,
-            token=request.app.state.livekit.token(broadcast_id, user.id, user.name, role, language))
+            token=request.app.state.livekit.token(broadcast_id, user.id, user.name, role, language),
+            keep_recording=retention.recording, keep_captions=retention.captions)
 
     @app.get("/healthz")
     async def healthz() -> dict:
         return {"ok": True}
 
-    @app.post("/v1/sessions")
-    async def sign_in(body: SignIn) -> Session:
-        user, token = auth.sign_in(body.access_code, body.name, expected=config.access_code,
-                                   secret=config.session_secret)
-        return Session(user_id=user.id, name=user.name, token=token)
+    # ---- サインイン ----
+
+    @app.get("/v1/info")
+    async def info(request: Request) -> ServerInfo:
+        login = Login(type="access_code")
+        if e := config.entra:
+            login = Login(type="entra", discovery_url=e.discovery_url, client_id=e.app_client_id,
+                          scopes=["openid", "profile", "offline_access",
+                                  f"api://{e.api_client_id}/{auth.SCOPE}"])
+        return ServerInfo(login=login, recording_available=request.app.state.storage is not None)
+
+    if config.access_code:
+        @app.post("/v1/sessions")
+        async def sign_in(body: SignIn) -> Session:
+            identity, token = auth.sign_in(body.access_code, body.name, expected=config.access_code,
+                                           secret=config.session_secret)
+            return Session(user_id=identity.id, name=identity.name, token=token)
+
+    @app.get("/v1/me")
+    async def me(request: Request, identity: CurrentIdentity) -> Me:
+        """organizationがNoneなら、招待コードの入力が必要。"""
+        if config.entra is None:
+            return Me(user_id=identity.id, name=identity.name, organization="")
+        member = await request.app.state.organizations.member(identity.id)
+        if member is None:
+            return Me(user_id=identity.id, name=identity.name)
+        return Me(user_id=identity.id, name=member["name"],
+                  organization=member["organization_name"])
+
+    @app.post("/v1/organization", status_code=204)
+    async def join_organization(request: Request, body: JoinOrganization,
+                                identity: CurrentIdentity) -> None:
+        if config.entra is None:
+            raise HTTPException(404)
+        try:
+            await request.app.state.organizations.join(identity, body.invite, body.name)
+        except InvalidInvite:
+            raise HTTPException(403, "invalid_invite") from None
+        except AlreadyMember:
+            raise HTTPException(409, "already_member") from None
+
+    # ---- 配信 ----
 
     @app.get("/v1/broadcasts")
     async def list_broadcasts(request: Request, user: CurrentUser) -> list[Broadcast]:
-        return [Broadcast(id=r["id"], broadcaster_name=r["broadcaster_name"],
-                          language=r["language"], started_at=r["created_at"],
-                          available=r["available"])
+        return [Broadcast(started_at=r["created_at"], **r)
                 for r in await request.app.state.store.live(user)]
 
     @app.post("/v1/broadcasts", status_code=201)
-    async def start_broadcast(request: Request, body: Enter, user: CurrentUser) -> Connection:
+    async def start_broadcast(request: Request, body: Start, user: CurrentUser) -> Connection:
         store, gateway = request.app.state.store, request.app.state.livekit
-        broadcast_id, replaced = await store.create(user, body.language)
+        if body.keep_recording and request.app.state.storage is None:
+            raise HTTPException(409, "recording_unavailable")
+        retention = Retention(body.keep_recording, body.recording_days,
+                              body.keep_captions, body.captions_days)
+        broadcast_id, replaced = await store.create(user, body.language, retention, body.portrait)
         try:
             for old in replaced:
                 await gateway.delete_room(old)
@@ -137,33 +305,106 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None) -> FastAPI
         except Exception:
             await store.end(broadcast_id, "failed")
             raise
-        return connection(request, broadcast_id, user, "broadcaster", body.language)
+        return connection(request, broadcast_id, user, "broadcaster", body.language, retention)
 
     @app.post("/v1/broadcasts/{broadcast_id}/join")
     async def join(request: Request, broadcast_id: str, body: Enter, user: CurrentUser) -> Connection:
         store, gateway = request.app.state.store, request.app.state.livekit
         try:
-            role = await store.join(broadcast_id, user, body.language)
+            seat = await store.join(broadcast_id, user, body.language)
         except NotFound:
             raise HTTPException(404, "broadcast_ended") from None
         except Full:
             raise HTTPException(409, "broadcast_busy") from None
-        if role == "supporter":
+        if seat.role == "supporter":
             try:
                 await call_translator(store, gateway, broadcast_id)
             except Exception:
                 # 翻訳がなくても映像と音声はつなぐ。アプリは翻訳なしと表示する
                 log.exception("failed to dispatch the translator")
-        return connection(request, broadcast_id, user, role, body.language)
+        return connection(request, broadcast_id, user, seat.role, body.language, seat.retention)
 
     @app.post("/v1/broadcasts/{broadcast_id}/leave", status_code=204)
     async def leave(request: Request, broadcast_id: str, user: CurrentUser) -> None:
         await request.app.state.store.leave(broadcast_id, user.id)
+        request.app.state.recorder.poke(broadcast_id)
 
     @app.post("/v1/broadcasts/{broadcast_id}/end", status_code=204)
     async def end(request: Request, broadcast_id: str, user: CurrentUser) -> None:
         if await request.app.state.store.end(broadcast_id, "ended", by=user.id):
             await request.app.state.livekit.delete_room(broadcast_id)
+            request.app.state.recorder.poke(broadcast_id)
+
+    # ---- 履歴 ----
+
+    def history_item(row: dict, user: User) -> dict:
+        return row | {"started_at": row["created_at"], "mine": row["broadcaster_id"] == user.id}
+
+    async def visible(request: Request, broadcast_id: str, user: User) -> dict:
+        rows = await request.app.state.store.history(user, broadcast_id)
+        if not rows:
+            raise HTTPException(404, "history_not_found")
+        return history_item(rows[0], user)
+
+    async def owned(request: Request, broadcast_id: str, user: User) -> None:
+        if not (await visible(request, broadcast_id, user))["mine"]:
+            raise HTTPException(403, "broadcaster_only")
+
+    @app.get("/v1/history")
+    async def list_history(request: Request, user: CurrentUser) -> list[HistoryItem]:
+        return [HistoryItem(**history_item(r, user))
+                for r in await request.app.state.store.history(user)]
+
+    @app.get("/v1/history/{broadcast_id}")
+    async def history_detail(request: Request, broadcast_id: str, user: CurrentUser) -> HistoryDetail:
+        item = await visible(request, broadcast_id, user)
+        store, blobs = request.app.state.store, request.app.state.storage
+        recordings = await store.recordings(broadcast_id) if item["has_recording"] else []
+        return HistoryDetail(
+            **item,
+            recordings=[Recording(
+                state=r["state"] if r["state"] in ("saved", "failed") else "processing",
+                started_at=r["started_at"], seconds=r["seconds"],
+                url=blobs.url(r["path"]) if blobs and r["state"] == "saved" else None)
+                for r in recordings],
+            captions=await store.captions(broadcast_id) if item["has_captions"] else [])
+
+    @app.patch("/v1/history/{broadcast_id}", status_code=204)
+    async def change_retention(request: Request, broadcast_id: str, body: ChangeRetention,
+                               user: CurrentUser) -> None:
+        await owned(request, broadcast_id, user)
+        await request.app.state.store.change_retention(broadcast_id, user, {
+            name.removesuffix("_days"): days
+            for name, days in body.model_dump(exclude_unset=True).items()})
+        await purge(request)
+
+    @app.delete("/v1/history/{broadcast_id}", status_code=204)
+    async def delete_history(request: Request, broadcast_id: str, user: CurrentUser) -> None:
+        await owned(request, broadcast_id, user)
+        await request.app.state.store.change_retention(
+            broadcast_id, user, {"recording": 0, "captions": 0})
+        await purge(request)
+
+    async def purge(request: Request) -> None:
+        try:
+            await request.app.state.recorder.purge()
+        except Exception:  # 期限は過ぎているので画面には出ない。削除は次の見回りでやり直す
+            log.exception("failed to delete expired records; will retry")
+
+    # ---- 内部からの通知 ----
+
+    @app.post("/v1/internal/broadcasts/{broadcast_id}/captions", status_code=204)
+    async def save_captions(request: Request, broadcast_id: str,
+                            body: Annotated[list[CaptionToSave], Field(max_length=500)]) -> None:
+        token = request.headers.get("authorization", "").removeprefix("Bearer ")
+        try:
+            claims = jwt.decode(token, config.livekit_api_secret, algorithms=["HS256"],
+                                audience=CAPTION_AUDIENCE, options={"require": ["exp", "sub"]})
+        except jwt.InvalidTokenError:
+            raise HTTPException(401, "invalid_token") from None
+        if claims["sub"] != broadcast_id:
+            raise HTTPException(403, "wrong_broadcast")
+        await request.app.state.store.save_captions(broadcast_id, [c.model_dump() for c in body])
 
     @app.post("/v1/livekit/webhook")
     async def webhook(request: Request) -> Response:
@@ -179,6 +420,11 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None) -> FastAPI
             await store.disconnected(room, person.identity, person.sid)
         elif event.event == "room_finished":
             await store.end(room, "room_finished")
+        elif event.event == "egress_ended":
+            room = event.egress_info.room_name
+        else:
+            return Response(status_code=200)
+        request.app.state.recorder.poke(room)
         return Response(status_code=200)
 
     return app
@@ -187,4 +433,6 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None) -> FastAPI
 def app_from_env() -> FastAPI:
     """uvicorn --factory api.main:app_from_env で起動する。"""
     logging.basicConfig(level=logging.INFO)
+    for noisy in ("azure", "httpx"):  # 1回の通信ごとに記録が増えるのを防ぐ
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     return create_app(Config.from_env())

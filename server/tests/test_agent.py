@@ -1,6 +1,10 @@
 import json
 
-from agent.captions import CaptionBuilder, encode
+import jwt
+from aiohttp import web
+
+from agent.archive import CaptionArchive
+from agent.captions import Caption, CaptionBuilder, encode
 from agent.glossary import Glossary
 from agent.interpreter import Pair, Person, required_pairs
 from agent.main import GLOSSARY
@@ -101,8 +105,46 @@ async def test_livekit_recording_is_always_off(monkeypatch):
     monkeypatch.setattr(main, "Interpreter", MagicMock())
     monkeypatch.setenv("TRANSLATION_ENGINE", "fake")
     ctx = MagicMock(connect=AsyncMock())
+    ctx.job.metadata = ""
     await main.translator(ctx)
     calls = [c[0] for c in ctx.method_calls]
     assert calls.index("init_recording") < calls.index("connect")
     options = ctx.init_recording.call_args.args[0]
     assert options == {"audio": False, "transcript": False, "traces": False, "logs": False}
+
+
+async def test_archive_sends_the_latest_captions_and_retries(monkeypatch):
+    monkeypatch.setattr("agent.archive.FLUSH_SECONDS", 60)
+    received, failures = [], [500, 503]
+
+    async def handler(request):
+        claims = jwt.decode(request.headers["authorization"].removeprefix("Bearer "), "s" * 32,
+                            algorithms=["HS256"], audience="captions")
+        assert claims["sub"] == request.match_info["room"] == "b_1"
+        if failures:
+            return web.Response(status=failures.pop())
+        received.append(await request.json())
+        return web.Response(status=204)
+
+    app = web.Application()
+    app.router.add_post("/v1/internal/broadcasts/{room}/captions", handler)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]
+    try:
+        archive = CaptionArchive(f"http://127.0.0.1:{port}", "s" * 32, "b_1")
+        first = Caption("k-1", "u1", "ja", "en", source="配電盤")
+        archive.add(first)
+        assert not await archive._flush()
+        first.translation = "Distribution board"
+        archive.add(first)
+        archive.add(Caption("k-2", "u2", "en", "ja", source="Yes"))
+        await archive.aclose()  # 通話が終わるときに、残りを送り切る
+    finally:
+        await runner.cleanup()
+    [batch] = received
+    assert [(c["id"], c["source"], c["translation"]) for c in batch] == [
+        ("k-1", "配電盤", "Distribution board"), ("k-2", "Yes", "")]
+    assert all(c["spoken_at"] > 1_700_000_000 for c in batch)

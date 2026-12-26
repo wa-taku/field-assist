@@ -15,6 +15,7 @@ from livekit.agents.beta.translation import (
 from livekit.agents.voice.room_io import AudioInputOptions, AudioOutputOptions
 
 from . import captions
+from .archive import CaptionArchive
 from .captions import CaptionBuilder
 from .glossary import Glossary
 
@@ -56,10 +57,10 @@ def track_name(pair: Pair) -> str:
 class Interpreter:
     def __init__(self, room: rtc.Room, glossary: Glossary, engine: str,
                  create_model: Callable[[str, str, Glossary], TranslationModel],
-                 leave: Callable[[], None]) -> None:
+                 leave: Callable[[], None], archive: CaptionArchive | None = None) -> None:
         self._room, self._glossary, self._engine = room, glossary, engine
         self._create_model = create_model
-        self._leave = leave
+        self._leave, self._archive = leave, archive
         self._enabled = True
         self._sessions: dict[Pair, TranslationSession] = {}
         self._failures: dict[Pair, int] = {}
@@ -85,6 +86,8 @@ class Interpreter:
             task.cancel()
         sessions, self._sessions = list(self._sessions.values()), {}
         await asyncio.gather(*(s.aclose() for s in sessions), return_exceptions=True)
+        if self._archive:
+            await self._archive.aclose()
 
     # ---- 内部 ----
 
@@ -217,6 +220,8 @@ class Interpreter:
             {"translation": state, "engine": self._engine})
 
     def _send_caption(self, caption: captions.Caption) -> None:
+        if self._archive:
+            self._archive.add(caption)
         self._send(captions.TOPIC, captions.encode(caption))
 
     def _send_voice(self, pair: Pair, playing: bool) -> None:

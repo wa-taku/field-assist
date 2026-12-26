@@ -3,41 +3,93 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class EntraConfig:
+    """Microsoft Entra External ID の外部テナントと、登録した2つのアプリ。"""
+
+    subdomain: str       # xxxx.ciamlogin.com の xxxx
+    tenant_id: str
+    api_client_id: str   # このAPIのアプリ登録
+    app_client_id: str   # スマートフォンアプリのアプリ登録
+
+    @property
+    def discovery_url(self) -> str:
+        return (f"https://{self.subdomain}.ciamlogin.com/{self.tenant_id}"
+                "/v2.0/.well-known/openid-configuration")
+
+
+@dataclass(frozen=True)
+class StorageConfig:
+    """録画を置くAzure Blob Storage。"""
+
+    account: str
+    key: str
+    container: str = "recordings"
+    endpoint: str | None = None         # エミュレーター（Azurite）を使うときだけ指定する
+    public_endpoint: str | None = None  # 同上。アプリから見えるURL
+
+
+@dataclass(frozen=True)
 class Config:
     database_url: str
     livekit_url: str       # アプリが接続するURL (wss://...)
     livekit_api_url: str   # サーバーからLiveKitを操作するURL
     livekit_api_key: str
     livekit_api_secret: str
-    session_secret: str
-    access_code: str
+    # ログインの方式。どちらか一方だけを設定する
+    entra: EntraConfig | None = None
+    access_code: str | None = None  # 開発用
+    session_secret: str = ""        # 開発用のログインで使う
+    storage: StorageConfig | None = None  # Noneなら録画は使えない
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
     allowed_origins: tuple[str, ...] = ()
     agent_name: str = "translator"
     reserve_seconds: int = 60      # 入室トークンを渡してから接続するまで席を確保する時間
-    reconnect_seconds: int = 60    # 配信者の通信が切れてから配信を終えるまでの猶予
+    reconnect_seconds: int = 60    # 通信が切れてから、配信や録画を終えるまでの猶予
+    sweep_seconds: float = 10      # 通知の漏れを補う見回りの間隔
+    settle_seconds: float = 10     # 状態が変わった直後は、通知の行き違いを避けるため見回りで触らない
+    purge_seconds: float = 300     # 期限の過ぎた録画と字幕を消す間隔
 
     @classmethod
     def from_env(cls) -> "Config":
+        def get(name: str) -> str:
+            return os.environ.get(name, "").strip()
+
         def need(name: str) -> str:
-            value = os.environ.get(name, "").strip()
-            if not value:
+            if not (value := get(name)):
                 raise RuntimeError(f"環境変数 {name} が設定されていません")
             return value
 
-        session_secret = need("SESSION_SECRET")
-        if len(session_secret) < 32:
-            raise RuntimeError("SESSION_SECRET は32文字以上にしてください")
         livekit_url = need("LIVEKIT_URL")
         return cls(
             database_url=need("DATABASE_URL"),
             livekit_url=livekit_url,
-            livekit_api_url=os.environ.get("LIVEKIT_API_URL") or livekit_url,
+            livekit_api_url=get("LIVEKIT_API_URL") or livekit_url,
             livekit_api_key=need("LIVEKIT_API_KEY"),
             livekit_api_secret=need("LIVEKIT_API_SECRET"),
-            session_secret=session_secret,
-            access_code=need("ACCESS_CODE"),
-            max_supporters=int(os.environ.get("MAX_SUPPORTERS", "1")),
+            storage=StorageConfig(
+                account=get("AZURE_STORAGE_ACCOUNT"), key=need("AZURE_STORAGE_KEY"),
+                container=get("RECORDING_CONTAINER") or "recordings",
+                endpoint=get("AZURE_BLOB_ENDPOINT") or None,
+                public_endpoint=get("AZURE_BLOB_PUBLIC_ENDPOINT") or None,
+            ) if get("AZURE_STORAGE_ACCOUNT") else None,
+            max_supporters=int(get("MAX_SUPPORTERS") or 1),
             allowed_origins=tuple(
-                o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()),
+                o.strip() for o in get("ALLOWED_ORIGINS").split(",") if o.strip()),
+            sweep_seconds=float(get("SWEEP_SECONDS") or 10),
+            **cls._login(get, need),
         )
+
+    @staticmethod
+    def _login(get, need) -> dict:
+        if get("ENTRA_TENANT_ID"):
+            if get("ACCESS_CODE"):
+                # 共通のコードが残っていると、Entraを通らずに入れてしまう
+                raise RuntimeError("ENTRA_TENANT_ID と ACCESS_CODE は、どちらか一方だけを設定してください")
+            return {"entra": EntraConfig(
+                subdomain=need("ENTRA_TENANT_SUBDOMAIN"), tenant_id=need("ENTRA_TENANT_ID"),
+                api_client_id=need("ENTRA_API_CLIENT_ID"),
+                app_client_id=need("ENTRA_APP_CLIENT_ID"))}
+        secret = need("SESSION_SECRET")
+        if len(secret) < 32:
+            raise RuntimeError("SESSION_SECRET は32文字以上にしてください")
+        return {"access_code": need("ACCESS_CODE"), "session_secret": secret}

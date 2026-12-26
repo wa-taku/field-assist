@@ -5,12 +5,15 @@ E2E_API_URL、E2E_ACCESS_CODE、LIVEKIT_URL、LIVEKIT_API_KEY、LIVEKIT_API_SECR
 
 import asyncio
 import contextlib
+import io
 import json
 import math
 import os
 from array import array
 
+import av
 import httpx
+import numpy as np
 import pytest
 from livekit import api, rtc
 
@@ -38,8 +41,8 @@ class Phone:
         self.http.headers["authorization"] = f"Bearer {r.json()['token']}"
         return self
 
-    async def enter(self, path):
-        r = await self.http.post(path, json={"language": self.language})
+    async def enter(self, path, **options):
+        r = await self.http.post(path, json={"language": self.language} | options)
         r.raise_for_status()
         self.broadcast = r.json()["broadcast_id"]
         self.room.on("data_received", self._on_data)
@@ -50,6 +53,22 @@ class Phone:
         await self.room.local_participant.publish_track(
             self.mic, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE))
         self.tasks.append(asyncio.create_task(self._speak()))
+
+    async def show_camera(self, width=360, height=640):
+        """上半分が緑、下半分が赤の映像を送る。"""
+        source = rtc.VideoSource(width, height)
+        await self.room.local_participant.publish_track(
+            rtc.LocalVideoTrack.create_video_track("cam", source),
+            rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_CAMERA))
+        half = width * height // 2
+        frame = rtc.VideoFrame(width, height, rtc.VideoBufferType.RGBA,
+                               bytes([0, 200, 0, 255]) * half + bytes([200, 0, 0, 255]) * half)
+
+        async def send():
+            while True:
+                source.capture_frame(frame)
+                await asyncio.sleep(1 / 15)
+        self.tasks.append(asyncio.create_task(send()))
 
     def _on_data(self, packet):
         if packet.topic == "caption":
@@ -106,11 +125,11 @@ async def until(check, seconds=15, what=""):
 
 
 @contextlib.asynccontextmanager
-async def call(worker_language="ja", supporter_language="en"):
+async def call(worker_language="ja", supporter_language="en", **options):
     worker = await Phone("作業者", worker_language).sign_in()
     supporter = await Phone("Supporter", supporter_language).sign_in()
     try:
-        await worker.enter("/v1/broadcasts")
+        await worker.enter("/v1/broadcasts", **options)
 
         async def listed():
             r = await supporter.http.get("/v1/broadcasts")
@@ -216,3 +235,103 @@ async def test_supporter_cannot_publish_video():
             async with asyncio.timeout(5):
                 await supporter.room.local_participant.publish_track(
                     track, rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_CAMERA))
+
+
+async def history(phone, broadcast, ready, seconds=60):
+    """履歴が整うまで待って返す。"""
+    async with asyncio.timeout(seconds):
+        while True:
+            r = await phone.http.get(f"/v1/history/{broadcast}")
+            if r.status_code == 200 and ready(r.json()):
+                return r.json()
+            await asyncio.sleep(0.5)
+
+
+def loud(samples):
+    return float(np.abs(samples).mean()) > 0.01
+
+
+async def test_recording_and_captions_are_kept():
+    async with httpx.AsyncClient(base_url=API, trust_env=False) as http:
+        if not (await http.get("/v1/info")).json()["recording_available"]:
+            pytest.skip("録画の保存先がありません")
+    options = dict(portrait=True, keep_recording=True, recording_days=7, keep_captions=True)
+    async with call(**options) as (worker, supporter):
+        await worker.show_camera()
+        await until(lambda: supporter.state() == "on")
+        await until(lambda: supporter.room.is_recording, 30)  # 参加者に、録画中と分かる
+        await asyncio.sleep(2)
+        await worker.say(2)
+        await until(lambda: supporter.heard.get(f"tr|{worker.id}|en", 0) > 0.8)
+        await asyncio.sleep(1)
+        broadcast = worker.broadcast
+        await worker.http.post(f"/v1/broadcasts/{broadcast}/end")
+        detail = await history(supporter, broadcast,
+                               lambda d: d["captions"] and d["recordings"][0]["state"] != "processing")
+        [saved] = detail["captions"]
+        assert (saved["speaker"], saved["source"]) == (worker.id, "配電盤の遮断器を切ってください。")
+        assert saved["translation"]
+
+        [recording] = detail["recordings"]
+        assert recording["state"] == "saved"
+        async with httpx.AsyncClient(trust_env=False) as http:
+            video = await http.get(recording["url"])
+            assert video.status_code == 200
+            assert video.headers["content-type"] == "video/mp4"
+            bare = await http.get(recording["url"].split("?")[0])
+            assert bare.status_code in (401, 403, 404, 409)  # 署名のないURLでは見られない
+        with av.open(io.BytesIO(video.content)) as f:
+            size = f.streams.video[0].codec_context
+            assert (size.width, size.height) == (720, 1280)
+            last = [x for x in f.decode(video=0)][-1].to_ndarray(format="rgb24")
+        assert last[200, 360, 1] > 120 > last[200, 360, 0]  # 上が緑（回転していない）
+        assert last[1080, 360, 0] > 120 > last[1080, 360, 1]
+        with av.open(io.BytesIO(video.content)) as f:
+            sound = np.concatenate([x.to_ndarray() for x in f.decode(audio=0)], axis=1)
+        left, right = [[loud(c[i:i + RATE // 2]) for i in range(0, len(c), RATE // 2)]
+                       for c in sound]
+        assert any(left) and any(right)  # 左が原音、右が翻訳音声
+        assert left != right
+
+        r = await worker.http.delete(f"/v1/history/{broadcast}")
+        assert r.status_code == 204
+        assert (await supporter.http.get("/v1/history")).json() == []
+        async with httpx.AsyncClient(trust_env=False) as http:
+            assert (await http.get(recording["url"])).status_code == 404
+
+
+async def test_recording_continues_after_the_broadcaster_reconnects():
+    async with call(keep_recording=True) as (worker, supporter):
+        if not supporter.room.is_recording:
+            await until(lambda: supporter.room.is_recording, 30)
+        await worker.show_camera()
+        await asyncio.sleep(3)
+        await worker.hang_up()
+        await asyncio.sleep(3)
+        worker.room, worker.tasks = rtc.Room(), []
+        await worker.enter(f"/v1/broadcasts/{worker.broadcast}/join")
+        await worker.show_camera()
+        await until(lambda: supporter.room.is_recording, 30)
+        await asyncio.sleep(4)
+        assert supporter.room.is_recording
+        await worker.http.post(f"/v1/broadcasts/{worker.broadcast}/end")
+        detail = await history(supporter, worker.broadcast,
+                               lambda d: all(r["state"] != "processing" for r in d["recordings"]))
+        assert all(r["state"] == "saved" for r in detail["recordings"])
+        total = sum(r["seconds"] for r in detail["recordings"])
+        assert total > 7, detail["recordings"]
+        await worker.http.delete(f"/v1/history/{worker.broadcast}")
+
+
+async def test_nothing_is_kept_unless_asked():
+    async with call() as (worker, supporter):
+        await worker.show_camera()
+        await until(lambda: supporter.state() == "on")
+        await asyncio.sleep(1)
+        await worker.say()
+        await until(lambda: any(c["translation_final"] for c in supporter.captions.values()))
+        await asyncio.sleep(3)
+        assert not supporter.room.is_recording
+        await worker.http.post(f"/v1/broadcasts/{worker.broadcast}/end")
+        await asyncio.sleep(3)
+        assert (await worker.http.get("/v1/history")).json() == []

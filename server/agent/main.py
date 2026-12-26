@@ -1,10 +1,13 @@
 """翻訳エージェントの起動。python -m agent.main start（開発中は dev）"""
 
+import json
+import logging
 import os
 from pathlib import Path
 
 from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 
+from .archive import CaptionArchive
 from .glossary import Glossary
 from .interpreter import Interpreter
 from .models import create_model, engine_name
@@ -14,7 +17,20 @@ GLOSSARY = os.environ.get("GLOSSARY_PATH") or Path(__file__).parent.parent / "gl
 # LiveKit Cloudの記録機能は、録音・字幕・ログを国外に保存する。プロジェクトの設定にかかわらず使わない
 NO_RECORDING = {"audio": False, "transcript": False, "traces": False, "logs": False}
 
+log = logging.getLogger("agent")
+
 MAX_CALLS = int(os.environ.get("MAX_CALLS_PER_AGENT", "10"))
+
+
+def create_archive(ctx: JobContext) -> CaptionArchive | None:
+    """字幕の履歴を残す設定の通話なら、保存先を用意する。"""
+    if not json.loads(ctx.job.metadata or "{}").get("keep_captions"):
+        return None
+    api_url = os.environ.get("API_URL")
+    if not api_url:
+        log.error("API_URL is not set; captions will not be saved")
+        return None
+    return CaptionArchive(api_url, os.environ["LIVEKIT_API_SECRET"], ctx.room.name)
 
 
 def load(server: AgentServer) -> float:
@@ -25,7 +41,8 @@ def load(server: AgentServer) -> float:
     return min(len(server.active_jobs) / MAX_CALLS, 1.0)
 
 
-server = AgentServer(load_fnc=load, load_threshold=0.99)
+# 通話の終わりに、残りの字幕を保存し終えるまで待つ
+server = AgentServer(load_fnc=load, load_threshold=0.99, shutdown_process_timeout=20)
 
 
 @server.rtc_session(agent_name="translator")
@@ -33,7 +50,8 @@ async def translator(ctx: JobContext) -> None:
     ctx.init_recording(NO_RECORDING)
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
     interpreter = Interpreter(ctx.room, Glossary.load(GLOSSARY), engine_name(), create_model,
-                              leave=lambda: ctx.shutdown("duplicate"))
+                              leave=lambda: ctx.shutdown("duplicate"),
+                              archive=create_archive(ctx))
     ctx.add_shutdown_callback(interpreter.aclose)
     interpreter.start()
 
