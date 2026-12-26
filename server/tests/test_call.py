@@ -26,7 +26,7 @@ class Phone:
         self.name, self.language = name, language
         self.http = httpx.AsyncClient(base_url=API, trust_env=False)
         self.room = rtc.Room()
-        self.captions, self.heard = {}, {}
+        self.captions, self.heard, self.voice = {}, {}, []
         self.talking = False
         self.tasks = []
 
@@ -55,6 +55,9 @@ class Phone:
         if packet.topic == "caption":
             c = json.loads(packet.data)
             self.captions[c["id"]] = c
+        elif packet.topic == "voice":
+            v = json.loads(packet.data)
+            self.voice.append((v["speaker"], v["language"], v["playing"]))
 
     def _on_track(self, track, publication, participant):
         if track.kind == rtc.TrackKind.KIND_AUDIO:
@@ -138,6 +141,8 @@ async def test_speech_is_translated_both_ways():
         assert caption["source"] == "配電盤の遮断器を切ってください。"
         assert {t["target"] for t in caption["terms"]} == {"distribution board", "circuit breaker"}
         await until(lambda: supporter.heard.get(f"tr|{worker.id}|en", 0) > 0.8)
+        await until(lambda: len(supporter.voice) == 2)
+        assert supporter.voice == [(worker.id, "en", True), (worker.id, "en", False)]
 
         await supporter.say()
         await until(lambda: any(c["speaker"] == supporter.id and c["translation_final"]

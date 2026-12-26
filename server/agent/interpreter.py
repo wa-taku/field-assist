@@ -1,6 +1,7 @@
 """1つのルームの通訳。「誰の声を、何語に」の組ごとに翻訳を動かす。"""
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ log = logging.getLogger("interpreter")
 
 LANGUAGES = ("ja", "en", "zh")
 RETRY_SECONDS = (2, 5, 10, 30)
+VOICE_TOPIC = "voice"  # 翻訳音声の再生の開始と終了を知らせる
 
 
 @dataclass(frozen=True)
@@ -167,6 +169,10 @@ class Interpreter:
         except BaseException:
             self._sessions.pop(pair, None)
             raise
+        # スピーカーで聞いているアプリは、再生中の翻訳音声をマイクが拾わないようにする
+        voice = session.output.audio
+        voice.on("playback_started", lambda _: self._send_voice(pair, True))
+        voice.on("playback_finished", lambda _: self._send_voice(pair, False))
         log.info("translation started: %s -> %s", pair.source, pair.target)
 
     def _retry_later(self, pair: Pair) -> None:
@@ -195,10 +201,14 @@ class Interpreter:
             {"translation": state, "engine": self._engine})
 
     def _send_caption(self, caption: captions.Caption) -> None:
-        # 送る順番が入れ替わらないよう、内容はここで確定させる
-        payload = captions.encode(caption)
-        self._spawn(self._room.local_participant.publish_data(
-            payload, reliable=True, topic=captions.TOPIC))
+        self._send(captions.TOPIC, captions.encode(caption))
+
+    def _send_voice(self, pair: Pair, playing: bool) -> None:
+        self._send(VOICE_TOPIC, json.dumps(
+            {"v": 1, "speaker": pair.speaker, "language": pair.target, "playing": playing}))
+
+    def _send(self, topic: str, payload: str) -> None:
+        self._spawn(self._room.local_participant.publish_data(payload, reliable=True, topic=topic))
 
     def _spawn(self, coro) -> None:
         task = asyncio.create_task(coro)
