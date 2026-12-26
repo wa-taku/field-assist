@@ -7,7 +7,7 @@
 | フォルダ | 内容 |
 |---|---|
 | `app/` | スマートフォンアプリ（Flutter）。配信者と支援者で共通 |
-| `server/api/` | 配信の作成・一覧・入室・終了を扱うAPI |
+| `server/api/` | 配信、録画と字幕の履歴、サインインを扱うAPI |
 | `server/agent/` | 音声を翻訳するエージェント |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
@@ -40,6 +40,29 @@
 
 用語は `server/glossary.json` に登録します。いまの内容は仮のものです。
 
+### LiveKit Cloudにつなぐ
+
+最初の設定では、LiveKitもPCの中で動きます。Cloudを使うときは次のようにします。
+
+1. [LiveKit Cloud](https://cloud.livekit.io/) でプロジェクトを作ります。
+2. プロジェクトの設定で、**エージェントの監視機能（Agent observability）を無効にします。** 有効のままだと、録音や字幕が国外に保存されることがあります（エージェントのコードでも止めています）。
+3. `.env` の `COMPOSE_PROFILES`、`HOST_IP`、`LIVEKIT_API_SECRET` を消し、Cloudの `LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET` を入れて起動し直します。
+
+Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2秒ごとに様子を見に行くので、そのまま動きます。
+
+### 録画を使う
+
+録画の保存先を設定すると、アプリの設定に「録画を残す」が出ます。字幕の履歴は、保存先がなくても使えます。
+
+| 保存先 | 使える場面 | 設定 |
+|---|---|---|
+| Azure Blob Storage | LiveKit Cloudと本番 | 録画専用のストレージアカウントを**東日本**に作り、`.env` に名前とアクセスキーを入れる |
+| このPCの中 | LiveKitもPCで動かす試用 | `.env.example` の「録画の保存先」のBに従う。録画サーバーのイメージは約4GB |
+
+- LiveKitが録画を書き込むには、ストレージのアクセスキーが必要です。ほかのデータと同じアカウントを使わないでください。
+- Azureの「BLOBの論理的な削除」が有効だと、アプリで消した録画も、設定した日数だけAzureに残ります。すぐに消したい場合は無効にします。
+- LiveKitに予備の保存（Backup egress）を依頼しないでください。保存に失敗した録画が、LiveKit側に7日間残ります。
+
 ## アプリを動かす
 
 [Flutter](https://docs.flutter.dev/get-started/install) 3.50以降が必要です。`app` フォルダで実行します。
@@ -53,7 +76,17 @@ flutter run
 - **iPhone**：MacとXcodeが必要です。`ios/Runner.xcworkspace` を開き、Signing & Capabilitiesで自分のチームを選びます。
 - **ブラウザ**：`flutter run -d chrome --web-port 8080`
 
-サインイン画面には、名前、`.env` の `ACCESS_CODE`、サーバーのURL（`http://` + `HOST_IP` + `:8000`）を入れます。2台でサインインし、片方で「配信する」、もう片方で「配信を見る」を選びます。
+最初に開いたとき、サーバーのURL（`http://` + `HOST_IP` + `:8000`）を入れて「接続する」を押し、名前と `.env` の `ACCESS_CODE` でサインインします。2台でサインインし、片方で「配信する」、もう片方で「配信を見る」を選びます。
+
+録画をPCの中に保存して試すときは、Androidのビルドの前に環境変数 `ORG_GRADLE_PROJECT_allowHttp=true` を設定します。暗号化されていない接続での再生は、通常は止めているためです。
+
+### 録画と字幕の履歴
+
+- 残すかどうかと保存期間（7日〜3年、または自動で消さない）は、アプリの設定で**録画と字幕を別々に**決めます。最初はどちらも残しません。配信を始める前の画面で、その回だけ変えることもできます。
+- 録画する配信は、入る前の一覧と通話中の画面で、相手にも分かります。
+- 録画は配信者の映像です。音声は、左が元の声、右が翻訳です。
+- 履歴は、その通話に参加した人だけが見られます。保存期間の変更と削除は、配信者だけができます。
+- 開発用のサインインでは、サインアウトすると前の履歴を開けなくなります。Entraを使うと、同じ人として続けて見られます。
 
 ## テスト
 
@@ -72,7 +105,9 @@ TEST_DATABASE_URL=postgresql://... python -m pytest
 
 この構成は、手元で試すためのものです。インターネットに公開するには、少なくとも次が必要です。
 
-- **ログイン**：いまは共通のアクセスコードだけです。Microsoft Entraなどに置き換えます。
+- **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
 - **通信の暗号化**：HTTPSとWSSで接続できるようにします。
-- **LiveKit Cloudを使う場合**：プロジェクトの設定で、エージェントの監視機能（Agent observability）を無効にします。有効のままだと、録音や字幕が国外に保存されることがあります。Webhookの送り先は、APIの `/v1/livekit/webhook` にします。
+- **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。
 - **アプリのID**：仮の `com.example.remote_assist` を、正式なものに変えます。
+- **アカウントの削除**：App StoreとGoogle Playは、アカウントを作れるアプリに、アプリ内での削除の機能を求めます。まだありません。
+- **利用者への説明**：録画も字幕も残さない場合でも、「誰が、いつ、どの配信に参加したか」はデータベースに残ります。

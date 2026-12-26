@@ -56,13 +56,16 @@ class _RecordingPlayerState extends State<RecordingPlayer> {
         children: [
           ColoredBox(
             color: Colors.black,
-            child: SizedBox(
-              width: double.infinity,
-              height: MediaQuery.sizeOf(context).height * 0.5,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
               child: Center(
+                heightFactor: 1,
                 child: value.isInitialized
                     ? AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(_player))
-                    : const CircularProgressIndicator(),
+                    : const Padding(
+                        padding: EdgeInsets.all(48),
+                        child: CircularProgressIndicator(),
+                      ),
               ),
             ),
           ),

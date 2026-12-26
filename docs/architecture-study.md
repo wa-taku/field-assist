@@ -1,6 +1,6 @@
 # 遠隔作業支援 + リアルタイム双方向翻訳アプリ 構成検討書
 
-調査日: 2026-12-26（第8版） / 状態: 1対1の試作アプリとサーバーを作成済み。翻訳PoCと実機での確認はこれから
+調査日: 2026-12-26（第9版） / 状態: 1対1の試作アプリとサーバーを作成済み。録画・字幕の履歴とログインも実装した。翻訳PoC、実機、本物のEntraとLiveKit Cloudでの確認はこれから
 
 ## 1. 結論
 
@@ -10,6 +10,7 @@
 | 映像・音声の配信 | **LiveKit**（WebRTC） | 公式Flutter SDKと、Gemini対応の翻訳用部品が揃っている。AWS等との比較は4章 |
 | 翻訳 | **Gemini 4 Live Translate**（Google Cloud経由で契約） | 東南アジアの言語に対応し、用語集も渡せる |
 | 業務バックエンドと**保存** | **Azure 東日本リージョン** | 録画・字幕・履歴はすべてここに置く |
+| ログイン | **Microsoft Entra External ID** | 顧客企業の人も使える → 3章 |
 
 ### 決定事項
 
@@ -21,6 +22,10 @@
 | 専門用語 | 標準の用語集機能に加え、代替の仕組みを並行して用意 → 5章。現場の用語は未定のため、PoCは仮の用語集で行う |
 | アプリの構成 | **配信者（作業者）と支援者は同じアプリを使う**。「配信する」「配信を見る」をボタンで選ぶ → 3章 |
 | 配信あたりの人数 | **初期は配信者1人と支援者1人**。後から複数の支援者に対応する → 3章 |
+| LiveKitの運用 | **初期はLiveKit Cloud** → 6章 |
+| 録画と字幕の履歴 | **残すかと保存期間を、録画と字幕で別々に設定できる** → 6章 |
+| ログイン | **Entra External ID**。外部の顧客も使う可能性がある → 3章 |
+| iPhone版 | Macとアカウントが用意できてから。当面はAndroidで進める |
 | 支援者の端末 | 初期はスマートフォンアプリ。将来はPCブラウザ |
 | 作業者の端末 | アプリは**スマートフォンで動かす**。初期はスマートフォンのカメラ・マイク・スピーカーを使う |
 | スマートグラスなど | 将来、スマートフォンにつなぐ周辺機器として使う（文字表示、マイク、スピーカーなど）。**製品は固定しない**。文字はグラスのファームウェアに内蔵されたものを使う → 7章 |
@@ -106,6 +111,21 @@ flowchart LR
 
 人数の確認はAPIが入室トークンを発行するときに行い、2人が同時に押しても1人だけが入れるようにします。
 通信が切れた支援者は、同じ人として入り直せるようにします。
+
+### ログインと会社の区切り
+
+社外の顧客も使うため、社員向けのEntra IDではなく、**Entra External ID**を使います[^entra]。
+
+| | Entra ID（社員向け） | **Entra External ID** |
+|---|---|---|
+| 想定する利用者 | 自社の社員と、招待したゲスト | **顧客や取引先** |
+| Microsoftアカウントのない作業者 | ゲストとして1人ずつ招待 | **メールに届くコードで自分で登録できる** |
+| 顧客企業の自社アカウント | ゲストとして招待 | 企業のEntra IDと連携できる |
+| 料金 | 利用者ごとのライセンス | 月間5万人まで無料[^entra-price] |
+
+- サインインしただけでは何も見えません。会社ごとの**招待コード**を入力して参加します。配信と履歴は、同じ会社の人だけに見えます。
+- テナントの国/地域は**作成後に変更できない**ため、日本を選びます。利用者情報を日本国内だけに置く「Go-Local」は有料の追加機能で、単価は未確認です。
+- 設定手順は [setup-entra.md](setup-entra.md) にあります。
 
 ### 設計上の要点
 
@@ -206,11 +226,31 @@ Chimeは$0.0017/分[^chime]、Agoraは第三者サイトの掲載価格で計算
 | Gemini: キャッシュ | 最大24時間。一部はディスクに保存[^gem-zdr] | プロジェクト設定で無効化 |
 | Gemini: セッション再開機能 | オフ。有効にすると最大24時間保存[^gem-zdr] | 使わない。LiveKitの部品も使っていないことを確認済み[^lk-src] |
 | **LiveKit Cloud: エージェント監視機能** | 録音・字幕・ログを**米国かEU**に30日保存[^lk-obs] | プロジェクト設定で無効化。エージェントのコードでも常に止める |
-| LiveKit Cloud: 録画の予備保存 | オフ。有効にすると失敗時に7日保存[^lk-backup] | 有効にしない |
+| LiveKit Cloud: 録画の予備保存 | LiveKitに依頼しない限り使われない。有効だと、失敗時に7日保存[^lk-backup] | 依頼しない。使われた場合は失敗として扱い、記録に警告を出す |
+| LiveKit Cloud: 録画中の一時ファイル | 録画サーバーに、録画が終わるまで置かれる。場所は日本とは限らない | 可否を確認する → 11章 |
 | 録画・字幕・履歴・用語集 | − | Azure Blob / PostgreSQL（東日本）。複製先も西日本に限定 |
 | アプリのログ | 字幕が混入しうる | 本文をログに出さない。ログ基盤も東日本に置く |
 
 契約は、個人開発者向けのGemini API（AI Studio）ではなくGoogle Cloud経由にします。無料枠は入力が製品改善に使われるため、テストでも実際の現場音声を流さないでください。
+
+### 録画と字幕の履歴
+
+残すかどうかと保存期間を、録画と字幕で別々に、配信ごとに決めます。**既定はどちらも残しません。**
+
+| | 録画 | 字幕 |
+|---|---|---|
+| 内容 | 配信者の映像。音声は左が原音、右が翻訳 | 原文、訳文、用語 |
+| 保存先 | Azure Blob Storage | PostgreSQL |
+| 始まり | 支援者が入ったとき | 翻訳が動いている間 |
+| 期限が来たら | 自動で削除 | 自動で削除 |
+
+- 期限を過ぎたものは、削除の処理が動く前でも画面には出しません。
+- 録画する配信は、入る前の一覧と通話中の画面で、支援者にも分かるようにしました。
+- 見られるのは通話の参加者だけ、期間の変更と削除は配信者だけです。
+- 翻訳をオフにしている間と、同じ言語どうしの会話は、字幕が作られないため残りません。
+- **LiveKit Cloudで録画する場合、録画中の一時ファイルはLiveKitの録画サーバーに置かれます。** 終わるとAzureに送られますが、その場所が日本とは限りません。これを認められない場合は、録画サーバーを含めてLiveKitをAzure東日本に自前で構築します。
+- 参加の記録（誰が、いつ）は、録画と字幕を残さない場合もデータベースに残ります。
+- データベースのバックアップにも、削除した字幕が保持期間の間だけ残ります。
 
 ### LiveKitはCloudか自前構築か
 
@@ -291,6 +331,7 @@ flowchart LR
 |---|---|---|
 | 翻訳（Gemini） | $0.0368 × 2方向 × 6,000分 | 最大 約$440 |
 | LiveKit Cloud（Shipプラン） | 基本$50。エージェントもCloudに置く場合は +$70 | $50〜120 |
+| 録画（すべての通話を録画した場合） | $0.02 × 6,000分。600分まではプランに含む[^lk-region] | 約$108 + Azureの保存料 |
 | 用語の認識強化（任意、層2） | $0.0064 × 2方向 × 6,000分 | 約$77 |
 | Azureバックエンド | 構成次第のため未算出 | − |
 
@@ -316,7 +357,7 @@ flowchart LR
 
 - **段階1:** 比較プログラムを [`poc/translation`](../poc/translation/README.md) に用意済み。Geminiへの実接続は未実施。
 - **段階2:** 試作のアプリとサーバーを作成済み（動かし方は [README](../README.md)）。テスト用の翻訳を使い、ブラウザ2台での通話、
-  再接続、エージェント停止からの復帰を確認した。Android版はビルドでき、エミュレーターで配信した映像がブラウザの支援者に届いた。
+  再接続、エージェント停止からの復帰、録画と字幕の保存・再生・削除を確認した。Android版はビルドでき、エミュレーターで配信した映像がブラウザの支援者に届いた。
   **iPhone版のビルド（Macが必要）、実機での動作、回り込み、Bluetooth、背景動作は未確認。**
 
 **翻訳PoCの比較条件:** A. 用語集なし / B. 用語集つき同時翻訳（層1） / C. 用語優先モード（層3）
@@ -325,13 +366,12 @@ flowchart LR
 
 ## 11. 決めていただきたいこと
 
-1. アプリの正式な名前とID（現在は仮の「遠隔支援」と `com.example.remote_assist`。IDはストア公開後に変更できない）
-2. ログインの方式（現在は共通のアクセスコード。Microsoft Entraなどへの置き換えを想定）
-3. LiveKitをCloudで使うか、Azure上に自前で構築するか
+1. **LiveKit Cloudの録画で、一時ファイルが国外に置かれうることを認めるか**（6章。認めない場合は自前構築）
+2. アプリの正式な名前とID（現在は仮の「遠隔支援」と `com.example.remote_assist`。IDはストア公開後に変更できない）
+3. 録画するかどうかを、配信者ではなく会社の管理者が決める必要があるか（現在は配信者が決める）
 4. 同時通話数と月間利用時間
-5. 録画と会話履歴の保存期間（現在の試作はどちらも保存しない）
-6. 配信できる人、見られる人を制限するか（現在は、同じ組織の全員が両方できる想定）
-7. 現場の用語（決まり次第。30〜50語程度）
+5. 配信できる人、見られる人を制限するか（現在は、同じ会社の全員が両方できる）
+6. 現場の用語（決まり次第。30〜50語程度）
 
 ## 12. 未確認の事項
 
@@ -339,6 +379,8 @@ flowchart LR
 
 - 実際のGeminiの応答で、字幕の原文と訳文が正しく対応するか（擬似サーバーでは確認済み）
 - Gemini 4 Live Translateが用語集をどの程度守るか。効果を示す情報は、第三者による小規模な試験1件のみ
+- 本物のEntra External IDでのサインインと、LiveKit Cloudへの実接続（同じ条件の模擬環境では確認済み）
+- LiveKit Cloudの録画サーバーの場所と、1回の録画の時間の上限
 - 監視ログの正確な保存期間と保存場所
 - Geminiの出力料金が無音中にもかかるか
 - Azure上で動かすエージェントに、LiveKit Cloudのエージェント料金がかからないこと
@@ -363,6 +405,8 @@ flowchart LR
 [^oai-cook]: [Build Live Translation Apps with gpt-realtime-translate (OpenAI Cookbook)](https://developers.openai.com/cookbook/examples/voice_solutions/realtime_translation_guide)
 [^lk-obs]: [Agent insights (LiveKit)](https://docs.livekit.io/testing/observability/insights/)、[Checklist for regional deployments (LiveKit)](https://livekit.com/blog/checklist-for-regional-deployments)
 [^lk-backup]: [Backup Egress Recordings (LiveKit)](https://kb.livekit.io/articles/6816370598-backup-egress-recordings)
+[^entra]: [Workforce and external tenant configurations](https://learn.microsoft.com/en-us/entra/external-id/tenant-configurations)、[Identity providers for external tenants](https://learn.microsoft.com/en-us/entra/external-id/customers/concept-authentication-methods-customers)
+[^entra-price]: [External ID pricing](https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing)
 [^lk-region]: [LiveKit Pricing](https://livekit.com/pricing)、[Regions and endpoints](https://docs.livekit.io/deploy/admin/regions/endpoints/)
 [^gem-guide]: [Live translation with Gemini Live API (Google AI Studio)](https://aistudio.google.com/docs/live-api/live-translate)
 [^gem-forum]: [Gemini 3.5 Live Translateの指示文と否定の逆転に関する報告（開発者フォーラム）](https://discuss.ai.google.dev/t/gemini-3-5-live-translate-preview-systeminstruction-is-accepted-and-silently-ignored-plus-polarity-reversals-on-long-sentences/179912)

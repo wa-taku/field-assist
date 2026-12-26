@@ -2,3 +2,5 @@
 httpx
 pytest
 pytest-asyncio
+av
+numpy
