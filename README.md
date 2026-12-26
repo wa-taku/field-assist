@@ -49,7 +49,7 @@ flutter pub get
 flutter run
 ```
 
-- **Android**：Android Studioを入れ、USBデバッグを有効にした端末をつなぎます。
+- **Android**：Android Studioを入れ、USBデバッグを有効にした端末をつなぎます。ほかの端末に配るAPKは、`flutter build apk --release` で作れます（試験用の署名のため、ストアには出せません）。
 - **iPhone**：MacとXcodeが必要です。`ios/Runner.xcworkspace` を開き、Signing & Capabilitiesで自分のチームを選びます。
 - **ブラウザ**：`flutter run -d chrome --web-port 8080`
 
@@ -74,4 +74,5 @@ TEST_DATABASE_URL=postgresql://... python -m pytest
 
 - **ログイン**：いまは共通のアクセスコードだけです。Microsoft Entraなどに置き換えます。
 - **通信の暗号化**：HTTPSとWSSで接続できるようにします。
+- **LiveKit Cloudを使う場合**：プロジェクトの設定で、エージェントの監視機能（Agent observability）を無効にします。有効のままだと、録音や字幕が国外に保存されることがあります。Webhookの送り先は、APIの `/v1/livekit/webhook` にします。
 - **アプリのID**：仮の `com.example.remote_assist` を、正式なものに変えます。
