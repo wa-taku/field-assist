@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.example.remote_assist"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37 // permission_handler が必要とする版。Flutterの既定（36）では足りない
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
