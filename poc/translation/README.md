@@ -14,15 +14,37 @@
 
 ## 準備
 
-1. Google Cloudのプロジェクトで課金とGemini（`aiplatform.googleapis.com`）を有効にする
-2. Python 3.11以上で、次を実行する
+課金を有効にしたGoogle Cloudのプロジェクトが必要です。
+
+### ブラウザだけで動かす（Cloud Shell）
+
+PCへのインストールやログイン設定が不要なので、最初はこちらが簡単です。
+
+1. GitHubでこのブランチを開き、「Code」→「Download ZIP」で保存する
+2. [Cloud Shell](https://shell.cloud.google.com/) を開いて対象のプロジェクトを選び、メニューの「アップロード」からZIPを送る
+3. 次を実行する
+
+```bash
+unzip remote-assist-translator-*.zip && cd remote-assist-translator-*/poc/translation
+gcloud services enable aiplatform.googleapis.com
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+echo $GOOGLE_CLOUD_PROJECT    # プロジェクトIDが出ることを確認する
+```
+
+操作しない時間が続くと接続が切れます。その場合は開き直し、同じ `run.py` のコマンドで続きから実行できます。
+
+### 自分のPCで動かす
+
+[gcloud CLI](https://cloud.google.com/sdk/docs/install) とPython 3.11以上が必要です。
 
 ```bash
 cd poc/translation
-python -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 gcloud auth application-default login
 export GOOGLE_CLOUD_PROJECT=<プロジェクトID>
+gcloud services enable aiplatform.googleapis.com --project $GOOGLE_CLOUD_PROJECT
 ```
 
 無料枠の入力は製品改善に使われるため、AI StudioのAPIキーには対応していません。
@@ -58,7 +80,7 @@ python run.py report                                   # 集計だけやり直�
 - 用語が決まったら `glossary.json` と `testset.json` を書き換え、`audio/` と `out/` を消して実行し直します。
 - 自分で録音した声を使うときは、16bitのWAVを `audio/ja/t01.wav` のように置きます。すでにあるファイルは上書きしません。
 - 合成音声は聞き取りやすいため、現場の声や騒音では結果が悪くなる可能性があります。方式を決める前に、実際の話者の録音でも試してください。
-- `audio/` と `out/` はGitに入りません。実際の声を使う場合は、国外のクラウドストレージに置かないでください。
+- `audio/` と `out/` はGitに入りません。実際の声を使う場合は、国内にあるPCで実行してください。Cloud Shellや国外のクラウドには置かないでください。
 
 ## テスト
 
