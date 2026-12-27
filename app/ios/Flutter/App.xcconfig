@@ -1,0 +1,4 @@
+// アプリのID。正式なものが決まったら変える
+APP_BUNDLE_ID = com.example.remoteAssist
+// 自分のMacだけの設定。Signing.xcconfig.example をコピーして作る。あれば、上のIDより優先する
+#include? "Signing.xcconfig"

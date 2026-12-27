@@ -98,7 +98,9 @@ bool isHeadset(MediaDevice device) {
 ///
 /// Bluetoothはイヤホンを使うためのもので、許可されなくても通話はできる。
 Future<bool> requestPhonePermissions({required bool camera}) async {
-  if (kIsWeb) return true; // ブラウザが、使うときに自分で確認する
+  // ブラウザとiPhoneは、カメラやマイクを開くときに自分で確認を出す。iPhoneで先に求めると、
+  // Xcodeから直接ビルドしたときに、確認を出さずに「許可されていない」と返ることがある
+  if (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS) return true;
   final needed = [if (camera) Permission.camera, Permission.microphone];
   final results = await [
     ...needed,

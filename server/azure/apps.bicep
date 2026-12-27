@@ -53,9 +53,23 @@ param googleFederationProvider string = ''
 param googleFederationAudience string = ''
 param googleServiceAccount string = ''
 
-@description('0にすると止まる')
-@allowed([0, 1])
-param replicas int = 1
+// ---- 台数 ----
+
+@description('falseにすると、APIも翻訳エージェントも止まる')
+param running bool = true
+
+@description('APIの数。2つ以上にすると、1つが落ちても使える')
+@minValue(1)
+@maxValue(10)
+param apiReplicas int = 1
+
+@description('翻訳エージェントの数。1つで5組まで通話できる。Geminiの同時接続の上限も合わせて引き上げる')
+@minValue(1)
+@maxValue(100)
+param agentReplicas int = 1
+
+// 1コアで測ると、5組でCPUを7割使い、7組では上限で待たされる時間が半分を超えた
+var callsPerAgent = 5
 
 var name = 'assist'
 var unique = uniqueString(resourceGroup().id) // infra.bicep と同じ名前になる
@@ -158,7 +172,7 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
         }
       ]
       // 通話の見回りを続けるため、使われていないときも1つは動かす
-      scale: { minReplicas: replicas, maxReplicas: 1 }
+      scale: { minReplicas: running ? apiReplicas : 0, maxReplicas: apiReplicas }
     }
   }
 }
@@ -183,6 +197,7 @@ resource agent 'Microsoft.App/containerApps@2024-03-01' = {
           resources: { cpu: json('1.0'), memory: '2Gi' }
           env: concat(livekit, [
             { name: 'API_URL', value: 'https://${api.properties.configuration.ingress.fqdn}' }
+            { name: 'MAX_CALLS_PER_AGENT', value: string(callsPerAgent) }
             { name: 'TRANSLATION_ENGINE', value: translationEngine }
             { name: 'GOOGLE_CLOUD_PROJECT', value: googleCloudProject }
             { name: 'GOOGLE_FEDERATION_PROVIDER', value: googleFederationProvider }
@@ -193,7 +208,8 @@ resource agent 'Microsoft.App/containerApps@2024-03-01' = {
           probes: [{ type: 'Liveness', httpGet: { path: '/', port: 8081 }, initialDelaySeconds: 10 }]
         }
       ]
-      scale: { minReplicas: replicas, maxReplicas: 1 }
+      // 減らすときに通話の途中の翻訳を止めないよう、自動では増減させない
+      scale: { minReplicas: running ? agentReplicas : 0, maxReplicas: agentReplicas }
       terminationGracePeriodSeconds: 600 // 更新するとき、続いている通話の翻訳が終わるのを待つ
     }
   }

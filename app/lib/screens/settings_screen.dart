@@ -10,6 +10,24 @@ class SettingsScreen extends StatelessWidget {
 
   final Settings settings;
 
+  Future<void> _changeServer(BuildContext context) async {
+    final strings = Strings.of(context), navigator = Navigator.of(context);
+    final agreed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(strings.changeServer),
+        content: Text(strings.changeServerBody),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(strings.back)),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(strings.signOut)),
+        ],
+      ),
+    );
+    if (agreed != true) return;
+    navigator.popUntil((route) => route.isFirst);
+    await settings.changeServer();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: settings,
@@ -88,11 +106,24 @@ class SettingsScreen extends StatelessWidget {
                   heading(strings.accountSection),
                   ListTile(
                     title: Text(settings.name ?? ''),
-                    subtitle: Text(
-                      [
-                        settings.organization,
-                        settings.apiUrl,
-                      ].nonNulls.where((text) => text.isNotEmpty).join('\n'),
+                    subtitle: switch (settings.organization) {
+                      null || '' => null,
+                      final organization => Text(organization),
+                    },
+                  ),
+                  ListTile(
+                    leading: Icon(switch (settings.server) {
+                      ServerPlace.cloud => Icons.cloud_outlined,
+                      ServerPlace.local => Icons.computer_outlined,
+                    }),
+                    title: Text(switch (settings.server) {
+                      ServerPlace.cloud => strings.connectedToCloud,
+                      ServerPlace.local => strings.connectedToLocal,
+                    }),
+                    subtitle: Text(settings.apiUrl),
+                    trailing: TextButton(
+                      onPressed: () => _changeServer(context),
+                      child: Text(strings.change),
                     ),
                   ),
                   ListTile(

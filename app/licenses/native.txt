@@ -1,5 +1,6 @@
 AndroidX
 AppAuth for Android
+AppAuth for iOS and macOS
 AudioSwitch
 Error Prone annotations
 FindBugs JSR305

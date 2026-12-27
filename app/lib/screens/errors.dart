@@ -5,6 +5,7 @@ String errorMessage(Strings strings, ApiException error) => switch (error.code) 
   'invalid_access_code' => strings.errorAccessCode,
   'offline' => strings.errorOffline,
   'invalid_url' || 'http_404' => strings.errorUrl,
+  'https_required' => strings.errorHttps,
   'sign_in_required' => strings.endedSignIn,
   'sign_in_failed' => strings.errorSignIn,
   'web_sign_in_unsupported' => strings.errorWebSignIn,

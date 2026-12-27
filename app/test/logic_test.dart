@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -10,6 +11,9 @@ import 'package:remote_assist/core/api_client.dart';
 import 'package:remote_assist/devices/compact_text.dart';
 import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/devices/phone.dart';
+
+MediaDevice device(String id, [String label = '', String? group]) =>
+    MediaDevice(id, label, 'audiooutput', group);
 
 Caption caption({
   String id = 'c1',
@@ -147,8 +151,6 @@ void main() {
   });
 
   test('イヤホンの見分け', () {
-    MediaDevice device(String id, [String label = '', String? group]) =>
-        MediaDevice(id, label, 'audiooutput', group);
     expect(isHeadset(device('bluetooth', 'Pixel Buds')), isTrue);
     expect(isHeadset(device('wired-headset')), isTrue);
     expect(isHeadset(device('00:11:22', 'WH-1000XM5', 'BluetoothA2DPOutput')), isTrue);
@@ -165,6 +167,22 @@ void main() {
     expect(playsOnHeadset([device('default', '既定 - スピーカー (USB)'), headphones]), isFalse);
     expect(playsOnHeadset([device('default', '既定 - ヘッドホン (WH-1000XM5)'), headphones]), isTrue);
     expect(playsOnHeadset([device('speaker', 'Speakerphone'), device('wired-headset')]), isTrue);
+  });
+
+  test('iPhoneが伝える再生先から、イヤホンを見分ける', () {
+    // スピーカー以外で鳴っているときも、選択肢として Speaker が一緒に届く
+    final speaker = device('Speaker', 'Speaker', 'Speaker');
+    expect(playsOnHeadset([device('Speaker', 'スピーカー', 'Speaker')]), isFalse);
+    expect(playsOnHeadset([speaker, device('Built-In Receiver', 'レシーバー', 'Receiver')]), isFalse);
+    expect(playsOnHeadset([speaker, device('Wired Headphones', 'ヘッドフォン', 'Headphones')]), isTrue);
+    expect(playsOnHeadset([speaker, device('00:11:22-tsco', '現場用', 'BluetoothHFP')]), isTrue);
+  });
+
+  test('iPhoneでは、カメラとマイクの確認をOSに任せる', () async {
+    // 部品に問い合わせると、この環境ではMissingPluginExceptionになる
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    expect(await requestPhonePermissions(camera: true), isTrue);
   });
 
   group('API', () {

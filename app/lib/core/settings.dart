@@ -10,10 +10,18 @@ import 'session.dart';
 /// 通話で使える言語。増やすときは、サーバーの設定と用語集も合わせて増やす。
 const languages = {'ja': '日本語', 'en': 'English', 'zh': '中文'};
 
-const _defaultApiUrl = String.fromEnvironment(
-  'API_BASE_URL',
-  defaultValue: 'http://127.0.0.1:8000',
-);
+/// サーバーを動かしている場所。URLは場所ごとに覚えるので、入れ直さずに切り替えられる。
+enum ServerPlace { cloud, local }
+
+/// 最初のURL。配るアプリでは、ビルドのときに `--dart-define=CLOUD_API_URL=https://…` で入れておける。
+const _defaultUrls = {
+  ServerPlace.cloud: String.fromEnvironment('CLOUD_API_URL'),
+  ServerPlace.local: String.fromEnvironment('LOCAL_API_URL', defaultValue: 'http://127.0.0.1:8000'),
+};
+
+extension on ServerPlace {
+  String get _key => '${name}_url';
+}
 
 /// 選べる保存期間（日）。nullは自動では消さない。
 const retentionDays = <int?>[7, 30, 90, 180, 365, 1095, null];
@@ -31,6 +39,13 @@ class Settings extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final storage = vault ?? TokenVault(prefs);
     await prefs.remove('token'); // 以前の版が保存していたもの
+    if (prefs.getString('api_url') case final old?) {
+      // 以前の版は、接続先を1つだけ覚えていた
+      final place = old.startsWith('https://') ? ServerPlace.cloud : ServerPlace.local;
+      await prefs.setString(place._key, old);
+      await prefs.setString('server', place.name);
+      await prefs.remove('api_url');
+    }
     final settings = Settings._(
       prefs,
       SessionKeeper(storage, auth, await storage.read()),
@@ -46,9 +61,21 @@ class Settings extends ChangeNotifier {
   final EntraAuth _auth;
   final http.Client _http;
   bool _recordingAvailable = false;
+  bool _choosingServer = false;
+  int _attempts = 0;
   List<Scene> _scenes = const [];
 
-  String get apiUrl => _prefs.getString('api_url') ?? _defaultApiUrl;
+  /// いまの接続先。
+  ServerPlace get server =>
+      ServerPlace.values.asNameMap()[_prefs.getString('server')] ??
+      (urlOf(ServerPlace.cloud).isEmpty ? ServerPlace.local : ServerPlace.cloud);
+
+  /// 前回つないだURL。クラウドのURLをまだ入れていなければ空文字。
+  String urlOf(ServerPlace place) => _prefs.getString(place._key) ?? _defaultUrls[place]!;
+  String get apiUrl => urlOf(server);
+
+  /// 接続先を選び直すために、サインアウトしたところか。
+  bool get choosingServer => _choosingServer;
   String? get name => _prefs.getString('name');
   String? get userId => _prefs.getString('user_id');
   bool get signedIn => _session.signedIn && userId != null;
@@ -106,15 +133,33 @@ class Settings extends ChangeNotifier {
 
   static String _normalize(String url) => url.trim().replaceFirst(RegExp(r'/+$'), '');
 
-  /// サーバーに合ったサインインの方法を調べる。
-  Future<ServerInfo> connect(String apiUrl) async {
-    final url = _normalize(apiUrl);
-    final info = await ApiClient(baseUrl: url, client: _http).info();
-    await _prefs.setString('api_url', url);
+  /// サーバーに合ったサインインの方法を調べ、接続先として覚える。
+  ///
+  /// 応答を待つ間に別の接続先を選んだときは、結果を捨ててnullを返す。
+  Future<ServerInfo?> connect(ServerPlace place, String apiUrl) async {
+    final attempt = ++_attempts, url = _normalize(apiUrl);
+    final ServerInfo info;
+    try {
+      // インターネットを通るので、コードや会話の情報を暗号化せずに送らない
+      if (place == ServerPlace.cloud && !url.startsWith('https://')) {
+        throw const ApiException('https_required');
+      }
+      info = await ApiClient(baseUrl: url, client: _http).info();
+    } on ApiException {
+      if (attempt != _attempts) return null;
+      rethrow;
+    }
+    if (attempt != _attempts) return null;
+    await _prefs.setString(place._key, url);
+    await _prefs.setString('server', place.name);
+    _choosingServer = false;
     _recordingAvailable = info.recordingAvailable;
     _scenes = info.scenes;
     return info;
   }
+
+  /// 応答を待っている接続をやめる。
+  void cancelConnecting() => _attempts++;
 
   Future<void> refreshServerInfo() async {
     try {
@@ -173,6 +218,12 @@ class Settings extends ChangeNotifier {
   Future<void> signOut() async {
     await _session.set(null);
     notifyListeners();
+  }
+
+  /// サインインの情報はサーバーごとに違うので、サインアウトしてから選び直す。
+  Future<void> changeServer() {
+    _choosingServer = true;
+    return signOut();
   }
 
   // ---- 設定の変更 ----

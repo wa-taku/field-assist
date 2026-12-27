@@ -47,11 +47,11 @@ Apache License 2.0は、LiveKitの名前やロゴを使う権利を与えてい�
 - **AGPLだけの部品はありません。** AGPLは、サービスとして提供するだけでもソースコードの公開を求める条件です。
 - サーバーのPython部品に、公表済みの脆弱性は見つかりませんでした（`pip-audit`）。アプリとコンテナは調べていません。
 - コンテナの中のOSの部品は、AGPLの有無と、録画サーバーの動画・音声の部品だけを調べました。
-- iOS固有の部品は、iPhone版を作るときに調べます。
+- iOS固有の部品で、ほかにないのはAppAuth for iOS（サインイン、Apache 2.0）だけです。映像と音声の部品（WebRTC）はAndroidと共通です。ライセンスは検索結果の抜粋で確かめました。iPhone版を初めてビルドしたときに、入った部品と照らし合わせます。
 
 ## ライセンスの表示を直すとき
 
-Flutterの部品の分は、アプリを作るたびに自動で集まります。**Android固有の部品の分は自動では集まらない**ので[^native]、`app/licenses/android.txt` に入れてあります。部品を足したときや、LiveKitの版を上げたときは、このファイルを見直します。
+Flutterの部品の分は、アプリを作るたびに自動で集まります。**AndroidとiOS固有の部品の分は自動では集まらない**ので[^native]、`app/licenses/native.txt` に入れてあります。部品を足したときや、LiveKitの版を上げたときは、このファイルを見直します。
 
 映像と音声の部品（WebRTC）の分は、LiveKitのPython用の部品に付いている一覧から作りました。Android用とは作られた版が違うので、公開前に、[Android用の配布元の一覧](https://github.com/webrtc-sdk/android/blob/main/Licenses/WEBRTC.md)と照らし合わせてください。
 

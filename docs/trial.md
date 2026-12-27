@@ -4,7 +4,7 @@
 
 ## 用意するもの
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) か Rancher Desktop を入れたPC。会社のPCで使うときは、[Docker Desktopを使えないとき](#5-docker-desktopを使えないとき)を先に読んでください
+- Rancher Desktop か [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れたPC。WindowsでもMacでも使えます。会社のPCで使うときや、Docker Desktopを使えないときは、[5章](#5-docker-desktopを使えないとき)を先に読んでください
 - Android端末2台。1台しかないときは、PCのブラウザをもう1台の代わりにできます（[Flutter](https://docs.flutter.dev/get-started/install) が必要）
 - イヤホン2つ
 - 課金を有効にしたGoogle Cloudのプロジェクト（手順2から）
@@ -16,7 +16,7 @@
 
    | 項目 | 値 |
    |---|---|
-   | `HOST_IP` | PCのIPアドレス。Windowsは `ipconfig` の「IPv4 アドレス」 |
+   | `HOST_IP` | PCのIPアドレス。Windowsは `ipconfig` の「IPv4 アドレス」、Macは `ipconfig getifaddr en0` で出る値 |
    | `LIVEKIT_API_SECRET` | 下のコマンドで出る値 |
    | `SESSION_SECRET` | 同じコマンドをもう一度実行して出る、別の値 |
    | `ACCESS_CODE` | サインインに使うコード。自分で決める |
@@ -25,7 +25,7 @@
    docker run --rm python:3.13-slim python -c "import secrets; print(secrets.token_hex(32))"
    ```
 
-3. `server` フォルダで起動します。Windowsのファイアウォールの確認が出たら、プライベートネットワークでの通信を許可します。
+3. `server` フォルダで起動します。ファイアウォールやローカルネットワークの確認が出たら、許可します（Windowsでは「プライベートネットワーク」）。
 
    ```sh
    docker compose up --build
@@ -33,7 +33,7 @@
 
 4. 端末のブラウザで `http://（HOST_IP）:8000/healthz` を開きます。`{"ok":true}` と出れば、PCに届いています。出ないときは、同じWi-Fiか、ファイアウォールを確認します。
 5. 端末にAPKを入れます。APKのファイルを端末に送り（USBケーブルやGoogleドライブなど）、「Files」などのアプリで開きます。「この提供元のアプリを許可」を求められたら許可します。Play プロテクトの確認が出たら、詳細を開いてインストールを選びます。ストアを通さない試験用のアプリなので出る表示です。Android 7以降で動きます。
-6. アプリを開き、サーバーのURL `http://（HOST_IP）:8000`、名前、`ACCESS_CODE` でサインインします。
+6. アプリを開き、接続先で「ローカル」を選んで、サーバーのURL `http://（HOST_IP）:8000` を入れ、「接続する」を押します。名前と `ACCESS_CODE` を入れてサインインします。
 7. 1台で「配信する」、もう1台で「配信を見る」を選びます。**言語は別々にします。** 同じ言語どうしでは翻訳しません。
 
 PCのブラウザを使うときは、`app` フォルダで `flutter run -d chrome --web-port 8080` を実行します。
@@ -54,17 +54,28 @@ PCのブラウザを使うときは、`app` フォルダで `flutter run -d chro
 
    ブラウザでのログインは2回あります。1回目はgcloudの操作用、2回目は翻訳エージェントがGeminiにつなぐための認証です。
 
-2. `server/.env` の `TRANSLATION_ENGINE` を `gemini` に、`GOOGLE_CLOUD_PROJECT` をプロジェクトIDにします。Windowsでは次の行も加えます。
+2. `server/.env` の「翻訳」の部分を、次のように直します。下の2行がないと、認証ファイルが読み込まれず、訳が出ません。
+
+   ```sh
+   TRANSLATION_ENGINE=gemini
+   GOOGLE_CLOUD_PROJECT=（プロジェクトID）
+   COMPOSE_PATH_SEPARATOR=:
+   COMPOSE_FILE=compose.yaml:compose.gemini.yaml
+   ```
+
+   Windowsでは、次の行も加えます。
 
    ```sh
    GOOGLE_CREDENTIALS_FILE=C:/Users/（ユーザー名）/AppData/Roaming/gcloud/application_default_credentials.json
    ```
 
-3. 起動し直します。
+3. 起動し直します。1章と同じコマンドです。
 
    ```sh
-   docker compose -f compose.yaml -f compose.gemini.yaml up --build
+   docker compose up --build
    ```
+
+これまでの `docker compose -f compose.yaml -f compose.gemini.yaml …` というコマンドも、そのまま使えます。
 
 翻訳の料金は、2人が通話している間、最大で1時間あたり約$4.4です（$0.0368/分 × 2方向）。試し終わったら、アプリで通話を終えてください。
 
@@ -89,7 +100,7 @@ PCのブラウザを使うときは、`app` フォルダで `flutter run -d chro
 
 | 表示 | 考えられる原因 |
 |---|---|
-| 翻訳が止まっています。再接続中（一瞬「翻訳中」に変わることがある） | Geminiにつながっていない。2章の1のコマンド、`compose.gemini.yaml` の付け忘れ、`GOOGLE_CREDENTIALS_FILE` の場所を確認する |
+| 翻訳が止まっています。再接続中（一瞬「翻訳中」に変わることがある） | Geminiにつながっていない。2章の1のコマンド、`.env` の `COMPOSE_FILE`、`GOOGLE_CREDENTIALS_FILE` の場所を確認する |
 | 翻訳を準備中 | 翻訳エージェントが動いていない。`GOOGLE_CLOUD_PROJECT` が空でないかを確認する |
 | 翻訳中のまま、訳が出ない | つながってはいる。マイクの権限と、下のログを確認する |
 
@@ -222,7 +233,7 @@ docker compose logs agent | Select-String '(speech was not transcribed|no transl
 Geminiが発言をどれだけ聞き落とすかを、決まった文で測れます。間の長さ、短い返事、似た出だし、数値、否定を混ぜた11の文を、日本語→英語、英語→日本語、中国語→日本語で2回ずつ流します。**合成した声だけを使い、マイクは使いません。** 2章の準備が済んでいれば、`server` フォルダで次を実行するだけです。
 
 ```sh
-docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps agent python -m agent.check
+docker compose run --rm --build --no-deps agent python -m agent.check
 ```
 
 4分ほどかかり、Google Cloudの料金は翻訳と声の合成を合わせて1ドル未満の見込みです。
@@ -240,7 +251,7 @@ docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps
 場面を選ぶと訳がどう変わるかを、現場の言葉を使った15の文で比べます。日本語→英語で、「指定なし」「場面だけ」「場面と用語」の3通りを同時に流します。
 
 ```sh
-docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps agent python -m agent.check scene
+docker compose run --rm --build --no-deps agent python -m agent.check scene
 ```
 
 5分ほどで終わります。○は、必要な言葉がそろい、依頼が報告に変わっていない訳です。最後に、次の3つも出ます。
@@ -254,7 +265,7 @@ docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps
 話している途中から訳すか、話し終えてから訳すかで、訳の正しさと速さがどう変わるかを比べます。「Please call me Ken.」「Please call me Sato.」のように似た文を続けて流し、字幕の訳と、実際に流れた声の両方を確かめます。
 
 ```sh
-docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps agent python -m agent.check split
+docker compose run --rm --build --no-deps agent python -m agent.check split
 ```
 
 5分ほどで終わります。最後の行に、Geminiに同時に開いた接続の数と、混雑で断られた回数が出ます。断られた回数が0でなければ、「訳なし」には、混雑のせいで測れなかったものが含まれます。測っている間は、ほかの通話をしないでください。
@@ -270,23 +281,40 @@ Docker Desktopは、従業員250人以上、または年間売上1,000万ドル�
 | 方法 | 向いている場合 | 必要なもの |
 |---|---|---|
 | **A. Azureに置く** | 会社のPCに何も入れられない。離れた場所とも試したい | Azureの契約とLiveKit Cloud。手順は [setup-azure-api.md](setup-azure-api.md)。作業はブラウザのCloud Shellで済む |
-| **B. Rancher Desktop** | 会社のPCで動かしたい | Windows 11、WSL、入れるときの管理者権限[^rancher-install]。メモリ8GB・CPU 4コア以上を推奨 |
+| **B. Rancher Desktop** | 会社のPCで動かしたい | Windows 11（WSLを使う）か、macOS 13以降（Apple SiliconでもIntelでもよい）。入れるときの管理者権限[^rancher-install]。メモリ8GB・CPU 4コア以上を推奨 |
 
-### Rancher Desktopの入れ方（Windows）
+Rancher Desktopは無料で、会社でも使えます（Apache License 2.0）[^rancher-license]。Docker Desktopとは同時に動かせないので、先に終了しておきます。入れた後は、この手順書の `docker` と `docker compose` のコマンドをそのまま使えます。
 
-Rancher Desktopは無料で、会社でも使えます（Apache License 2.0）[^rancher-license]。
+### Macに入れる
+
+1. [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/releases) の**1.25.0以降**のDMGを入れます。Apple Silicon（M1以降）は `aarch64`、Intelは `x86_64` です。
+2. 最初の画面で、Container Engineに `dockerd (moby)` を選び、Kubernetesをオフにします。
+3. ターミナルを開き直し、`docker compose version` で版が出ることを確かめます。
+4. **以前の版から更新したとき**は、次を実行してRancher Desktopを起動し直します。古い設定が残り、映像と音声用の通信（UDP）が届かないためです[^rancher-udp]。新しく入れたときは要りません。
+
+   ```sh
+   ~/.rd/bin/rdctl set --experimental.virtual-machine.ssh-port-forwarder=false
+   ```
+
+この後は1章に進みます。使う部品は、すべてApple Siliconに対応しています。`.env` のGoogle Cloudの認証ファイルの場所は、Macでは指定しなくて済みます。
+
+- 有線LANなどで `ipconfig getifaddr en0` が何も返さないときは、「システム設定」→「ネットワーク」でIPアドレスを確かめます。
+- 端末から届かないときは、「システム設定」→「ネットワーク」→「ファイアウォール」と、「プライバシーとセキュリティ」→「ローカルネットワーク」で、Rancher Desktopが止められていないかを確かめます。
+
+### Windowsに入れる
 
 1. 管理者のPowerShellで `wsl --install` を実行し、再起動します。
 2. [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/releases) の**1.25.0以降**を入れます。それより前の版では、スマートフォンから映像と音声用の通信（UDP）が届きません[^rancher-udp]。
 3. 入れるときは、**「すべてのユーザー」用（per-machine）**を選び、Privileged Serviceも入れます。自分だけに入れると、サーバーにつなげるのがそのPCだけになり、スマートフォンからつながりません[^rancher-install]。
 4. 設定で、Container Engineに `dockerd (moby)` を選び、Kubernetesをオフにします。
 
-Docker Desktopと同時には動かせないので、先に終了しておきます。この後は、この手順書の `docker` と `docker compose` のコマンドをそのまま使えます。
+### 知っておくこと
 
-> **確認の範囲:** Rancher Desktopそのものでは、まだ動かしていません。UDPを閉じた環境では、残りの通信（TCPの7880番と7881番）だけで通話できることを確認しました。
+> **確認の範囲:** Rancher Desktopそのものでは、MacでもWindowsでも、まだ動かしていません。Macについては、部品がApple Siliconに対応していることと、Rancher Desktopの設定で同じWi-Fiの端末から届くようになっていることを、公開されている情報で確かめました。UDPを閉じた環境では、残りの通信（TCPの7880番と7881番）だけで通話できることを確認しました。
 
 - **社内のWi-Fi**では、端末どうしの通信を止めていることがあります。1章の4の確認でつながらないときは、Aを使うか、ネットワークの管理者に相談してください。
 - **Podman Desktop**は勧めません。Windowsでは、同じWi-Fiのほかの端末から届かないという問題が残っています[^podman]。
+- **Colima**（Mac用）も勧めません。最初の設定ではUDPが届かず、同じWi-Fiの端末から届くかも確認できませんでした。
 
 [^docker]: [Docker Desktop license agreement](https://docs.docker.com/subscription/desktop-license/)
 [^rancher-install]: [Rancher Desktop: Installation](https://github.com/rancher-sandbox/docs.rancherdesktop.io/blob/main/docs/getting-started/installation.md)

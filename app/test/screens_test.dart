@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -215,6 +216,100 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'サインイン'));
     await tester.pump();
     expect(find.text('入力してください'), findsNWidgets(2));
+  });
+
+  testWidgets('接続先を切り替えると、場所ごとのURLを覚えている', (tester) async {
+    tester.view
+      ..physicalSize = const Size(600, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final s = await settings();
+    await tester.pumpWidget(RemoteAssistApp(settings: s));
+    await tester.pumpAndSettle();
+    Future<void> openChooser() async {
+      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('変える'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'サインアウト'));
+      await tester.pumpAndSettle();
+      expect(s.signedIn, isFalse);
+    }
+
+    await openChooser();
+    final url = find.widgetWithText(TextFormField, 'サーバーのURL');
+    expect(tester.widget<TextFormField>(url).controller!.text, 'http://127.0.0.1:8000');
+
+    // クラウドには、暗号化しない接続を使わせない
+    await tester.tap(find.text('クラウド'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(url).controller!.text, isEmpty);
+    await tester.enterText(url, 'http://cloud.test');
+    await tester.tap(find.text('接続する'));
+    await tester.pumpAndSettle();
+    expect(find.text('クラウドのURLは https:// で始めてください'), findsOneWidget);
+    expect((s.server, s.apiUrl), (ServerPlace.local, 'http://127.0.0.1:8000'));
+
+    await tester.enterText(url, 'https://cloud.test/');
+    await tester.tap(find.text('接続する'));
+    await tester.pumpAndSettle();
+    expect((s.server, s.apiUrl), (ServerPlace.cloud, 'https://cloud.test'));
+    expect(find.widgetWithText(FilledButton, 'サインイン'), findsOneWidget);
+
+    // 戻すときは、選ぶだけでつながる
+    await tester.tap(find.text('接続先を変える'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ローカル'));
+    await tester.pumpAndSettle();
+    expect((s.server, s.apiUrl), (ServerPlace.local, 'http://127.0.0.1:8000'));
+    expect(s.urlOf(ServerPlace.cloud), 'https://cloud.test');
+  });
+
+  testWidgets('応答しないサーバーを待っている間も、別の接続先を選べる', (tester) async {
+    final stuck = Completer<http.Response>(), server = FakeServer();
+    SharedPreferences.setMockInitialValues({
+      'language': 'ja',
+      'server': 'local',
+      'local_url': 'http://192.168.1.20:8000',
+      'cloud_url': 'https://cloud.test',
+    });
+    SharedPreferences.resetStatic();
+    FlutterSecureStorage.setMockInitialValues({});
+    final s = await Settings.load(
+      client: MockClient(
+        (request) => request.url.host == 'cloud.test'
+            ? http.Response.fromStream(
+                http.StreamedResponse(
+                  Stream.fromFuture(server.client.get(request.url).then((r) => r.bodyBytes)),
+                  200,
+                ),
+              )
+            : stuck.future,
+      ),
+    );
+    await tester.pumpWidget(RemoteAssistApp(settings: s));
+    await tester.pump();
+    await tester.tap(find.text('クラウド'));
+    await tester.pumpAndSettle();
+    expect((s.server, s.apiUrl), (ServerPlace.cloud, 'https://cloud.test'));
+    // 後から届いた古い応答で、接続先が戻らない
+    stuck.complete(await server.client.get(Uri.parse('http://x/v1/info')));
+    await tester.pumpAndSettle();
+    expect(s.server, ServerPlace.cloud);
+    expect(find.widgetWithText(FilledButton, 'サインイン'), findsOneWidget);
+  });
+
+  test('以前の版で覚えた接続先を引き継ぐ', () async {
+    for (final (url, place) in [
+      ('https://api.test', ServerPlace.cloud),
+      ('http://192.168.1.20:8000', ServerPlace.local),
+    ]) {
+      SharedPreferences.setMockInitialValues({'api_url': url});
+      SharedPreferences.resetStatic();
+      FlutterSecureStorage.setMockInitialValues({});
+      final s = await Settings.load(client: FakeServer().client);
+      expect((s.server, s.apiUrl), (place, url));
+    }
   });
 
   testWidgets('Entraでサインインし、招待コードで会社に参加すると、ホームに進む', (tester) async {
@@ -461,6 +556,8 @@ void main() {
           ..physicalSize = size
           ..devicePixelRatio = 1;
         addTearDown(tester.view.reset);
+        final choosing = await settings(language: language);
+        await choosing.changeServer();
         final s = await settings(language: language);
         await s.refreshServerInfo();
         await s.setKeepRecording(true);
@@ -490,6 +587,7 @@ void main() {
           HomeScreen(settings: s),
           SettingsScreen(settings: s),
           SignInScreen(settings: s),
+          SignInScreen(key: const Key('choosing'), settings: choosing),
           JoinOrganizationScreen(settings: s),
           HistoryScreen(settings: s),
           HistoryDetailScreen(settings: s, id: 'b_1'),

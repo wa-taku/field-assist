@@ -20,6 +20,7 @@ class _SignInScreenState extends State<SignInScreen> {
   final _form = GlobalKey<FormState>();
   final _code = TextEditingController();
   late final _name = TextEditingController(text: widget.settings.name);
+  late ServerPlace _place = widget.settings.server;
   late final _url = TextEditingController(text: widget.settings.apiUrl);
   ServerInfo? _server;
   ApiException? _error;
@@ -29,7 +30,7 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   void initState() {
     super.initState();
-    _connect();
+    if (!widget.settings.choosingServer && _url.text.isNotEmpty) _connect();
   }
 
   @override
@@ -55,15 +56,44 @@ class _SignInScreenState extends State<SignInScreen> {
     }
   }
 
-  Future<void> _connect() => _run(() async {
-    setState(() => _server = null);
-    final server = await widget.settings.connect(_url.text);
+  /// 応答を待っている間でも、別の接続先に切り替えられる。
+  Future<void> _connect() async {
+    setState(() {
+      _busy = true;
+      _server = null;
+      _error = null;
+    });
+    ServerInfo? server;
+    ApiException? error;
+    try {
+      server = await widget.settings.connect(_place, _url.text);
+      if (server == null) return; // 別の接続先を選んだ。画面は、そちらの結果で変わる
+    } on ApiException catch (e) {
+      error = e;
+    }
     if (!mounted) return;
     setState(() {
+      _busy = false;
       _server = server;
+      _error = error;
       _editServer = false;
     });
-  });
+  }
+
+  void _choose(ServerPlace place) {
+    _place = place;
+    _url.text = widget.settings.urlOf(place);
+    if (_url.text.isEmpty) {
+      widget.settings.cancelConnecting();
+      setState(() {
+        _busy = false;
+        _server = null;
+        _error = null;
+      });
+    } else {
+      _connect();
+    }
+  }
 
   Future<void> _signIn(ServerInfo server) async {
     if (server.entra case final login?) {
@@ -127,15 +157,38 @@ class _SignInScreenState extends State<SignInScreen> {
                         child: Text(strings.signIn),
                       ),
                     if (server == null || _editServer) ...[
+                      SegmentedButton<ServerPlace>(
+                        segments: [
+                          ButtonSegment(
+                            value: ServerPlace.cloud,
+                            label: Text(strings.serverCloud),
+                            icon: const Icon(Icons.cloud_outlined),
+                          ),
+                          ButtonSegment(
+                            value: ServerPlace.local,
+                            label: Text(strings.serverLocal),
+                            icon: const Icon(Icons.computer_outlined),
+                          ),
+                        ],
+                        selected: {_place},
+                        onSelectionChanged: (selected) => _choose(selected.single),
+                      ),
                       TextFormField(
                         controller: _url,
-                        decoration: InputDecoration(labelText: strings.serverUrl),
+                        decoration: InputDecoration(
+                          labelText: strings.serverUrl,
+                          helperText: switch (_place) {
+                            ServerPlace.cloud => strings.serverCloudHint,
+                            ServerPlace.local => strings.serverLocalHint,
+                          },
+                          helperMaxLines: 3,
+                        ),
                         keyboardType: TextInputType.url,
                         autocorrect: false,
                         onFieldSubmitted: (_) => _connect(),
                       ),
                       OutlinedButton(
-                        onPressed: _busy ? null : _connect,
+                        onPressed: _busy && server == null ? null : _connect,
                         child: Text(strings.connect),
                       ),
                     ] else

@@ -69,7 +69,7 @@ REGISTRY=$(az deployment group show --resource-group remote-assist --name infra 
 az acr build --registry $REGISTRY --image remote-assist-server:$IMAGE_TAG ..
 ```
 
-`TasksOperationsNotAllowed` と出たら、Docker DesktopかRancher Desktopのある手元のPCで `server` フォルダに移り、次の方法で登録します。[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) が必要です。`（レジストリ名）` と `（版）` には、Cloud Shellで `echo $REGISTRY $IMAGE_TAG` を実行して出る値を入れます。
+`TasksOperationsNotAllowed` と出たら、Rancher DesktopかDocker Desktopのある手元のPCで `server` フォルダに移り、次の方法で登録します。[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) が必要です。`（レジストリ名）` と `（版）` には、Cloud Shellで `echo $REGISTRY $IMAGE_TAG` を実行して出る値を入れます。
 
 ```sh
 az login
@@ -88,7 +88,7 @@ az deployment group create --resource-group remote-assist --name apps --paramete
 イメージを取得できないというエラーなら、権限が行き渡るまで数分待って、同じコマンドをもう一度実行します。
 
 1. 表示されたURLの後ろに `/healthz` をつけて、端末のブラウザで開きます。`{"ok":true}` と出れば動いています。
-2. アプリで、サーバーのURLに表示されたURLを、コードに `.env` の `ACCESS_CODE` を入れてサインインします。
+2. アプリの接続先で「クラウド」を選び、表示されたURLを入れて「接続する」を押します。コードには `.env` の `ACCESS_CODE` を入れます。
 3. **1台をモバイル回線にして**、2台で通話します。映像が映り、話すと決まった文と電子音が返れば成功です。
 
 `ACCESS_CODE` を知っている人は、誰でもすべての配信を見られます。試す人にだけ、安全な方法で伝えてください。
@@ -142,7 +142,7 @@ az deployment group create --resource-group remote-assist --name apps --paramete
 DATABASE=$(az deployment group show --resource-group remote-assist --name infra --query properties.outputs.databaseServer.value --output tsv)
 
 # 止める
-REPLICAS=0 az deployment group create --resource-group remote-assist --name apps --parameters apps.bicepparam --output none
+RUNNING=false az deployment group create --resource-group remote-assist --name apps --parameters apps.bicepparam --output none
 az postgres flexible-server stop --resource-group remote-assist --name $DATABASE
 
 # 動かす
@@ -159,7 +159,7 @@ az deployment group create --resource-group remote-assist --name apps --paramete
 - **プログラムを新しくする**：新しいZIPを送り、`.env` を新しい `server/azure` フォルダに移してから、手順3と4を実行します。続いている通話の翻訳は、最大10分間、終わるのを待ちます。
 - **様子を見る**：`az containerapp logs show --resource-group remote-assist --name agent --tail 50`。APIを見るときは `--name api` にします。
 - **消した字幕は、データベースのバックアップに7日間残ります。** バックアップも東日本に置かれます。
-- どれも1つずつの構成です。故障や更新の間は、通話や翻訳が途切れることがあります。同時に何組まで通話できるかは、まだ測っていません。
+- どれも1つずつの構成です。故障や更新の間は、通話や翻訳が途切れることがあります。翻訳エージェント1つで、同時に5組まで通話できます。増やすときは、`.env` の `AGENT_REPLICAS` と `API_REPLICAS` を変え、`.env` を読み直して手順4のコマンドを実行します。**Geminiの同時接続の上限が20本のままだと、増やしても同時に3組までです**（[規模と台数](cloud-migration.md#4-規模と台数)）。
 - Azureの中から外へのUDP通信が不安定だと、翻訳の音声が途切れる可能性があります。そのときは、出口を固定するNAT Gatewayを加えます。
 
 ## Entra External IDに切り替える

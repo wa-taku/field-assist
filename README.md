@@ -11,13 +11,14 @@
 | `server/agent/` | 音声を翻訳するエージェント |
 | `server/azure/` | APIと翻訳エージェントを、Azure東日本で動かすための設定 |
 | `server/livekit/` | LiveKitと録画サーバーを、Azure東日本で動かすための設定 |
+| `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md) |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
 ## サーバーを動かす
 
 初めて試すときは、[通話と翻訳の試し方](docs/trial.md) の順に進めると、必要な準備だけで済みます。
 
-[Docker Desktop](https://www.docker.com/products/docker-desktop/) か [Rancher Desktop](docs/trial.md#5-docker-desktopを使えないとき) を入れたPCで実行します。
+サーバーは、手元のPC（WindowsかMac）でも、Azureでも動きます。同じプログラムで、設定だけが違います（[違いと移し方](docs/cloud-migration.md#2-クラウドとローカルの切り替え)）。ここでは手元のPCで動かします。[Rancher Desktop](docs/trial.md#5-docker-desktopを使えないとき) か [Docker Desktop](https://www.docker.com/products/docker-desktop/) が必要です。
 
 1. `server/.env.example` をコピーして `server/.env` を作り、コメントに従って値を入れます。スマートフォンから試すときは、`HOST_IP` をPCのIPアドレスにします。
 2. `server` フォルダで起動します。
@@ -31,14 +32,8 @@
 ### 本物の翻訳に切り替える
 
 1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) を入れ、[試し方の手順書](docs/trial.md#2-本物の翻訳に切り替える)の2章の1にあるコマンドを順に実行します。
-2. `.env` の `TRANSLATION_ENGINE` を `gemini` に、`GOOGLE_CLOUD_PROJECT` をプロジェクトIDにします。
-3. 設定を重ねて起動します。
-
-   ```sh
-   docker compose -f compose.yaml -f compose.gemini.yaml up --build
-   ```
-
-   Windowsでは、`.env` に `GOOGLE_CREDENTIALS_FILE=C:/Users/（ユーザー名）/AppData/Roaming/gcloud/application_default_credentials.json` も加えます。
+2. `.env` の「翻訳」のコメントに従って、`TRANSLATION_ENGINE`、`GOOGLE_CLOUD_PROJECT`、`COMPOSE_FILE` などを直します。
+3. 同じ `docker compose up --build` で起動し直します。
 
 翻訳の料金は、支援者が入室している間、話していなくてもかかる場合があります。使わない間は、アプリの「翻訳」ボタンで止められます。
 
@@ -77,10 +72,10 @@ flutter run
 ```
 
 - **Android**：Android Studioを入れ、USBデバッグを有効にした端末をつなぎます。ほかの端末に配るAPKは、`flutter build apk --release` で作れます（試験用の署名のため、ストアには出せません）。
-- **iPhone**：MacとXcodeが必要です。`ios/Runner.xcworkspace` を開き、Signing & Capabilitiesで自分のチームを選びます。
+- **iPhone**：MacとXcodeが必要です。手順は [docs/setup-ios.md](docs/setup-ios.md) にあります。まだビルドを確かめていません。
 - **ブラウザ**：`flutter run -d chrome --web-port 8080`
 
-最初に開いたとき、サーバーのURL（`http://` + `HOST_IP` + `:8000`）を入れて「接続する」を押し、名前と `.env` の `ACCESS_CODE` でサインインします。2台でサインインし、片方で「配信する」、もう片方で「配信を見る」を選びます。
+最初に開いたとき、接続先の「クラウド」か「ローカル」を選びます。手元のPCのサーバーなら「ローカル」を選び、URL（`http://` + `HOST_IP` + `:8000`）を入れて「接続する」を押し、名前と `.env` の `ACCESS_CODE` でサインインします。2台でサインインし、片方で「配信する」、もう片方で「配信を見る」を選びます。接続先は、後から設定の画面で切り替えられます。
 
 録画をPCの中に保存して試すときは、Androidのビルドの前に環境変数 `ORG_GRADLE_PROJECT_allowHttp=true` を設定します。暗号化されていない接続での再生は、通常は止めているためです。
 
@@ -112,6 +107,6 @@ PCで動かす構成は、手元で試すためのものです。離れた場所
 - **OSSのライセンス**：特許料の確認など、残りの対応を [docs/commercial-use.md](docs/commercial-use.md) にまとめています。
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
 - **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。なくても動きますが、入退室がすぐに伝わるようになります。
-- **アプリのID**：仮の `com.example.remote_assist` を、正式なものに変えます。
+- **アプリのID**：仮の `com.example.remote_assist`（iPhoneは `com.example.remoteAssist`）を、正式なものに変えます。
 - **アカウントの削除**：App StoreとGoogle Playは、アカウントを作れるアプリに、アプリ内での削除の機能を求めます。まだありません。
 - **利用者への説明**：録画も字幕も残さない場合でも、「誰が、いつ、どの配信に参加したか」はデータベースに残ります。
