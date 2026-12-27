@@ -257,6 +257,25 @@ Chimeは$0.0017/分[^chime]、Agoraは第三者サイトの掲載価格で計算
 - 1つの通話で使うのは、話していない間は2本、2人が続けて話すと6本ほどです。必要な数は「同時に行う通話の数 × 6」で見積もります。10組なら60本です。
 - 断られた発言は、音声を取っておき、新しい接続で1回だけやり直します。次の発言のための接続が断られても、いまの訳は止めません。上限を7本にした擬似サーバーでも、話しながら訳す方式は33の文をすべて訳せました。
 
+#### 1,000通話の規模にするとき
+
+**Agent Platform APIのまま、上限の引き上げを申請します。** 20本は新しいモデルの初めの値と見ています。同じ名前の上限が、2.5世代のLiveモデルでは5,000本だったという報告があります[^gem-quota]。
+
+Gemini APIに替えても、無制限にはなりません（Gemini APIの値は、2026年12月の画面と検索結果の抜粋による）。
+
+| | Agent Platform API（いま） | Gemini API |
+|---|---|---|
+| 同時に開ける接続 | 20本。引き上げを申請できる | Live Translateの値は見つからない。別のモデル（Gemini Live 1）では、有料の段階ごとに100・250・1,000本[^gem-rate] |
+| 1分あたりの入力 | 未確認 | 10万・100万・500万トークン（段階ごと）。音声は1秒25トークンなので、10万なら約66本分で尽きる計算 |
+| 不正利用の監視ログ | 期間は30日とも90日とも記載がある。対象外にする申請ができる[^gem-abuse] | 55日。対象外にする手続きは見つからない[^gem-dev-log] |
+| 認証 | 鍵ファイルなし（Workload Identity連携） | APIキーの管理が必要 |
+
+- **必要な数は、1日の通話数ではなく、同時に行う通話の数で決まります。** 1日1,000通話でも、1回30分で8時間に散らばれば、同時には平均63組です。混む時間をその2倍と見ると約125組で、6倍して750本です。同時に1,000組なら、最大で6,000本です。
+- **1通話あたりの本数は減らせる見込みです。** いまは、誰も話していないときも2本を開いたまま待っています。黙っている間は閉じ、話し始めてからつなぐ方法がありますが、最初の訳が遅れるので、測ってから決めます。
+- **プロジェクトを分けて上限を増やす方法は使いません。** Googleの規約は、上限を回避することを禁じています[^gem-circumvent]。
+- **引き上げが認められないときの備え：** 同じモデルなので、設定を替えればGemini APIにもつなげます。改修は小さく済みますが、監視ログの条件を顧客に説明し直す必要があります。
+- **ほかの上限と費用：** 同時に1,000組なら、LiveKitの参加者は約3,000人（1通話に2人と翻訳担当）、翻訳サーバーは約100台（1台で10通話の設定）です。翻訳費は最大で1時間 約$4,400、1日1,000通話（各30分）なら最大で1日 約$2,200です。
+
 話し終えてから訳し始める方式（`TRANSLATION_SPLIT=whole`）も選べます。日本語は動詞が最後に来るため、早く訳し始めると誤ることがあるからです（次の「専門用語への対応」の測定結果）。
 
 ### 雑音と、自分の声の戻り
@@ -535,6 +554,10 @@ flowchart LR
 [^entra]: [Workforce and external tenant configurations](https://learn.microsoft.com/en-us/entra/external-id/tenant-configurations)、[Identity providers for external tenants](https://learn.microsoft.com/en-us/entra/external-id/customers/concept-authentication-methods-customers)
 [^entra-price]: [External ID pricing](https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing)
 [^lk-region]: [LiveKit Pricing](https://livekit.com/pricing)、[Regions and endpoints](https://docs.livekit.io/deploy/admin/regions/endpoints/)
+[^gem-quota]: [Live APIの同時接続の上限に関する質問（開発者フォーラム）](https://discuss.ai.google.dev/t/official-concurrent-session-rps-limits-for-gemini-live-api-where-are-they-documented/174664)、[ADK: Run configuration（引き上げの申請方法）](https://google.github.io/adk-docs/streaming/dev-guide/part4/)（検索結果の抜粋で確認）
+[^gem-rate]: [Rate limits (Google AI Studio)](https://aistudio.google.com/docs/rate-limits)（検索結果の抜粋で確認）
+[^gem-dev-log]: [Does the Gemini API store your API prompts?（第三者のまとめ）](https://www.developersdigest.tech/models/data-retention/google)、[Gemini Developer API, paid tier: terms and exceptions（第三者のまとめ）](https://zdr.dev/e/gemini-api-paid)（検索結果の抜粋で確認。Googleの公式ページでは未確認）
+[^gem-circumvent]: Google APIs利用規約 2(d)。[開発者フォーラムでの引用](https://discuss.ai.google.dev/t/clarification-on-tos-section-2d-multi-account-free-tier-api-key-failover-vs-byok/205827)で確認し、規約の本文は未確認
 [^gem-guide]: [Live translation with Gemini Live API (Google AI Studio)](https://aistudio.google.com/docs/live-api/live-translate)
 [^gem-drop]: [間の後の最初の言葉が抜けるという報告（開発者フォーラム）](https://discuss.ai.google.dev/t/bug-gemini-4-live-translate-drops-or-misrecognizes-first-words-after-pauses-regression-from-3-5/215384)
 [^gem-replay]: [同じ出だしの文で前の訳の音声が出るという報告（開発者フォーラム）](https://discuss.ai.google.dev/t/bug-gemini-4-live-translate-audio-replays-previous-turn-mumbles-on-repeated-sentence-prefixes-outputtranscription-is-right/212159)
