@@ -10,7 +10,7 @@ import pytest
 from aiohttp import web
 from livekit import rtc
 
-from agent import google_federation, interpreter
+from agent import check, google_federation, interpreter
 from agent.archive import CaptionArchive
 from agent.captions import Caption, CaptionBuilder, encode
 from agent.glossary import Glossary
@@ -318,3 +318,36 @@ def test_federation_is_optional_but_never_half_configured():
     assert env == {}
     with pytest.raises(RuntimeError, match="IDENTITY_ENDPOINT"):
         google_federation.configure(dict(FEDERATION))
+
+
+def test_check_finds_lost_speech_and_lost_openings():
+    lines = [check.Line("バルブを開けてください。", 2, 4), check.Line("はい。", 8, 8.4),
+             check.Line("圧力は0.35です。", 13, 15), check.Line("終わったら教えてください。", 20, 22)]
+    check.score(lines, [(3, "バルブを開けて"), (4.5, "ください。"), (15, "0.35です。"),
+                        (21, "終わったら、"), (22.5, "教えて下さい")])
+    assert [round(x.heard, 1) for x in lines] == [1.0, 0.0, 0.6, 0.8]
+    assert [x.opening for x in lines] == [True, False, False, True]
+    # 訳が聞こえるまでの時間は、聞き取れた発言だけで測る。落ちた「はい。」の後の音は数えない
+    assert check.delays(check.Result(lines, audio=[(5, 1), (16.5, 1)])) == [1.5]
+    # 話す前に届いた文字は、その発言のものではない
+    late = [check.Line("はい。", 1, 1.4), check.Line("はい。", 5, 5.4)]
+    check.score(late, [(2, "はい。")])
+    assert [x.heard for x in late] == [1.0, 0.0]
+
+
+async def test_check_uses_another_voice_model_when_one_is_missing():
+    used = []
+
+    async def generate(*, model, contents, config):
+        used.append(model)
+        if model == check.VOICE_MODELS[0]:
+            raise check.errors.ClientError(404, {"error": {"message": "not found"}})
+        data = (b"\x00\x00" * 2400) + (b"\x00\x10" * 12000)
+        part = SimpleNamespace(inline_data=SimpleNamespace(data=data))
+        return SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=[part]))])
+
+    client = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate)))
+    voice = check.Voice(client)
+    said = await asyncio.gather(*(voice.say(str(n)) for n in range(3)))
+    assert [len(s) for s in said] == [12000] * 3  # 前後の無音は除く
+    assert set(used) == set(check.VOICE_MODELS[:2])

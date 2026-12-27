@@ -130,7 +130,27 @@ docker compose logs agent | Select-String '(speech was not transcribed|no transl
 
 `speech was not transcribed` は聞き取られなかった発言、`no translation` は聞き取られたのに訳が出なかった発言です。文の一部だけが抜けたときは、どちらにも出ません。
 
+どれくらい抜けるかは、次の「[聞き落としを測る](#聞き落としを測る)」で調べられます。
+
 それ以外の不具合では、`docker compose logs --tail 100 api agent livekit` の内容が手がかりになります。ログにはプロジェクトIDが含まれることがあります。`.env` と認証ファイルの中身は、チャットやメールで送らないでください。
+
+### 聞き落としを測る
+
+Geminiが発言をどれだけ聞き落とすかを、決まった文で測れます。間の長さ、短い返事、似た出だし、数値、否定を混ぜた11の文を、日本語→英語、英語→日本語、中国語→日本語で2回ずつ流します。**合成した声だけを使い、マイクは使いません。** 2章の準備が済んでいれば、`server` フォルダで次を実行するだけです。
+
+```sh
+docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps agent python -m agent.check
+```
+
+4分ほどかかり、Google Cloudの料金は翻訳と声の合成を合わせて1ドル未満の見込みです。
+
+| 印 | 意味 |
+|---|---|
+| ○ | 聞き取れた |
+| △ | 出だしが抜けた |
+| × | 半分以上が抜けた |
+
+「3番」が「三番」になるなど、書き方の違いでも割合は下がります。印だけで決めず、下に出る字幕と見比べてください。
 
 ## 4. 離れた場所で試す
 
