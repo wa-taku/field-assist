@@ -109,7 +109,7 @@ TEST_DATABASE_URL=postgresql://... python -m pytest
 
 PCで動かす構成は、手元で試すためのものです。離れた場所から試すときは、[docs/setup-azure-api.md](docs/setup-azure-api.md) の手順でAzure東日本に置きます。社外の人に使ってもらう前に、少なくとも次が必要です。
 
-- **OSSのライセンス**：アプリへの表示など、必要な対応を [docs/commercial-use.md](docs/commercial-use.md) にまとめています。
+- **OSSのライセンス**：特許料の確認など、残りの対応を [docs/commercial-use.md](docs/commercial-use.md) にまとめています。
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
 - **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。なくても動きますが、入退室がすぐに伝わるようになります。
 - **アプリのID**：仮の `com.example.remote_assist` を、正式なものに変えます。

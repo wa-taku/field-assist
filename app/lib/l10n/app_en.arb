@@ -79,6 +79,7 @@
   "displaySection": "External display (in preparation)",
   "showCompact": "Preview a small display",
   "showCompactHint": "Shows in the call what would be sent to a device such as smart glasses.",
+  "licenses": "Open-source licenses",
   "accountSection": "Account",
   "signOut": "Sign out",
   "startedAgo": "{minutes, plural, =0{Started just now} =1{Started 1 minute ago} other{Started {minutes} minutes ago}}",

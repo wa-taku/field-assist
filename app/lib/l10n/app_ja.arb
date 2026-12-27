@@ -79,6 +79,7 @@
   "displaySection": "外部ディスプレイ（準備中）",
   "showCompact": "小型ディスプレイの表示を試す",
   "showCompactHint": "スマートグラスなどに送る文字を、通話画面で確認します。",
+  "licenses": "使っているOSSのライセンス",
   "accountSection": "アカウント",
   "signOut": "サインアウト",
   "startedAgo": "{minutes, plural, =0{たった今開始} other{{minutes}分前に開始}}",

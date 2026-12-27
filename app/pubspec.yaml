@@ -30,3 +30,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  # Flutterが自動で集めない、Android固有の部品のライセンス。設定画面の「使っているOSS」に出る
+  licenses:
+    - licenses/android.txt

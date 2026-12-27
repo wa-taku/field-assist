@@ -282,6 +282,18 @@ void main() {
     expect((kept.captions, kept.captionsDays), (true, null));
   });
 
+  testWidgets('設定から、使っているOSSのライセンスを開ける', (tester) async {
+    tester.view
+      ..physicalSize = const Size(600, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app(SettingsScreen(settings: await settings())));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('使っているOSSのライセンス'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LicensePage), findsOneWidget);
+  });
+
   testWidgets('録画の保存先がないサーバーでは、録画を選べない', (tester) async {
     final s = await settings(server: FakeServer(recording: false));
     await s.setKeepRecording(true);

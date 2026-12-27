@@ -79,6 +79,7 @@
   "displaySection": "外接显示屏（准备中）",
   "showCompact": "预览小型显示屏",
   "showCompactHint": "在通话画面中查看将发送到智能眼镜等设备的文字。",
+  "licenses": "开源许可",
   "accountSection": "账户",
   "signOut": "退出登录",
   "startedAgo": "{minutes, plural, =0{刚刚开始} other{{minutes}分钟前开始}}",
