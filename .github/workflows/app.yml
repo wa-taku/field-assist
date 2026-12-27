@@ -1,0 +1,43 @@
+# アプリの検査とテスト、Android版がビルドできるかの確認。iPhone版は ios-build.yml
+name: アプリのテスト
+
+on:
+  push:
+    paths:
+      - app/**
+      - "!app/ios/**"
+      - ci/install-flutter.sh
+      - ci/test-app.sh
+      - .github/workflows/app.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: アプリのテスト
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: ci/install-flutter.sh
+      - run: ci/test-app.sh
+
+  # 試験用の鍵で署名されるため、できたAPKは配らない
+  android:
+    name: Android版のビルド
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: ci/install-flutter.sh
+      - run: flutter build apk --release --target-platform android-arm64
+        working-directory: app

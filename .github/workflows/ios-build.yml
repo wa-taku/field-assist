@@ -8,6 +8,7 @@ on:
       - app/ios/**
       - app/pubspec.yaml
       - app/pubspec.lock
+      - ci/install-flutter.sh
       - .github/workflows/ios-build.yml
   workflow_dispatch:
 
@@ -26,23 +27,18 @@ jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 30
-    env:
-      FLUTTER_VERSION: 3.50.4
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
       - name: Flutterを入れる
-        run: |
-          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
-          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+        run: ci/install-flutter.sh
 
       - name: 部品を取り寄せる
         working-directory: app
         run: |
           xcodebuild -version
-          flutter --version
           flutter pub get --enforce-lockfile
 
       - name: ビルドする

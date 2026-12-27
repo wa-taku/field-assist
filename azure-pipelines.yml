@@ -1,0 +1,97 @@
+# Azure PipelinesでのCI/CD。することは .github/workflows/ と同じで、同じスクリプト（ci/）を呼ぶ。手順は docs/ci-cd.md
+#
+# 反映はGitHub ActionsとAzure Pipelinesのどちらか一方だけで行う。両方を有効にすると、同じ変更を2回反映する
+# 先に、azure-remote-assist という名前のサービス接続を作っておく
+
+trigger:
+  branches:
+    include: ["*"]
+  paths:
+    exclude: [docs, README.md, app/ios, .github]
+
+pr: none
+
+parameters:
+  - name: planOnly
+    displayName: 何が変わるかを見るだけで、反映しない
+    type: boolean
+    default: false
+  - name: allowDestroy
+    displayName: 作り直しや削除を含む変更も反映する
+    type: boolean
+    default: false
+
+pool:
+  vmImage: ubuntu-24.04
+
+stages:
+  - stage: test
+    displayName: テスト
+    jobs:
+      - job: server
+        displayName: サーバーのテスト
+        timeoutInMinutes: "20"
+        steps:
+          - checkout: self
+            fetchDepth: "1"
+          - script: ci/test-server.sh
+            displayName: テストする
+
+      - job: infra
+        displayName: Terraformの検査
+        timeoutInMinutes: "10"
+        steps:
+          - checkout: self
+            fetchDepth: "1"
+          - script: ci/install-terraform.sh
+            displayName: Terraformを入れる
+          - script: ci/check-infra.sh
+            displayName: 検査する
+
+      - job: app
+        displayName: アプリのテスト
+        timeoutInMinutes: "15"
+        steps:
+          - checkout: self
+            fetchDepth: "1"
+          - script: ci/install-flutter.sh
+            displayName: Flutterを入れる
+          - script: ci/test-app.sh
+            displayName: テストする
+
+  - stage: deploy
+    displayName: Azureへの反映
+    dependsOn: test
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    lockBehavior: sequential # 同時に2つは動かさない
+    jobs:
+      - deployment: azure
+        displayName: Azureへの反映
+        timeoutInMinutes: "90"
+        environment: azure # Azure DevOpsの画面で、反映の前に承認を求める設定ができる
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                  fetchDepth: "1"
+                - script: ci/install-terraform.sh
+                  displayName: Terraformを入れる
+                - task: AzureCLI@2
+                  displayName: 反映する
+                  inputs:
+                    azureSubscription: azure-remote-assist
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    addSpnToEnvironment: true
+                    inlineScript: |
+                      export ARM_CLIENT_ID=$servicePrincipalId ARM_TENANT_ID=$tenantId
+                      export ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID=$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID
+                      ci/deploy.sh
+                  env:
+                    ARM_USE_OIDC: "true"
+                    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+                    SYSTEM_OIDCREQUESTURI: $(System.OidcRequestUri)
+                    STATE_STORAGE_ACCOUNT: $(STATE_STORAGE_ACCOUNT)
+                    PLAN_ONLY: ${{ lower(parameters.planOnly) }}
+                    ALLOW_DESTROY: ${{ lower(parameters.allowDestroy) }}
