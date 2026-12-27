@@ -1,0 +1,4 @@
+# Terraformの作業用ファイル
+.terraform/
+*.tfstate*
+*.tfplan

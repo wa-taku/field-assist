@@ -1,0 +1,143 @@
+# 実際のクラウドには触れず、作る内容だけを確かめる
+
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      tenant_id       = "11111111-1111-1111-1111-111111111111"
+      subscription_id = "22222222-2222-2222-2222-222222222222"
+      object_id       = "33333333-3333-3333-3333-333333333333"
+    }
+  }
+  mock_resource "azurerm_resource_group" {
+    defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist" }
+  }
+  mock_resource "azurerm_container_registry" {
+    defaults = {
+      id           = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.ContainerRegistry/registries/assist"
+      login_server = "assist.azurecr.io"
+    }
+  }
+  mock_resource "azurerm_key_vault" {
+    defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.KeyVault/vaults/assist" }
+  }
+  mock_resource "azurerm_key_vault_secret" {
+    defaults = {
+      resource_versionless_id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.KeyVault/vaults/assist/secrets/one"
+    }
+  }
+  mock_resource "azurerm_user_assigned_identity" {
+    defaults = {
+      id           = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.ManagedIdentity/userAssignedIdentities/assist"
+      principal_id = "44444444-4444-4444-4444-444444444444"
+      client_id    = "55555555-5555-5555-5555-555555555555"
+    }
+  }
+}
+mock_provider "azuread" {
+  mock_resource "azuread_application_registration" {
+    defaults = {
+      id        = "/applications/66666666-6666-6666-6666-666666666666"
+      client_id = "77777777-7777-7777-7777-777777777777"
+    }
+  }
+}
+mock_provider "google" {
+  mock_resource "google_iam_workload_identity_pool" {
+    defaults = { name = "projects/1/locations/global/workloadIdentityPools/azure" }
+  }
+  mock_resource "google_service_account" {
+    defaults = {
+      name   = "projects/example/serviceAccounts/translator@example.iam.gserviceaccount.com"
+      email  = "translator@example.iam.gserviceaccount.com"
+      member = "serviceAccount:translator@example.iam.gserviceaccount.com"
+    }
+  }
+}
+mock_provider "time" {}
+
+variables {
+  state_storage_account = "examplestate"
+}
+
+run "cicd_cannot_grant_permissions" {
+  assert {
+    condition     = sort([for r in azurerm_role_assignment.deploy : r.role_definition_name]) == tolist(["Contributor", "Key Vault Secrets User", "Storage Blob Data Contributor"])
+    error_message = "CI/CDの権限が増えています。権限を配る役割（Ownerなど）は与えません"
+  }
+  assert {
+    condition     = endswith(azurerm_role_assignment.deploy["resources"].scope, "/resourceGroups/remote-assist")
+    error_message = "CI/CDが触れるのは、このサービスのリソースグループだけにします"
+  }
+  assert {
+    condition     = endswith(azurerm_role_assignment.deploy["secrets"].scope, "/secrets/one")
+    error_message = "CI/CDが読める秘密の値は、データベースのパスワードだけにします"
+  }
+}
+
+run "only_main_branch_can_deploy" {
+  assert {
+    condition     = azurerm_federated_identity_credential.github[0].subject == "repo:wa-taku@107201387/remote-assist-translator@1512706680:ref:refs/heads/main"
+    error_message = "mainブランチ以外からデプロイできる設定になっています"
+  }
+  assert {
+    condition     = length(azurerm_federated_identity_credential.azure_devops) == 0
+    error_message = "使っていないAzure Pipelinesに許可を与えています"
+  }
+}
+
+run "generated_secrets_are_not_in_state" {
+  assert {
+    condition     = alltrue([for s in azurerm_key_vault_secret.generated : s.value == null])
+    error_message = "秘密の値がstateに残ります"
+  }
+  assert {
+    condition     = toset(keys(azurerm_key_vault_secret.generated)) == toset(["access-code", "database-password", "livekit-server-secret", "session-secret"])
+    error_message = "infra/app が読む秘密の値と、名前が合っていません"
+  }
+}
+
+run "google_is_optional" {
+  assert {
+    condition     = output.app.google == null && length(google_project_service.main) == 0
+    error_message = "google_project を指定しないときに、Google Cloudを触ろうとしています"
+  }
+}
+
+run "google_trusts_only_the_server" {
+  variables {
+    google_project = "example"
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.azure[0].attribute_condition == "assertion.sub == '44444444-4444-4444-4444-444444444444'"
+    error_message = "サーバーのID以外がGeminiを使えます"
+  }
+  assert {
+    condition     = google_iam_workload_identity_pool_provider.azure[0].oidc[0].allowed_audiences == tolist(["api://77777777-7777-7777-7777-777777777777"])
+    error_message = "身分証の宛先が違います"
+  }
+  assert {
+    condition     = google_service_account_iam_member.azure[0].member == "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/azure/subject/44444444-4444-4444-4444-444444444444"
+    error_message = "許可する相手の書き方が違います"
+  }
+}
+
+run "azure_devops" {
+  variables {
+    azure_devops = {
+      issuer  = "https://login.microsoftonline.com/example/v2.0"
+      subject = "/eid1/example"
+    }
+  }
+  assert {
+    condition     = azurerm_federated_identity_credential.azure_devops[0].subject == "/eid1/example"
+    error_message = "Azure Pipelinesの許可が作られていません"
+  }
+}
+
+run "rejects_overseas_location" {
+  command = plan
+  variables {
+    location = "eastus"
+  }
+  expect_failures = [var.location]
+}

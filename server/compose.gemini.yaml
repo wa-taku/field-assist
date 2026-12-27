@@ -1,0 +1,7 @@
+# 本物の翻訳を使うときに重ねる（.env の COMPOSE_FILE で指定する）。先に docs/trial.md の2章の1（gcloudのログインとAPIの有効化）を済ませておく
+services:
+  agent:
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/google-credentials.json
+    volumes:
+      - ${GOOGLE_CREDENTIALS_FILE:-${HOME}/.config/gcloud/application_default_credentials.json}:/run/google-credentials.json:ro

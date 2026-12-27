@@ -1,0 +1,29 @@
+# サーバーのテスト。mainでは deploy.yml から呼ばれる
+name: サーバーのテスト
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - server/**
+      - ci/test-server.sh
+      - .github/workflows/server.yml
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: サーバーのテスト
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: ci/test-server.sh

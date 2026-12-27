@@ -1,0 +1,31 @@
+# Terraformの検査。Azureには接続しない。mainでは deploy.yml から呼ばれる
+name: Terraformの検査
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - infra/**
+      - server/livekit/**
+      - ci/**
+      - .github/workflows/infra.yml
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    name: Terraformの検査
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: ci/install-terraform.sh
+      - run: ci/check-infra.sh

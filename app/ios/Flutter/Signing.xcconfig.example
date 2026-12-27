@@ -1,0 +1,8 @@
+// Signing.xcconfig という名前でコピーし、値を入れる。Gitには入らない。手順は docs/setup-ios.md
+
+// 自分のチームのID（英数字10文字）
+DEVELOPMENT_TEAM =
+
+// 無料のApple IDで試すときは、下の行の先頭の // を消し、ほかの人と重ならないIDにする
+// 使えるのは、英数字、ハイフン、ピリオドだけ
+// APP_BUNDLE_ID = com.example.remoteAssist.trial

@@ -1,0 +1,395 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import '../call/caption.dart';
+
+/// サーバーが返したエラー、または通信の失敗。
+class ApiException implements Exception {
+  const ApiException(this.code);
+
+  /// サーバーのエラー名。通信できなかった場合は `offline`。
+  final String code;
+
+  @override
+  String toString() => 'ApiException($code)';
+}
+
+/// Microsoft Entra External ID でのサインインに使う情報。秘密の値は含まない。
+class EntraLogin {
+  const EntraLogin({required this.discoveryUrl, required this.clientId, required this.scopes});
+
+  factory EntraLogin.fromJson(Map<String, dynamic> json) => EntraLogin(
+    discoveryUrl: json['discovery_url'] as String,
+    clientId: json['client_id'] as String,
+    scopes: (json['scopes'] as List<dynamic>).cast<String>(),
+  );
+
+  final String discoveryUrl;
+  final String clientId;
+  final List<String> scopes;
+
+  Map<String, dynamic> toJson() => {
+    'discovery_url': discoveryUrl,
+    'client_id': clientId,
+    'scopes': scopes,
+  };
+}
+
+/// 作業の場面。選べるものと名前は、サーバーが決める。
+class Scene {
+  const Scene({required this.id, required this.names});
+
+  factory Scene.fromJson(Map<String, dynamic> json) => Scene(
+    id: json['id'] as String,
+    names: (json['names'] as Map<String, dynamic>).cast<String, String>(),
+  );
+
+  final String id;
+  final Map<String, String> names;
+
+  String name(String locale) => names[locale] ?? names['en'] ?? id;
+}
+
+/// 翻訳に伝える、この配信の背景。
+class CallContext {
+  const CallContext({this.scene, this.topic = ''});
+
+  final String? scene;
+  final String topic;
+}
+
+class ServerInfo {
+  const ServerInfo({required this.entra, required this.recordingAvailable, this.scenes = const []});
+
+  /// nullなら、開発用のアクセスコードでサインインする。
+  final EntraLogin? entra;
+  final bool recordingAvailable;
+  final List<Scene> scenes;
+}
+
+class Me {
+  const Me({required this.userId, required this.name, required this.organization});
+
+  final String userId;
+  final String name;
+
+  /// 所属する会社の名前。nullなら、招待コードの入力が必要。
+  final String? organization;
+}
+
+/// 録画と字幕を残すか、終了から何日残すか。日数がnullなら自動では消さない。
+class Retention {
+  const Retention({
+    this.recording = false,
+    this.recordingDays,
+    this.captions = false,
+    this.captionsDays,
+  });
+
+  final bool recording;
+  final int? recordingDays;
+  final bool captions;
+  final int? captionsDays;
+
+  Retention copyWith({bool? recording, bool? captions}) => Retention(
+    recording: recording ?? this.recording,
+    recordingDays: recordingDays,
+    captions: captions ?? this.captions,
+    captionsDays: captionsDays,
+  );
+}
+
+/// 配信に接続するための情報。
+class Connection {
+  const Connection({
+    required this.broadcastId,
+    required this.isBroadcaster,
+    required this.url,
+    required this.token,
+    required this.keepRecording,
+    required this.keepCaptions,
+  });
+
+  final String broadcastId;
+  final bool isBroadcaster;
+  final String url;
+  final String token;
+  final bool keepRecording;
+  final bool keepCaptions;
+}
+
+class Broadcast {
+  const Broadcast({
+    required this.id,
+    required this.broadcasterName,
+    required this.language,
+    required this.startedAt,
+    required this.available,
+    required this.keepRecording,
+    required this.keepCaptions,
+  });
+
+  final String id;
+  final String broadcasterName;
+  final String language;
+  final DateTime startedAt;
+
+  /// falseなら、ほかの支援者が対応中。
+  final bool available;
+  final bool keepRecording;
+  final bool keepCaptions;
+}
+
+class Person {
+  const Person({required this.id, required this.name, required this.language});
+
+  final String id;
+  final String name;
+  final String language;
+}
+
+/// 録画か字幕が残っている、終わった通話。
+class HistoryItem {
+  const HistoryItem({
+    required this.id,
+    required this.startedAt,
+    required this.endedAt,
+    required this.people,
+    required this.mine,
+    required this.retention,
+  });
+
+  factory HistoryItem.fromJson(Map<String, dynamic> json) => HistoryItem(
+    id: json['id'] as String,
+    startedAt: DateTime.parse(json['started_at'] as String),
+    endedAt: DateTime.parse(json['ended_at'] as String),
+    people: [
+      for (final p in (json['people'] as List<dynamic>).cast<Map<String, dynamic>>())
+        Person(id: p['id'] as String, name: p['name'] as String, language: p['language'] as String),
+    ],
+    mine: json['mine'] as bool,
+    retention: Retention(
+      recording: json['has_recording'] as bool,
+      recordingDays: json['recording_days'] as int?,
+      captions: json['has_captions'] as bool,
+      captionsDays: json['captions_days'] as int?,
+    ),
+  );
+
+  final String id;
+  final DateTime startedAt;
+  final DateTime endedAt;
+  final List<Person> people;
+
+  /// 自分の配信なので、保存期間の変更と削除ができる。
+  final bool mine;
+
+  /// いま残っているものと、その保存期間。
+  final Retention retention;
+}
+
+enum RecordingState { processing, saved, failed }
+
+class Recording {
+  const Recording({required this.state, required this.startedAt, required this.url});
+
+  final RecordingState state;
+  final DateTime startedAt;
+
+  /// 再生用のURL。しばらくすると使えなくなる。
+  final Uri? url;
+}
+
+class HistoryDetail {
+  const HistoryDetail({required this.item, required this.recordings, required this.captions});
+
+  final HistoryItem item;
+  final List<Recording> recordings;
+  final List<Caption> captions;
+}
+
+class ApiClient {
+  ApiClient({required this.baseUrl, this.token, http.Client? client})
+    : _http = client ?? http.Client();
+
+  final String baseUrl;
+
+  /// 有効なトークンを返す関数。
+  final Future<String> Function()? token;
+  final http.Client _http;
+
+  Future<ServerInfo> info() async {
+    final body = await _send('GET', '/v1/info', authorized: false);
+    try {
+      final login = body['login'] as Map<String, dynamic>;
+      return ServerInfo(
+        entra: login['type'] == 'entra' ? EntraLogin.fromJson(login) : null,
+        recordingAvailable: body['recording_available'] as bool,
+        scenes: [
+          // 古いサーバーは、場面を返さない
+          for (final s in body['scenes'] as List<dynamic>? ?? const [])
+            Scene.fromJson(s as Map<String, dynamic>),
+        ],
+      );
+    } on Object {
+      throw const ApiException('invalid_url'); // APIではない別のサーバーにつながっている
+    }
+  }
+
+  /// 開発用のログイン。トークンを返す。
+  Future<String> signIn({required String accessCode, required String name}) async {
+    final body = await _send(
+      'POST',
+      '/v1/sessions',
+      body: {'access_code': accessCode, 'name': name},
+      authorized: false,
+    );
+    return body['token'] as String;
+  }
+
+  Future<Me> me() async {
+    final body = await _send('GET', '/v1/me');
+    return Me(
+      userId: body['user_id'] as String,
+      name: body['name'] as String,
+      organization: body['organization'] as String?,
+    );
+  }
+
+  Future<void> joinOrganization({required String invite, required String name}) =>
+      _send('POST', '/v1/organization', body: {'invite': invite, 'name': name});
+
+  Future<List<Broadcast>> broadcasts() async {
+    final body = await _send('GET', '/v1/broadcasts') as List<dynamic>;
+    return [
+      for (final b in body.cast<Map<String, dynamic>>())
+        Broadcast(
+          id: b['id'] as String,
+          broadcasterName: b['broadcaster_name'] as String,
+          language: b['language'] as String,
+          startedAt: DateTime.parse(b['started_at'] as String),
+          available: b['available'] as bool,
+          keepRecording: b['keep_recording'] as bool,
+          keepCaptions: b['keep_captions'] as bool,
+        ),
+    ];
+  }
+
+  /// [portrait] は、端末を縦に持っているか。録画の向きに使う。
+  Future<Connection> startBroadcast(
+    String language, {
+    Retention retention = const Retention(),
+    bool portrait = false,
+    CallContext about = const CallContext(),
+  }) async => _connection(
+    await _send(
+      'POST',
+      '/v1/broadcasts',
+      body: {
+        'language': language,
+        'portrait': portrait,
+        'keep_recording': retention.recording,
+        'recording_days': retention.recordingDays,
+        'keep_captions': retention.captions,
+        'captions_days': retention.captionsDays,
+        'scene': about.scene,
+        'topic': about.topic,
+      },
+    ),
+  );
+
+  /// 配信に入る。通信が切れた後に入り直すときにも使う。
+  Future<Connection> join(String broadcastId, String language) async => _connection(
+    await _send('POST', '/v1/broadcasts/$broadcastId/join', body: {'language': language}),
+  );
+
+  Future<void> leave(String broadcastId) => _send('POST', '/v1/broadcasts/$broadcastId/leave');
+
+  Future<void> end(String broadcastId) => _send('POST', '/v1/broadcasts/$broadcastId/end');
+
+  Future<List<HistoryItem>> history() async => [
+    for (final item in await _send('GET', '/v1/history') as List<dynamic>)
+      HistoryItem.fromJson(item as Map<String, dynamic>),
+  ];
+
+  Future<HistoryDetail> historyDetail(String id) async {
+    final body = await _send('GET', '/v1/history/$id') as Map<String, dynamic>;
+    return HistoryDetail(
+      item: HistoryItem.fromJson(body),
+      recordings: [
+        for (final r in (body['recordings'] as List<dynamic>).cast<Map<String, dynamic>>())
+          Recording(
+            state: RecordingState.values.byName(r['state'] as String),
+            startedAt: DateTime.parse(r['started_at'] as String),
+            url: r['url'] == null ? null : Uri.parse(r['url'] as String),
+          ),
+      ],
+      captions: [
+        for (final c in (body['captions'] as List<dynamic>).cast<Map<String, dynamic>>())
+          Caption.fromJson(c),
+      ],
+    );
+  }
+
+  /// 保存期間を変える。日数がnullなら自動では消さない。
+  Future<void> setRecordingDays(String id, int? days) =>
+      _send('PATCH', '/v1/history/$id', body: {'recording_days': days});
+
+  Future<void> setCaptionsDays(String id, int? days) =>
+      _send('PATCH', '/v1/history/$id', body: {'captions_days': days});
+
+  Future<void> deleteHistory(String id) => _send('DELETE', '/v1/history/$id');
+
+  Connection _connection(dynamic body) => Connection(
+    broadcastId: body['broadcast_id'] as String,
+    isBroadcaster: body['role'] == 'broadcaster',
+    url: body['livekit_url'] as String,
+    token: body['token'] as String,
+    keepRecording: body['keep_recording'] as bool,
+    keepCaptions: body['keep_captions'] as bool,
+  );
+
+  Future<dynamic> _send(String method, String path, {Object? body, bool authorized = true}) async {
+    final bearer = authorized ? await token?.call() : null;
+    final http.Response response;
+    try {
+      final request = http.Request(method, Uri.parse('$baseUrl$path'));
+      if (bearer != null) request.headers['authorization'] = 'Bearer $bearer';
+      if (body != null) {
+        request.headers['content-type'] = 'application/json';
+        request.body = jsonEncode(body);
+      }
+      response = await http.Response.fromStream(
+        await _http.send(request).timeout(const Duration(seconds: 15)),
+      );
+    } on TimeoutException {
+      throw const ApiException('offline');
+    } on http.ClientException {
+      throw const ApiException('offline');
+    } on FormatException {
+      throw const ApiException('invalid_url');
+    } on ArgumentError {
+      throw const ApiException('invalid_url');
+    }
+    final text = utf8.decode(response.bodyBytes, allowMalformed: true);
+    if (response.statusCode >= 400) {
+      throw ApiException(_errorCode(text) ?? 'http_${response.statusCode}');
+    }
+    try {
+      return text.isEmpty ? null : jsonDecode(text);
+    } on FormatException {
+      throw const ApiException('invalid_url'); // APIではない別のサーバーにつながっている
+    }
+  }
+
+  static String? _errorCode(String text) {
+    try {
+      final detail = (jsonDecode(text) as Map<String, dynamic>)['detail'];
+      return detail is String ? detail : null;
+    } on Object {
+      return null;
+    }
+  }
+}

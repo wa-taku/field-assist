@@ -1,0 +1,110 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:livekit_client/livekit_client.dart';
+import 'package:permission_handler/permission_handler.dart';
+
+import 'devices.dart';
+
+/// スマートフォン本体のカメラ。
+class PhoneCamera implements VideoInput {
+  CameraPosition _position = CameraPosition.back;
+  LocalVideoTrack? _track;
+
+  @override
+  bool get canSwitch => true;
+
+  CameraPosition get position => _position;
+
+  @override
+  Future<LocalVideoTrack> open() async => _track = await LocalVideoTrack.createCameraTrack(
+    CameraCaptureOptions(cameraPosition: _position, params: VideoParametersPresets.h720_169),
+  );
+
+  @override
+  Future<void> switchCamera() async {
+    final next = _position == CameraPosition.back ? CameraPosition.front : CameraPosition.back;
+    await _track?.setCameraPosition(next);
+    _position = next;
+  }
+}
+
+/// スマートフォンのマイク。イヤホンをつなぐと、OSがそちらのマイクに切り替える。
+class PhoneMicrophone implements AudioInput {
+  @override
+  Future<LocalAudioTrack> open() => LocalAudioTrack.create(
+    const AudioCaptureOptions(
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    ),
+  );
+}
+
+/// スマートフォンのスピーカー。イヤホンをつなぐと、OSがそちらに切り替える。
+class PhoneSpeaker implements AudioOutput {
+  final _changes = StreamController<void>.broadcast();
+  StreamSubscription<List<MediaDevice>>? _subscription;
+  bool _headset = false;
+
+  @override
+  bool get reachesMicrophone => !_headset;
+
+  @override
+  Stream<void> get changes => _changes.stream;
+
+  @override
+  Future<void> start() async {
+    _subscription = Hardware.instance.onDeviceChange.stream.listen(_update);
+    _update(await Hardware.instance.enumerateDevices());
+  }
+
+  void _update(List<MediaDevice> devices) {
+    final headset = playsOnHeadset(devices);
+    if (headset == _headset) return;
+    _headset = headset;
+    _changes.add(null);
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _subscription?.cancel();
+    await _changes.close();
+  }
+}
+
+/// いまの再生先がイヤホンやヘッドセットか。
+bool playsOnHeadset(List<MediaDevice> devices) {
+  final outputs = devices.where((d) => d.kind == 'audiooutput');
+  // ブラウザは、つながっている機器をすべて挙げ、使っているものを「default」で示す
+  final current = outputs.where((d) => d.deviceId == 'default');
+  return (current.isEmpty ? outputs : current).any(isHeadset);
+}
+
+/// OSが伝える名前から、イヤホンやヘッドセットかを判断する。名前は、OSの表示言語で伝えられる。
+///
+/// 車載機器や外付けスピーカーも「Bluetooth」と表示されることがある。
+bool isHeadset(MediaDevice device) {
+  // 「スピーカー/ヘッドホン」という名前では、どちらから鳴っているか分からない
+  if (RegExp(r'speaker|スピーカー|扬声器|揚聲器', caseSensitive: false).hasMatch(device.label)) return false;
+  return RegExp(
+    r'head(phone|set)|ear(bud|phone)|airpods|bluetooth|'
+    r'ヘッド(ホン|フォン|セット)|イヤ(ホン|フォン)|耳机|耳機|耳麦',
+    caseSensitive: false,
+  ).hasMatch('${device.deviceId} ${device.groupId} ${device.label}');
+}
+
+/// カメラとマイクの使用許可を求める。
+///
+/// Bluetoothはイヤホンを使うためのもので、許可されなくても通話はできる。
+Future<bool> requestPhonePermissions({required bool camera}) async {
+  // ブラウザとiPhoneは、カメラやマイクを開くときに自分で確認を出す。iPhoneで先に求めると、
+  // Xcodeから直接ビルドしたときに、確認を出さずに「許可されていない」と返ることがある
+  if (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS) return true;
+  final needed = [if (camera) Permission.camera, Permission.microphone];
+  final results = await [
+    ...needed,
+    if (defaultTargetPlatform == TargetPlatform.android) Permission.bluetoothConnect,
+  ].request();
+  return needed.every((p) => results[p]?.isGranted ?? false);
+}

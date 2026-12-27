@@ -1,0 +1,839 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:livekit_client/livekit_client.dart' show VideoTrack, VideoTrackRenderer;
+import 'package:livekit_client/livekit_client.dart' as lk show VideoViewFit;
+import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../call/audio_policy.dart';
+import '../call/call_controller.dart';
+import '../core/api_client.dart';
+import '../core/settings.dart';
+import '../devices/devices.dart';
+import '../devices/phone.dart';
+import '../devices/preview_display.dart';
+import '../l10n/strings.dart';
+import 'call_context.dart';
+import 'caption_panel.dart';
+import 'retention.dart';
+import 'theme.dart';
+
+/// 配信と視聴の通話画面。
+class CallScreen extends StatefulWidget {
+  const CallScreen.broadcast({super.key, required this.settings}) : broadcast = null;
+
+  const CallScreen.watch({super.key, required this.settings, required Broadcast this.broadcast});
+
+  final Settings settings;
+
+  /// 視聴する配信。配信者として開いたときはnull。
+  final Broadcast? broadcast;
+
+  @override
+  State<CallScreen> createState() => _CallScreenState();
+}
+
+class _CallScreenState extends State<CallScreen> {
+  late final _preview = widget.settings.showCompactPreview ? PreviewDisplay() : null;
+  late final _call = CallController(
+    api: widget.settings.api,
+    me: widget.settings.userId!,
+    language: widget.settings.language,
+    // 外部機器に対応するときは、ここで使う部品を選ぶ
+    devices: CallDevices(
+      camera: PhoneCamera(),
+      microphone: PhoneMicrophone(),
+      speaker: PhoneSpeaker(),
+      displays: [?_preview],
+    ),
+    pushToTalk: widget.settings.pushToTalk,
+    holdMicWhilePlaying: widget.settings.holdMicWhilePlaying,
+    broadcastId: widget.broadcast?.id,
+  );
+  bool _denied = false;
+
+  /// この配信で残すもの。最初は設定に合わせ、ここでの変更は今回だけに使う。
+  late Retention _retention = widget.settings.retention;
+
+  /// 作業の背景。場面だけは、次の配信のために覚えておく。
+  CallContext? _picked;
+  CallContext get _about => _picked ?? CallContext(scene: widget.settings.scene);
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_keepScreenOn(true));
+    unawaited(_prepare());
+    // 起動したときに通信できなかった場合に備え、選べる場面を取り直す
+    if (_call.isBroadcaster) unawaited(widget.settings.refreshServerInfo());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_keepScreenOn(false));
+    _call.dispose();
+    _preview?.dispose();
+    super.dispose();
+  }
+
+  static Future<void> _keepScreenOn(bool on) async {
+    try {
+      await WakelockPlus.toggle(enable: on);
+    } on Object catch (error) {
+      // 省電力の設定などで断られても、通話には影響しない
+      debugPrint('could not control the wake lock: $error');
+    }
+  }
+
+  Future<void> _prepare() async {
+    setState(() => _denied = false);
+    final granted = await requestPhonePermissions(camera: _call.isBroadcaster);
+    if (!mounted) return;
+    if (!granted) return setState(() => _denied = true);
+    await _call.prepare();
+  }
+
+  Future<void> _confirmHangUp() async {
+    final strings = Strings.of(context);
+    if (_call.isBroadcaster && _call.phase == CallPhase.talking) {
+      final end = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(strings.endBroadcastTitle),
+          content: Text(strings.endBroadcastBody),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(strings.keepGoing),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(strings.hangUp),
+            ),
+          ],
+        ),
+      );
+      if (end != true || !mounted) return;
+    }
+    await _call.hangUp();
+  }
+
+  void _leave() => Navigator.of(context).pop();
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    // 映像が見やすいよう、通話中はいつも暗い配色にする
+    data: appTheme(Brightness.dark),
+    child: ListenableBuilder(
+      listenable: Listenable.merge([_call, widget.settings]),
+      builder: (context, _) {
+        final phase = _call.phase;
+        final inCall =
+            !_denied &&
+            (phase == CallPhase.waiting ||
+                phase == CallPhase.talking ||
+                phase == CallPhase.reconnecting);
+        return PopScope(
+          canPop: !inCall,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) unawaited(_confirmHangUp());
+          },
+          child: Scaffold(
+            body: SafeArea(
+              child: _denied
+                  ? _unavailable(context)
+                  : switch (phase) {
+                      CallPhase.preparing => const Center(child: CircularProgressIndicator()),
+                      CallPhase.deviceUnavailable => _unavailable(context),
+                      CallPhase.preview => _previewBody(context),
+                      CallPhase.connecting => _Message(
+                        title: Strings.of(context).connecting,
+                        busy: true,
+                      ),
+                      CallPhase.ended => _ended(context),
+                      _ => _CallBody(
+                        call: _call,
+                        preview: _preview,
+                        broadcasterName: widget.broadcast?.broadcasterName,
+                        onHangUp: _confirmHangUp,
+                      ),
+                    },
+            ),
+          ),
+        );
+      },
+    ),
+  );
+
+  Widget _unavailable(BuildContext context) {
+    final strings = Strings.of(context);
+    return _Message(
+      title: strings.deviceUnavailable,
+      body: strings.deviceUnavailableHint,
+      actions: [
+        FilledButton(onPressed: _prepare, child: Text(strings.retry)),
+        if (!kIsWeb) OutlinedButton(onPressed: openAppSettings, child: Text(strings.openSettings)),
+        TextButton(onPressed: _leave, child: Text(strings.back)),
+      ],
+    );
+  }
+
+  Widget _ended(BuildContext context) {
+    final strings = Strings.of(context), reason = _call.endReason!;
+    return _Message(
+      title: switch (reason) {
+        EndReason.hungUp => strings.endedHungUp,
+        EndReason.broadcastEnded => strings.endedBroadcast,
+        EndReason.busy => strings.endedBusy,
+        EndReason.openedElsewhere => strings.endedElsewhere,
+        EndReason.connectionLost => strings.endedLost,
+        EndReason.signInRequired => strings.endedSignIn,
+        EndReason.recordingUnavailable => strings.endedNoStorage,
+      },
+      actions: [
+        FilledButton(
+          onPressed: () {
+            if (reason == EndReason.signInRequired) {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+              unawaited(widget.settings.signOut());
+            } else {
+              _leave();
+            }
+          },
+          child: Text(strings.back),
+        ),
+      ],
+    );
+  }
+
+  Widget _previewBody(BuildContext context) {
+    final strings = Strings.of(context);
+    return Column(
+      children: [
+        Expanded(child: _Video(track: _call.localVideo)),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: CallContextTile(
+            scenes: widget.settings.scenes,
+            value: _about,
+            onChanged: (value) {
+              setState(() => _picked = value);
+              unawaited(widget.settings.setScene(value.scene));
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: RetentionChips(
+            retention: _retention,
+            recordingAvailable: widget.settings.recordingAvailable,
+            onChanged: (value) => setState(() => _retention = value),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            spacing: 12,
+            children: [
+              IconButton.filledTonal(
+                tooltip: strings.back,
+                constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+                onPressed: _leave,
+                icon: const Icon(Icons.arrow_back),
+              ),
+              IconButton.filledTonal(
+                tooltip: strings.switchCamera,
+                constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+                onPressed: _call.switchCamera,
+                icon: const Icon(Icons.cameraswitch_outlined),
+              ),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: liveColor,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => _call.start(
+                    retention: _retention,
+                    portrait: MediaQuery.orientationOf(context) == Orientation.portrait,
+                    about: _about,
+                  ),
+                  child: Text(strings.beginBroadcast),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({required this.title, this.body, this.actions = const [], this.busy = false});
+
+  final String title;
+  final String? body;
+  final List<Widget> actions;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(32),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 16,
+          children: [
+            if (busy) const Center(child: CircularProgressIndicator()),
+            Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
+            if (body != null) Text(body!, textAlign: TextAlign.center),
+            ...actions,
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _Video extends StatelessWidget {
+  const _Video({required this.track, this.zoomable = false});
+
+  final VideoTrack? track;
+  final bool zoomable;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = this.track;
+    if (track == null) {
+      return ColoredBox(
+        color: Colors.black,
+        child: Center(child: Text(Strings.of(context).cameraOff)),
+      );
+    }
+    final video = VideoTrackRenderer(
+      track,
+      key: ValueKey(track.sid ?? track.hashCode),
+      fit: lk.VideoViewFit.contain,
+    );
+    return ColoredBox(
+      color: Colors.black,
+      child: SizedBox.expand(
+        // 支援者は、細かい所を指で拡大して見られる
+        child: zoomable ? InteractiveViewer(maxScale: 5, child: video) : video,
+      ),
+    );
+  }
+}
+
+class _CallBody extends StatelessWidget {
+  const _CallBody({
+    required this.call,
+    required this.preview,
+    required this.broadcasterName,
+    required this.onHangUp,
+  });
+
+  final CallController call;
+  final PreviewDisplay? preview;
+  final String? broadcasterName;
+  final VoidCallback onHangUp;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final video = Stack(
+        fit: StackFit.expand,
+        children: [
+          _Video(
+            track: call.isBroadcaster ? call.localVideo : call.remoteVideo,
+            zoomable: !call.isBroadcaster,
+          ),
+          if (preview != null)
+            Positioned(right: 12, top: 12, child: _CompactPreview(display: preview!)),
+        ],
+      );
+      final header = _Header(call: call, broadcasterName: broadcasterName);
+      final captions = Expanded(
+        child: call.phase == CallPhase.waiting
+            ? _Waiting(isBroadcaster: call.isBroadcaster)
+            : CaptionPanel(call: call),
+      );
+      final controls = _Controls(call: call, onHangUp: onHangUp);
+      if (constraints.maxWidth > constraints.maxHeight) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: video),
+            SizedBox(
+              width: (constraints.maxWidth * 0.36).clamp(320, 520),
+              child: Column(children: [header, captions, controls]),
+            ),
+          ],
+        );
+      }
+      return Column(
+        children: [
+          header,
+          SizedBox(height: constraints.maxHeight * 0.45, child: video),
+          captions,
+          controls,
+        ],
+      );
+    },
+  );
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.call, required this.broadcasterName});
+
+  final CallController call;
+  final String? broadcasterName;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), theme = Theme.of(context);
+    final peer = call.peers.firstOrNull;
+    final title = switch (call.phase) {
+      CallPhase.reconnecting => strings.reconnecting,
+      CallPhase.talking => peer!.name,
+      _ =>
+        call.isBroadcaster
+            ? strings.waitingForSupporter
+            : (broadcasterName ?? strings.waitingForBroadcaster),
+    };
+    final (label, active) = switch (call.translation) {
+      TranslationStatus.none => (null, false),
+      TranslationStatus.sameLanguage => (strings.sameLanguage, false),
+      TranslationStatus.preparing => (strings.translationPreparing, false),
+      TranslationStatus.on => (
+        '${strings.translationOn}  ${languages[call.language]} ⇄ '
+            '${call.peers.map((p) => languages[p.attributes['language']] ?? '').toSet().join(' / ')}',
+        true,
+      ),
+      TranslationStatus.off => (strings.translationOff, false),
+      TranslationStatus.stopped => (strings.translationStopped, false),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 2,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              if (call.isBroadcaster) const _LiveBadge(),
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              if (peer != null && peer.isMuted)
+                Icon(Icons.mic_off, size: 20, semanticLabel: strings.micOff)
+              else if (peer != null && peer.isSpeaking)
+                Icon(
+                  Icons.graphic_eq,
+                  size: 20,
+                  color: theme.colorScheme.primary,
+                  semanticLabel: strings.peerSpeaking,
+                ),
+              if (call.talkingSince case final since?) _Elapsed(since: since),
+            ],
+          ),
+          if (label != null)
+            Text(
+              label,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          _RecordLine(call: call),
+          if (active && call.isFakeTranslation)
+            Text(
+              strings.fakeTranslation,
+              style: theme.textTheme.bodySmall?.copyWith(color: liveColorOn(Brightness.dark)),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 録画と字幕の保存の状態。残さない配信では何も出さない。
+class _RecordLine extends StatelessWidget {
+  const _RecordLine({required this.call});
+
+  final CallController call;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), theme = Theme.of(context);
+    final recording = call.recording;
+    final color = switch (recording) {
+      RecordingStatus.on => liveColorOn(Brightness.dark),
+      RecordingStatus.failed => theme.colorScheme.error,
+      _ => theme.colorScheme.onSurfaceVariant,
+    };
+    final text = switch (recording) {
+      RecordingStatus.none => null,
+      RecordingStatus.waiting => strings.recordingWaiting,
+      RecordingStatus.starting => strings.recordingStarting,
+      RecordingStatus.on => strings.recordingOn,
+      RecordingStatus.failed => strings.recordingFailed,
+    };
+    if (text == null && !call.keepsCaptions) return const SizedBox.shrink();
+    return Wrap(
+      spacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (text != null)
+          Text.rich(
+            TextSpan(
+              children: [
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Icon(
+                      recording == RecordingStatus.failed
+                          ? Icons.error_outline
+                          : Icons.fiber_manual_record,
+                      size: 14,
+                      color: color,
+                    ),
+                  ),
+                ),
+                TextSpan(text: text),
+              ],
+            ),
+            style: theme.textTheme.bodyMedium?.copyWith(color: color),
+          ),
+        if (call.keepsCaptions)
+          Text(
+            strings.captionsKept,
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+      ],
+    );
+  }
+}
+
+class _LiveBadge extends StatelessWidget {
+  const _LiveBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: liveColor, borderRadius: BorderRadius.circular(6)),
+    child: Text(
+      Strings.of(context).liveNow,
+      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+    ),
+  );
+}
+
+class _Elapsed extends StatefulWidget {
+  const _Elapsed({required this.since});
+
+  final DateTime since;
+
+  @override
+  State<_Elapsed> createState() => _ElapsedState();
+}
+
+class _ElapsedState extends State<_Elapsed> {
+  late final _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+
+  @override
+  void initState() {
+    super.initState();
+    _timer;
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = DateTime.now().difference(widget.since).inSeconds;
+    String two(int n) => n.toString().padLeft(2, '0');
+    final hours = seconds ~/ 3600;
+    return Text(
+      '${hours > 0 ? '$hours:' : ''}${two(seconds ~/ 60 % 60)}:${two(seconds % 60)}',
+      style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
+    );
+  }
+}
+
+class _Waiting extends StatelessWidget {
+  const _Waiting({required this.isBroadcaster});
+
+  final bool isBroadcaster;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          isBroadcaster ? strings.waitingForSupporterHint : strings.waitingForBroadcaster,
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+}
+
+/// 外部の小型ディスプレイに送る内容の確認用。
+class _CompactPreview extends StatelessWidget {
+  const _CompactPreview({required this.display});
+
+  final PreviewDisplay display;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 200,
+    height: 104,
+    padding: const EdgeInsets.all(8),
+    decoration: BoxDecoration(
+      color: Colors.black,
+      border: Border.all(color: const Color(0xFF3E5C50)),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          Strings.of(context).compactPreview,
+          style: const TextStyle(fontSize: 10, color: Color(0xFF8FA89D)),
+        ),
+        Expanded(
+          child: ValueListenableBuilder(
+            valueListenable: display,
+            builder: (context, lines, _) => Text(
+              lines.join('\n'),
+              softWrap: false,
+              overflow: TextOverflow.clip,
+              style: const TextStyle(fontSize: 11, height: 1.5, color: Color(0xFF7DF0B0)),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _Controls extends StatelessWidget {
+  const _Controls({required this.call, required this.onHangUp});
+
+  final CallController call;
+  final VoidCallback onHangUp;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), scheme = Theme.of(context).colorScheme;
+    final translation = call.translation;
+    final canTranslate =
+        translation != TranslationStatus.none && translation != TranslationStatus.sameLanguage;
+    final translating = translation != TranslationStatus.off;
+    final mic = call.mic;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      child: Column(
+        spacing: 10,
+        children: [
+          if (canTranslate) MicStatus(mic: mic, heard: call.isHeard, again: call.shouldSpeakAgain),
+          if (call.pushToTalk) _TalkButton(call: call),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (!call.pushToTalk)
+                _RoundButton(
+                  icon: switch (mic) {
+                    MicState.muted => Icons.mic_off,
+                    MicState.held => Icons.mic_none,
+                    _ => Icons.mic,
+                  },
+                  label: switch (mic) {
+                    MicState.muted => strings.micOff,
+                    MicState.held => strings.micHeld,
+                    _ => strings.micOn,
+                  },
+                  background: mic == MicState.open
+                      ? scheme.primary
+                      : scheme.surfaceContainerHighest,
+                  foreground: mic == MicState.open ? scheme.onPrimary : scheme.onSurface,
+                  onTap: mic == MicState.held ? call.interrupt : call.toggleMute,
+                ),
+              if (canTranslate)
+                _RoundButton(
+                  icon: Icons.translate,
+                  label: strings.translationToggle,
+                  background: translating ? scheme.primary : scheme.surfaceContainerHighest,
+                  foreground: translating ? scheme.onPrimary : scheme.onSurface,
+                  toggled: translating,
+                  onTap: () => call.setTranslation(!translating),
+                ),
+              if (call.isBroadcaster && call.devices.camera.canSwitch)
+                _RoundButton(
+                  icon: Icons.cameraswitch_outlined,
+                  label: strings.switchCamera,
+                  background: scheme.surfaceContainerHighest,
+                  foreground: scheme.onSurface,
+                  onTap: call.switchCamera,
+                ),
+              _RoundButton(
+                icon: Icons.call_end,
+                label: strings.hangUp,
+                background: const Color(0xFFB3261E),
+                foreground: Colors.white,
+                onTap: onHangUp,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// いま話したら相手に伝わるか。画面を見れば、話してよいかがいつでも分かるようにする。
+class MicStatus extends StatelessWidget {
+  const MicStatus({super.key, required this.mic, required this.heard, required this.again});
+
+  final MicState mic;
+  final bool heard;
+  final bool again;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
+    final (icon, text, color) = switch (mic) {
+      _ when again && !heard => (Icons.replay, strings.speakAgain, liveColorOn(theme.brightness)),
+      MicState.held => (Icons.volume_up, strings.micHeldHint, scheme.onSurface),
+      MicState.muted => (Icons.mic_off, strings.micMutedHint, scheme.onSurfaceVariant),
+      MicState.waitingForPress => (Icons.mic_none, strings.pressToSpeak, scheme.onSurfaceVariant),
+      MicState.open when heard => (Icons.graphic_eq, strings.voiceHeard, scheme.primary),
+      MicState.open => (Icons.mic_none, strings.readyToSpeak, scheme.onSurfaceVariant),
+    };
+    return Semantics(
+      liveRegion: again,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 8,
+        children: [
+          Icon(icon, size: 20, color: color),
+          Flexible(
+            child: Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: color)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({
+    required this.icon,
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.onTap,
+    this.toggled,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color background;
+  final Color foreground;
+  final VoidCallback onTap;
+  final bool? toggled;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Semantics(
+      button: true,
+      toggled: toggled,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Column(
+        spacing: 6,
+        children: [
+          Material(
+            color: background,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: SizedBox.square(dimension: 60, child: Icon(icon, color: foreground, size: 28)),
+            ),
+          ),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 押している間だけ話すボタン。
+class _TalkButton extends StatelessWidget {
+  const _TalkButton({required this.call});
+
+  final CallController call;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), scheme = Theme.of(context).colorScheme;
+    final talking = call.mic == MicState.open;
+    return Semantics(
+      button: true,
+      label: talking ? strings.talkingNow : strings.holdToTalk,
+      excludeSemantics: true,
+      child: Listener(
+        onPointerDown: (_) => call.pressToTalk(true),
+        onPointerUp: (_) => call.pressToTalk(false),
+        onPointerCancel: (_) => call.pressToTalk(false),
+        child: Container(
+          height: 72,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: talking ? scheme.primary : scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 10,
+            children: [
+              Icon(Icons.mic, color: talking ? scheme.onPrimary : scheme.onSurface),
+              Text(
+                talking ? strings.talkingNow : strings.holdToTalk,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: talking ? scheme.onPrimary : scheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

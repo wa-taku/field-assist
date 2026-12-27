@@ -1,0 +1,99 @@
+# ---- CI/CDが渡す ----
+
+variable "state_storage_account" {
+  description = "stateの保存先のストレージアカウント"
+  type        = string
+}
+
+variable "image_tag" {
+  description = "登録したイメージの版"
+  type        = string
+
+  validation {
+    condition     = length(var.image_tag) > 0
+    error_message = "登録したイメージの版を指定してください。"
+  }
+}
+
+# ---- ここから下は settings.auto.tfvars に書く ----
+
+variable "livekit_cloud" {
+  description = "LiveKit Cloudのプロジェクト。秘密の値は、Key Vaultの livekit-api-secret に入れる"
+  type = object({
+    url     = string
+    api_key = string
+  })
+  default = null
+
+  validation {
+    condition     = var.livekit_cloud == null || can(regex("^wss://.+", var.livekit_cloud.url))
+    error_message = "url は wss:// で始まるURLにしてください。"
+  }
+}
+
+variable "livekit_server" {
+  description = "録画を使うときに、LiveKitと録画サーバーを自社のVMで動かす。指定すると livekit_cloud より優先する"
+  type = object({
+    dns_label        = string                              # <この名前>.japaneast.cloudapp.azure.com になる
+    storage_account  = string                              # 録画専用。小文字と数字。Azure全体で重複できない
+    admin_public_key = string                              # 管理用のSSH公開鍵。SSHのポートは開けない
+    domain           = optional(string)                    # 自社のホスト名。dns_label の名前にCNAMEで向ける
+    vm_size          = optional(string, "Standard_D4s_v5") # 録画サーバーは4コア以上が必要
+  })
+  default = null
+
+  validation {
+    condition     = var.livekit_server != null || var.livekit_cloud != null
+    error_message = "livekit_cloud か livekit_server のどちらかを指定してください。"
+  }
+}
+
+variable "entra" {
+  description = "指定すると、共通のコードの代わりにEntra External IDでサインインする"
+  type = object({
+    tenant_id        = string
+    tenant_subdomain = string
+    api_client_id    = string
+    app_client_id    = string
+  })
+  default = null
+}
+
+variable "translation_engine" {
+  description = "fake = テスト用の決まった文を返す / gemini = 本物の翻訳"
+  type        = string
+  default     = "fake"
+
+  validation {
+    condition     = contains(["fake", "gemini"], var.translation_engine)
+    error_message = "fake か gemini にしてください。"
+  }
+}
+
+variable "running" {
+  description = "falseにすると、APIも翻訳エージェントも止まる"
+  type        = bool
+  default     = true
+}
+
+variable "api_replicas" {
+  description = "APIの数。2つ以上にすると、1つが落ちても使える"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.api_replicas >= 1 && var.api_replicas <= 10
+    error_message = "1から10にしてください。"
+  }
+}
+
+variable "agent_replicas" {
+  description = "翻訳エージェントの数。1つで5組まで通話できる。Geminiの同時接続の上限も合わせて引き上げる"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.agent_replicas >= 1 && var.agent_replicas <= 100
+    error_message = "1から100にしてください。"
+  }
+}

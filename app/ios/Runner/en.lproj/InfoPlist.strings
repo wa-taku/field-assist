@@ -1,0 +1,4 @@
+CFBundleDisplayName = "Remote Assist";
+NSCameraUsageDescription = "Used to send video from the site to your supporter.";
+NSMicrophoneUsageDescription = "Used for the conversation and its translation.";
+NSLocalNetworkUsageDescription = "Used to connect to a server or device on the same network.";
