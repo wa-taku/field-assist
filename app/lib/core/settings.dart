@@ -46,6 +46,7 @@ class Settings extends ChangeNotifier {
   final EntraAuth _auth;
   final http.Client _http;
   bool _recordingAvailable = false;
+  List<Scene> _scenes = const [];
 
   String get apiUrl => _prefs.getString('api_url') ?? _defaultApiUrl;
   String? get name => _prefs.getString('name');
@@ -77,6 +78,15 @@ class Settings extends ChangeNotifier {
   /// サーバーに録画の保存先があるか。
   bool get recordingAvailable => _recordingAvailable;
 
+  /// 配信を始める前に選べる、作業の場面。
+  List<Scene> get scenes => _scenes;
+
+  /// 前回選んだ場面。サーバーからなくなっていれば、選んでいないことにする。
+  String? get scene {
+    final saved = _prefs.getString('scene');
+    return _scenes.any((s) => s.id == saved) ? saved : null;
+  }
+
   /// 配信を始めるときに残すもの。配信ごとに、始める前の画面でも変えられる。
   Retention get retention => Retention(
     recording: _recordingAvailable && (_prefs.getBool('keep_recording') ?? false),
@@ -102,14 +112,15 @@ class Settings extends ChangeNotifier {
     final info = await ApiClient(baseUrl: url, client: _http).info();
     await _prefs.setString('api_url', url);
     _recordingAvailable = info.recordingAvailable;
+    _scenes = info.scenes;
     return info;
   }
 
   Future<void> refreshServerInfo() async {
     try {
-      final available = (await api.info()).recordingAvailable;
-      if (available == _recordingAvailable) return;
-      _recordingAvailable = available;
+      final info = await api.info();
+      _recordingAvailable = info.recordingAvailable;
+      _scenes = info.scenes;
       notifyListeners();
     } on ApiException catch (error) {
       debugPrint('could not get the server info: $error');
@@ -171,6 +182,8 @@ class Settings extends ChangeNotifier {
       _set(() => _prefs.setInt('recording_days', days ?? 0));
   Future<void> setKeepCaptions(bool value) => _set(() => _prefs.setBool('keep_captions', value));
   Future<void> setCaptionsDays(int? days) => _set(() => _prefs.setInt('captions_days', days ?? 0));
+  Future<void> setScene(String? value) =>
+      _set(() => value == null ? _prefs.remove('scene') : _prefs.setString('scene', value));
   Future<void> setLanguage(String value) => _set(() => _prefs.setString('language', value));
   Future<void> setPushToTalk(bool value) => _set(() => _prefs.setBool('push_to_talk', value));
   Future<void> setHoldMicWhilePlaying(bool value) => _set(() => _prefs.setBool('hold_mic', value));

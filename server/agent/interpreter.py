@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -70,6 +71,8 @@ class Interpreter:
         self._checks: dict[Pair, tuple[CaptionBuilder, HearingCheck]] = {}
         self._failures: dict[Pair, int] = {}
         self._waiting: set[Pair] = set()  # 失敗後、再試行を待っている組
+        self._playing: dict[Pair, float] = {}  # 流れている訳と、その開始時刻
+        self._played: deque[tuple[float, float]] = deque(maxlen=20)  # 最近流れた訳の、開始と終了
         self._changed = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
         self._session_count = 0
@@ -159,11 +162,30 @@ class Interpreter:
                 builder, check = self._checks[pair]
                 if n := builder.check_missed():
                     log.warning("no translation: %s -> %s (%d)", pair.source, pair.target, n)
-                if seconds := check.take_unheard():
+                unheard = [s for s in check.take_unheard()
+                           if not hearing.overlaps(s, self._other_sounds(pair.speaker))]
+                if unheard:
                     log.warning("speech was not transcribed: %s -> %s (%.1fs)",
-                                pair.source, pair.target, seconds)
+                                pair.source, pair.target, sum(e - s for s, e in unheard))
                     self._send(hearing.TOPIC, json.dumps(
                         {"v": 1, "speaker": pair.speaker, "language": pair.target}))
+
+    def _other_sounds(self, speaker: str) -> list[tuple[float, float]]:
+        """話した人のマイクが拾うかもしれない音。ほかの人の声と、流れた訳。"""
+        now = asyncio.get_running_loop().time()
+        return [*(s for p, (_, check) in self._checks.items() if p.speaker != speaker
+                  for s in check.spoken),
+                *self._played, *((start, now) for start in self._playing.values())]
+
+    def _words_in(self, language: str) -> list[str]:
+        """この言語で、最近話された言葉と、流れた訳。"""
+        words = []
+        for pair, (builder, _) in self._checks.items():
+            if pair.source == language:
+                words += builder.recent_words(translated=False)
+            if pair.target == language:
+                words += builder.recent_words(translated=True)
+        return words
 
     async def _set_translation(self, data: rtc.RpcInvocationData) -> str:
         if data.payload not in ("on", "off"):
@@ -188,6 +210,8 @@ class Interpreter:
                     log.debug("the track is already gone: %s", publication.sid)
         self._waiting &= wanted
         self._checks = {p: c for p, c in self._checks.items() if p in wanted}
+        # 再生の途中で切れた翻訳は、終わりの通知が来ない
+        self._playing = {p: t for p, t in self._playing.items() if p in self._sessions}
         self._failures = {p: n for p, n in self._failures.items() if p in wanted}
         for pair in wanted - self._sessions.keys() - self._waiting:
             try:
@@ -202,7 +226,8 @@ class Interpreter:
         builder = CaptionBuilder(
             key=f"{self._room.local_participant.sid}-{self._session_count}", speaker=pair.speaker,
             source_language=pair.source, language=pair.target, glossary=self._glossary,
-            send=self._send_caption, now=now)
+            send=self._send_caption, now=now,
+            heard_nearby=lambda: self._words_in(pair.target))
         check = HearingCheck(now)
         model = self._create_model(pair.source, pair.target, self._glossary)
         model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
@@ -210,7 +235,7 @@ class Interpreter:
 
         def on_heard(event) -> None:
             check.on_transcript()
-            builder.on_source(event.transcript, event.is_final)
+            builder.on_source(event.transcript, event.is_final, event.language)
 
         def on_translated(event) -> None:
             self._failures.pop(pair, None)  # 訳が出たので、次に失敗しても短い間隔から再試行する
@@ -273,6 +298,11 @@ class Interpreter:
         self._send(captions.TOPIC, captions.encode(caption))
 
     def _send_voice(self, pair: Pair, playing: bool) -> None:
+        now = asyncio.get_running_loop().time()
+        if playing:
+            self._playing[pair] = now
+        elif (start := self._playing.pop(pair, None)) is not None:
+            self._played.append((start, now))
         self._send(VOICE_TOPIC, json.dumps(
             {"v": 1, "speaker": pair.speaker, "language": pair.target, "playing": playing}))
 

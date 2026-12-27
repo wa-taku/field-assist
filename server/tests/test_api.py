@@ -538,6 +538,29 @@ async def test_captions_are_updated_and_shown_to_participants(world):
     assert (detail["has_recording"], detail["captions_days"]) == (False, 7)
 
 
+async def test_translator_learns_what_the_call_is_about(world):
+    info = (await world.client.get("/v1/info")).json()
+    scene = info["scenes"][0]
+    assert set(scene) == {"id", "names"} and set(scene["names"]) == {"ja", "en", "zh"}
+
+    async def context(broadcast, room=None, aud="context"):
+        token = jwt.encode({"sub": room or broadcast, "aud": aud, "exp": 4_000_000_000}, "s" * 32)
+        return await world.client.get(f"/v1/internal/broadcasts/{broadcast}/context",
+                                      headers={"authorization": f"Bearer {token}"})
+    worker, _, broadcast = await talk(world, scene=scene["id"], topic=" 室外機の交換 ")
+    assert (await context(broadcast)).json() == {"scene": scene["id"], "topic": "室外機の交換"}
+    assert (await context(broadcast, room="b_other")).status_code == 403
+    assert (await context(broadcast, aud="captions")).status_code == 401
+    assert (await context("b_none")).status_code == 404
+    await finish(world, worker, broadcast)
+    assert (await context(broadcast)).json()["topic"] == ""  # 自由に書いた内容は残さない
+
+    other = await worker.broadcast(scene="gone")  # サーバーから消えた場面でも、配信は始められる
+    assert (await context(other)).json() == {"scene": None, "topic": ""}
+    r = await worker.request("POST", "/v1/broadcasts", json={"language": "ja", "topic": "x" * 201})
+    assert r.status_code == 422
+
+
 async def test_recording_and_captions_expire_separately(world):
     worker, a, broadcast = await talk(world, keep_recording=True, recording_days=7,
                                       keep_captions=True)

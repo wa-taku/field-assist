@@ -1,4 +1,4 @@
-"""字幕の履歴を残す設定の通話で、字幕をAPIに送って保存する。"""
+"""APIとのやり取り。通話の背景を受け取り、残す設定の通話なら字幕を送って保存する。"""
 
 import asyncio
 import contextlib
@@ -16,7 +16,30 @@ log = logging.getLogger("archive")
 FLUSH_SECONDS = 2
 MAX_BATCH = 200
 CLOSE_SECONDS = 8  # 通話が終わった後、残りを送り切るまで待つ時間
-AUDIENCE = "captions"
+CONTEXT_SECONDS = 3  # 通話の背景を待つ時間。届かなければ、背景なしで訳し始める
+
+
+def _authorization(secret: str, room: str, audience: str) -> dict[str, str]:
+    now = int(time.time())
+    token = jwt.encode({"sub": room, "aud": audience, "iat": now, "exp": now + 60}, secret,
+                       algorithm="HS256")
+    return {"authorization": f"Bearer {token}"}
+
+
+async def fetch_context(api_url: str, secret: str, room: str) -> dict:
+    """配信者が選んだ場面と、書いた作業内容。
+
+    LiveKitの呼び出しに添えると、LiveKit Cloudでは国外に置かれるため、APIから直接受け取る。
+    """
+    try:
+        async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=CONTEXT_SECONDS), raise_for_status=True) as http:
+            async with http.get(f"{api_url.rstrip('/')}/v1/internal/broadcasts/{room}/context",
+                                headers=_authorization(secret, room, "context")) as r:
+                return await r.json()
+    except (aiohttp.ClientError, TimeoutError) as e:
+        log.error("translating without the context of the call: %s", e)
+        return {}
 
 
 class CaptionArchive:
@@ -58,12 +81,10 @@ class CaptionArchive:
         """すべて送れたらTrue。"""
         while self._changed:
             batch = dict(list(self._changed.items())[:MAX_BATCH])
-            now = int(time.time())
-            token = jwt.encode({"sub": self._room, "aud": AUDIENCE, "iat": now, "exp": now + 60},
-                               self._secret, algorithm="HS256")
             try:
                 async with self._http.post(self._url, json=list(batch.values()),
-                                           headers={"authorization": f"Bearer {token}"}) as r:
+                                           headers=_authorization(self._secret, self._room,
+                                                                  "captions")) as r:
                     r.raise_for_status()
             except (aiohttp.ClientError, TimeoutError) as e:
                 log.warning("failed to save captions: %s", e)

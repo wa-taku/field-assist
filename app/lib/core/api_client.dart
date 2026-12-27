@@ -37,12 +37,36 @@ class EntraLogin {
   };
 }
 
+/// 作業の場面。選べるものと名前は、サーバーが決める。
+class Scene {
+  const Scene({required this.id, required this.names});
+
+  factory Scene.fromJson(Map<String, dynamic> json) => Scene(
+    id: json['id'] as String,
+    names: (json['names'] as Map<String, dynamic>).cast<String, String>(),
+  );
+
+  final String id;
+  final Map<String, String> names;
+
+  String name(String locale) => names[locale] ?? names['en'] ?? id;
+}
+
+/// 翻訳に伝える、この配信の背景。
+class CallContext {
+  const CallContext({this.scene, this.topic = ''});
+
+  final String? scene;
+  final String topic;
+}
+
 class ServerInfo {
-  const ServerInfo({required this.entra, required this.recordingAvailable});
+  const ServerInfo({required this.entra, required this.recordingAvailable, this.scenes = const []});
 
   /// nullなら、開発用のアクセスコードでサインインする。
   final EntraLogin? entra;
   final bool recordingAvailable;
+  final List<Scene> scenes;
 }
 
 class Me {
@@ -203,6 +227,11 @@ class ApiClient {
       return ServerInfo(
         entra: login['type'] == 'entra' ? EntraLogin.fromJson(login) : null,
         recordingAvailable: body['recording_available'] as bool,
+        scenes: [
+          // 古いサーバーは、場面を返さない
+          for (final s in body['scenes'] as List<dynamic>? ?? const [])
+            Scene.fromJson(s as Map<String, dynamic>),
+        ],
       );
     } on Object {
       throw const ApiException('invalid_url'); // APIではない別のサーバーにつながっている
@@ -253,6 +282,7 @@ class ApiClient {
     String language, {
     Retention retention = const Retention(),
     bool portrait = false,
+    CallContext about = const CallContext(),
   }) async => _connection(
     await _send(
       'POST',
@@ -264,6 +294,8 @@ class ApiClient {
         'recording_days': retention.recordingDays,
         'keep_captions': retention.captions,
         'captions_days': retention.captionsDays,
+        'scene': about.scene,
+        'topic': about.topic,
       },
     ),
   );

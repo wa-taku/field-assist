@@ -114,6 +114,7 @@ class CallController extends ChangeNotifier {
   bool _translate = true;
   bool _disposed = false;
   Retention _retention = const Retention();
+  CallContext _about = const CallContext();
   bool _portrait = false;
 
   /// 翻訳音声が再生中の話し手。
@@ -229,9 +230,14 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  /// 配信者が始めるときは、残すものと端末の向きを渡す。支援者は、配信者の設定に従う。
-  Future<void> start({Retention retention = const Retention(), bool portrait = false}) async {
+  /// 配信者が始めるときは、残すもの、端末の向き、作業の背景を渡す。支援者は、配信者の設定に従う。
+  Future<void> start({
+    Retention retention = const Retention(),
+    bool portrait = false,
+    CallContext about = const CallContext(),
+  }) async {
     _retention = retention;
+    _about = about;
     _portrait = portrait;
     _setPhase(CallPhase.connecting);
     try {
@@ -309,7 +315,12 @@ class CallController extends ChangeNotifier {
   Future<void> _connect() async {
     final id = _broadcastId;
     final connection = id == null
-        ? await api.startBroadcast(language, retention: _retention, portrait: _portrait)
+        ? await api.startBroadcast(
+            language,
+            retention: _retention,
+            portrait: _portrait,
+            about: _about,
+          )
         : await api.join(id, language);
     _broadcastId = connection.broadcastId;
     _retention = Retention(recording: connection.keepRecording, captions: connection.keepCaptions);

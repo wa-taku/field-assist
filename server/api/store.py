@@ -108,21 +108,22 @@ class Store:
     # ---- 配信と入室 ----
 
     async def create(self, user: User, language: str, retention: Retention = Retention(),
-                     portrait: bool = False) -> tuple[str, list[str]]:
+                     portrait: bool = False, scene: str | None = None,
+                     topic: str = "") -> tuple[str, list[str]]:
         """新しい配信を作る。同じ人の終わっていない配信は終了し、そのIDを返す。"""
         broadcast_id = f"b_{uuid.uuid4().hex}"
         async with self._pool.connection() as c:
             await c.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (user.id,))
             replaced = await (await c.execute(
-                "UPDATE broadcasts SET ended_at = now(), end_reason = 'replaced' "
+                "UPDATE broadcasts SET ended_at = now(), end_reason = 'replaced', topic = '' "
                 "WHERE broadcaster_id = %s AND ended_at IS NULL RETURNING id", (user.id,))).fetchall()
             await c.execute(
                 "INSERT INTO broadcasts (id, organization_id, broadcaster_id, broadcaster_name, "
-                "portrait, keep_recording, recording_days, keep_captions, captions_days) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "portrait, keep_recording, recording_days, keep_captions, captions_days, "
+                "scene, topic) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (broadcast_id, user.organization_id, user.id, user.name, portrait,
                  retention.recording, retention.recording_days,
-                 retention.captions, retention.captions_days))
+                 retention.captions, retention.captions_days, scene, topic))
             await self._reserve(c, broadcast_id, user, "broadcaster", language)
         return broadcast_id, [r["id"] for r in replaced]
 
@@ -179,7 +180,7 @@ class Store:
     async def end(self, broadcast_id: str, reason: str, by: str | None = None) -> bool:
         async with self._pool.connection() as c:
             cur = await c.execute(
-                "UPDATE broadcasts SET ended_at = now(), end_reason = %(reason)s "
+                "UPDATE broadcasts SET ended_at = now(), end_reason = %(reason)s, topic = '' "
                 "WHERE id = %(id)s AND ended_at IS NULL "
                 "AND (%(by)s::text IS NULL OR broadcaster_id = %(by)s)",
                 {"id": broadcast_id, "reason": reason, "by": by})
@@ -307,6 +308,16 @@ class Store:
     async def forget_recordings(self, broadcast_id: str) -> None:
         async with self._pool.connection() as c:
             await c.execute("DELETE FROM recordings WHERE broadcast_id = %s", (broadcast_id,))
+
+    # ---- 翻訳に伝えること ----
+
+    async def context(self, broadcast_id: str) -> dict:
+        async with self._pool.connection() as c:
+            row = await (await c.execute(
+                "SELECT scene, topic FROM broadcasts WHERE id = %s", (broadcast_id,))).fetchone()
+        if row is None:
+            raise NotFound
+        return dict(row)
 
     # ---- 字幕 ----
 

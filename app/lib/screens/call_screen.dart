@@ -15,6 +15,7 @@ import '../devices/devices.dart';
 import '../devices/phone.dart';
 import '../devices/preview_display.dart';
 import '../l10n/strings.dart';
+import 'call_context.dart';
 import 'caption_panel.dart';
 import 'retention.dart';
 import 'theme.dart';
@@ -56,11 +57,17 @@ class _CallScreenState extends State<CallScreen> {
   /// この配信で残すもの。最初は設定に合わせ、ここでの変更は今回だけに使う。
   late Retention _retention = widget.settings.retention;
 
+  /// 作業の背景。場面だけは、次の配信のために覚えておく。
+  CallContext? _picked;
+  CallContext get _about => _picked ?? CallContext(scene: widget.settings.scene);
+
   @override
   void initState() {
     super.initState();
     unawaited(_keepScreenOn(true));
     unawaited(_prepare());
+    // 起動したときに通信できなかった場合に備え、選べる場面を取り直す
+    if (_call.isBroadcaster) unawaited(widget.settings.refreshServerInfo());
   }
 
   @override
@@ -120,7 +127,7 @@ class _CallScreenState extends State<CallScreen> {
     // 映像が見やすいよう、通話中はいつも暗い配色にする
     data: appTheme(Brightness.dark),
     child: ListenableBuilder(
-      listenable: _call,
+      listenable: Listenable.merge([_call, widget.settings]),
       builder: (context, _) {
         final phase = _call.phase;
         final inCall =
@@ -208,6 +215,17 @@ class _CallScreenState extends State<CallScreen> {
         Expanded(child: _Video(track: _call.localVideo)),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: CallContextTile(
+            scenes: widget.settings.scenes,
+            value: _about,
+            onChanged: (value) {
+              setState(() => _picked = value);
+              unawaited(widget.settings.setScene(value.scene));
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: RetentionChips(
             retention: _retention,
             recordingAvailable: widget.settings.recordingAvailable,
@@ -240,6 +258,7 @@ class _CallScreenState extends State<CallScreen> {
                   onPressed: () => _call.start(
                     retention: _retention,
                     portrait: MediaQuery.orientationOf(context) == Orientation.portrait,
+                    about: _about,
                   ),
                   child: Text(strings.beginBroadcast),
                 ),

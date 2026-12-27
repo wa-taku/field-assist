@@ -11,6 +11,8 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, StringConstraints
 
+from agent.glossary import GLOSSARY, load_scenes
+
 from . import auth
 from .auth import EntraVerifier, Identity, User
 from .config import Config
@@ -28,7 +30,6 @@ Days = Annotated[int, Field(ge=1, le=3650)] | None  # Noneなら自動では消�
 CurrentUser = Annotated[User, Depends(auth.current_user)]
 CurrentIdentity = Annotated[Identity, Depends(auth.current_identity)]
 
-CAPTION_AUDIENCE = "captions"  # 翻訳エージェントが字幕を保存するときのトークン
 
 
 class Login(BaseModel):
@@ -40,9 +41,17 @@ class Login(BaseModel):
     scopes: list[str] = []
 
 
+class Scene(BaseModel):
+    """作業の場面。名前は、アプリの表示言語ごとに用意する。"""
+
+    id: str
+    names: dict[Language, str]
+
+
 class ServerInfo(BaseModel):
     login: Login
     recording_available: bool
+    scenes: list[Scene]
 
 
 class SignIn(BaseModel):
@@ -77,6 +86,13 @@ class Start(Enter):
     recording_days: Days = None
     keep_captions: bool = False
     captions_days: Days = None
+    scene: Annotated[str, StringConstraints(max_length=40)] | None = None
+    topic: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+
+
+class Context(BaseModel):
+    scene: str | None
+    topic: str
 
 
 class Connection(BaseModel):
@@ -191,6 +207,8 @@ async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> No
 
 def create_app(config: Config, livekit: LiveKitGateway | None = None,
                storage: Storage | None = None, entra: EntraVerifier | None = None) -> FastAPI:
+    scenes = [Scene(id=s["id"], names=s["names"]) for s in load_scenes(GLOSSARY)]
+
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
         if config.storage and not config.can_record:
@@ -253,7 +271,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             login = Login(type="entra", discovery_url=e.discovery_url, client_id=e.app_client_id,
                           scopes=["openid", "profile", "offline_access",
                                   f"api://{e.api_client_id}/{auth.SCOPE}"])
-        return ServerInfo(login=login, recording_available=config.can_record)
+        return ServerInfo(login=login, recording_available=config.can_record, scenes=scenes)
 
     if config.access_code:
         @app.post("/v1/sessions")
@@ -299,7 +317,10 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(409, "recording_unavailable")
         retention = Retention(body.keep_recording, body.recording_days,
                               body.keep_captions, body.captions_days)
-        broadcast_id, replaced = await store.create(user, body.language, retention, body.portrait)
+        # サーバーから場面を消した後に、古い選択のまま始めても、配信は止めない
+        scene = body.scene if any(s.id == body.scene for s in scenes) else None
+        broadcast_id, replaced = await store.create(user, body.language, retention, body.portrait,
+                                                    scene, body.topic)
         try:
             for old in replaced:
                 await gateway.delete_room(old)
@@ -395,17 +416,29 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     # ---- 内部からの通知 ----
 
-    @app.post("/v1/internal/broadcasts/{broadcast_id}/captions", status_code=204)
-    async def save_captions(request: Request, broadcast_id: str,
-                            body: Annotated[list[CaptionToSave], Field(max_length=500)]) -> None:
+    def check_agent(request: Request, broadcast_id: str, audience: str) -> None:
+        """翻訳エージェントからの要求かを、LiveKitと共通の秘密の値で確かめる。"""
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
         try:
             claims = jwt.decode(token, config.livekit_api_secret, algorithms=["HS256"],
-                                audience=CAPTION_AUDIENCE, options={"require": ["exp", "sub"]})
+                                audience=audience, options={"require": ["exp", "sub"]})
         except jwt.InvalidTokenError:
             raise HTTPException(401, "invalid_token") from None
         if claims["sub"] != broadcast_id:
             raise HTTPException(403, "wrong_broadcast")
+
+    @app.get("/v1/internal/broadcasts/{broadcast_id}/context")
+    async def context(request: Request, broadcast_id: str) -> Context:
+        check_agent(request, broadcast_id, "context")
+        try:
+            return Context(**await request.app.state.store.context(broadcast_id))
+        except NotFound:
+            raise HTTPException(404) from None
+
+    @app.post("/v1/internal/broadcasts/{broadcast_id}/captions", status_code=204)
+    async def save_captions(request: Request, broadcast_id: str,
+                            body: Annotated[list[CaptionToSave], Field(max_length=500)]) -> None:
+        check_agent(request, broadcast_id, "captions")
         await request.app.state.store.save_captions(broadcast_id, [c.model_dump() for c in body])
 
     @app.post("/v1/livekit/webhook")

@@ -3,17 +3,14 @@
 import json
 import logging
 import os
-from pathlib import Path
 
 from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 
 from . import google_federation
-from .archive import CaptionArchive
-from .glossary import Glossary
+from .archive import CaptionArchive, fetch_context
+from .glossary import GLOSSARY, Glossary
 from .interpreter import Interpreter
 from .models import create_model, engine_name
-
-GLOSSARY = os.environ.get("GLOSSARY_PATH") or Path(__file__).parent.parent / "glossary.json"
 
 # LiveKit Cloudの記録機能は、録音・字幕・ログを国外に保存する。プロジェクトの設定にかかわらず使わない
 NO_RECORDING = {"audio": False, "transcript": False, "traces": False, "logs": False}
@@ -50,7 +47,11 @@ server = AgentServer(load_fnc=load, load_threshold=0.99, shutdown_process_timeou
 async def translator(ctx: JobContext) -> None:
     ctx.init_recording(NO_RECORDING)
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
-    interpreter = Interpreter(ctx.room, Glossary.load(GLOSSARY), engine_name(), create_model,
+    context = {}
+    if api_url := os.environ.get("API_URL"):
+        context = await fetch_context(api_url, os.environ["LIVEKIT_API_SECRET"], ctx.room.name)
+    glossary = Glossary.load(GLOSSARY, context.get("scene"), context.get("topic", ""))
+    interpreter = Interpreter(ctx.room, glossary, engine_name(), create_model,
                               leave=lambda: ctx.shutdown("duplicate"),
                               archive=create_archive(ctx))
     ctx.add_shutdown_callback(interpreter.aclose)

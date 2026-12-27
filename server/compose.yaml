@@ -71,6 +71,7 @@ services:
       API_URL: http://api:8000
       TRANSLATION_ENGINE: ${TRANSLATION_ENGINE:-fake}
       GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
+      TRANSLATION_VOICE: ${TRANSLATION_VOICE:-}
 
   # ---- ここから下は、外のLiveKitを使うときには動かない ----
 

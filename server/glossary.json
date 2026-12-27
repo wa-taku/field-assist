@@ -1,5 +1,15 @@
 {
-  "note": "仮の用語集。現場の用語が決まったら差し替える。alsoは原文の字幕から用語を見つけるときの別表記。",
+  "note": "仮の用語集。現場の用語が決まったら差し替える。alsoは原文の字幕から用語を見つけるときの別表記。scenesを付けた用語は、その場面を選んだ通話だけで使う。場面を増やすときは、このscenesに加えるだけでよく、アプリの更新は要らない。settingは翻訳モデルに渡す説明で、英語で書く。",
+  "scenes": [
+    {"id": "construction", "names": {"ja": "工事現場", "en": "Construction site", "zh": "施工现场"},
+     "setting": "A construction site: scaffolding, formwork, concrete, layout marking, lifting and safety work."},
+    {"id": "manufacturing", "names": {"ja": "製造・工場", "en": "Manufacturing", "zh": "制造工厂"},
+     "setting": "A factory production line: machining, jigs, workpieces, changeovers, defects and quality checks."},
+    {"id": "maintenance", "names": {"ja": "設備の点検・修理", "en": "Equipment maintenance", "zh": "设备检修"},
+     "setting": "Inspection and repair of equipment: electrical panels, pumps, valves, piping, pressure and torque."},
+    {"id": "service", "names": {"ja": "接客・サービス業", "en": "Customer service", "zh": "服务业"},
+     "setting": "A restaurant, shop or hotel: serving customers, tables, orders, stock and the cash register. Speak to customers politely."}
+  ],
   "terms": [
     {"id": "distribution_board", "ja": "配電盤", "en": "distribution board", "zh": "配电柜"},
     {"id": "circuit_breaker", "ja": "遮断器", "en": "circuit breaker", "zh": "断路器"},
@@ -20,6 +30,23 @@
     {"id": "cooling_water_pump", "ja": "冷却水ポンプ", "en": "cooling water pump", "zh": "冷却水泵"},
     {"id": "emergency_stop_button", "ja": "非常停止ボタン", "en": "emergency stop button", "zh": "急停按钮"},
     {"id": "lockout_tagout", "ja": "ロックアウト・タグアウト", "en": "lockout tagout", "zh": "上锁挂牌"},
-    {"id": "modbus", "ja": "Modbus", "en": "Modbus", "zh": "Modbus", "also": {"ja": ["モドバス"]}}
+    {"id": "modbus", "ja": "Modbus", "en": "Modbus", "zh": "Modbus", "also": {"ja": ["モドバス"]}},
+    {"id": "scaffolding", "ja": "足場", "en": "scaffolding", "zh": "脚手架", "scenes": ["construction"]},
+    {"id": "formwork", "ja": "型枠", "en": "formwork", "zh": "模板", "scenes": ["construction"]},
+    {"id": "layout_marking", "ja": "墨出し", "en": "layout marking", "zh": "放线", "scenes": ["construction"]},
+    {"id": "protective_sheet", "ja": "養生シート", "en": "protective sheet", "zh": "保护膜", "scenes": ["construction"]},
+    {"id": "wheelbarrow", "ja": "ネコ", "en": "wheelbarrow", "zh": "手推车", "scenes": ["construction"]},
+    {"id": "lifeline", "ja": "親綱", "en": "safety lifeline", "zh": "安全绳", "scenes": ["construction"]},
+    {"id": "rigging", "ja": "玉掛け", "en": "rigging", "zh": "吊装绑扎", "scenes": ["construction"], "also": {"ja": ["玉がけ"]}},
+    {"id": "burr", "ja": "バリ", "en": "burr", "zh": "毛刺", "scenes": ["manufacturing"]},
+    {"id": "workpiece", "ja": "ワーク", "en": "workpiece", "zh": "工件", "scenes": ["manufacturing"]},
+    {"id": "jig", "ja": "治具", "en": "jig", "zh": "夹具", "scenes": ["manufacturing"], "also": {"ja": ["ジグ"]}},
+    {"id": "changeover", "ja": "段取り替え", "en": "changeover", "zh": "换型", "scenes": ["manufacturing"], "also": {"ja": ["段取替え"]}},
+    {"id": "minor_stoppage", "ja": "チョコ停", "en": "minor stoppage", "zh": "短暂停机", "scenes": ["manufacturing"], "also": {"ja": ["ちょこ停"]}},
+    {"id": "yield_rate", "ja": "歩留まり", "en": "yield rate", "zh": "良品率", "scenes": ["manufacturing"], "also": {"ja": ["歩留り"]}},
+    {"id": "cold_water", "ja": "お冷", "en": "glass of water", "zh": "冰水", "scenes": ["service"], "also": {"ja": ["おひや"]}},
+    {"id": "small_appetizer", "ja": "お通し", "en": "small appetizer", "zh": "开胃小菜", "scenes": ["service"]},
+    {"id": "clear_tables", "ja": "バッシング", "en": "clearing tables", "zh": "收拾餐桌", "scenes": ["service"]},
+    {"id": "cash_register", "ja": "レジ", "en": "cash register", "zh": "收银台", "scenes": ["service"]}
   ]
 }

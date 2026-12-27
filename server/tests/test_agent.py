@@ -1,25 +1,26 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qsl
 
 import google.auth
 import jwt
+import numpy as np
 import pytest
 from aiohttp import web
 from livekit import rtc
 
-from agent import check, google_federation, interpreter
-from agent.archive import CaptionArchive
-from agent.captions import Caption, CaptionBuilder, encode, tidy
+from agent import check, glossary, google_federation, interpreter, models
+from agent.archive import CaptionArchive, fetch_context
+from agent.captions import Caption, CaptionBuilder, already_in, encode, same_words, tidy
 from agent.glossary import Glossary
-from agent.hearing import HearingCheck
+from agent.hearing import HearingCheck, SpeechGate, overlaps
 from agent.interpreter import Pair, Person, required_pairs
-from agent.main import GLOSSARY
 from agent.models import GlossaryTranslationModel, _GlossarySession
 
-GLOSSARY = Glossary.load(GLOSSARY)
+GLOSSARY = Glossary.load(glossary.GLOSSARY)
 
 
 def test_glossary_finds_terms_and_prefers_the_longest():
@@ -37,26 +38,105 @@ def test_instruction_lists_both_directions():
     assert 'Always translate "配電盤" as "distribution board".' in GLOSSARY.instruction("ja", "en")
     assert 'Always translate "distribution board" as "配電盤".' in GLOSSARY.instruction("en", "ja")
     assert 'Keep "Modbus" untranslated.' in GLOSSARY.instruction("ja", "zh")
-    assert Glossary([]).instruction("ja", "en") is None
+
+
+def test_scene_adds_its_own_terms_and_background():
+    path = glossary.GLOSSARY
+    plain, site = Glossary.load(path), Glossary.load(path, "construction", " 3階の\n型枠 ")
+    assert "ネコ" not in plain.instruction("ja", "en") and plain.find("ネコを取って", "ja", "en") == []
+    text = site.instruction("ja", "en")
+    assert 'Always translate "ネコ" as "wheelbarrow".' in text and '"配電盤"' in text
+    assert "Setting: A construction site" in text and '"3階の 型枠"' in text
+    assert "Setting" not in plain.instruction("ja", "en")
+    assert Glossary.load(path, "gone").instruction("ja", "en") == plain.instruction("ja", "en")
+
+
+def test_every_scene_is_ready_to_use():
+    data = json.loads(Path(glossary.GLOSSARY).read_text("utf-8"))
+    ids = [s["id"] for s in data["scenes"]]
+    assert len(set(ids)) == len(ids)
+    for scene in data["scenes"]:
+        assert set(scene["names"]) == set(interpreter.LANGUAGES) and scene["setting"].isascii()
+    assert {s for t in data["terms"] for s in t.get("scenes", [])} <= set(ids)
+    assert set(check.JARGON) <= set(ids)
 
 
 async def test_glossary_reaches_the_gemini_connection():
     model = GlossaryTranslationModel(instruction="G", target_language="zh-Hans", api_key="x",
-                                     model="gemini-4-live-translate", echo_target_language=True)
+                                     model="gemini-4-live-translate", voice="Kore")
     session = object.__new__(_GlossarySession)
     session._model, session._opts = model, model._opts
     config = session._build_connect_config()
     assert config.system_instruction == "G"
     assert config.translation_config.target_language_code == "zh-Hans"
-    assert config.translation_config.echo_target_language is True
+    assert config.speech_config.voice_config.prebuilt_voice_config.voice_name == "Kore"
 
 
-def builder():
+def test_gemini_does_not_repeat_what_needs_no_translation(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_ENGINE", "gemini")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "p")
+    model = models.create_model("en", "ja", GLOSSARY)
+    assert model._opts.echo_target_language is False and model.voice == ""
+
+
+def builder(nearby=()):
     sent, clock = [], [0.0]
     b = CaptionBuilder(key="k", speaker="u1", source_language="ja", language="en",
                        glossary=GLOSSARY, send=lambda c: sent.append(json.loads(encode(c))),
-                       now=lambda: clock[0])
+                       now=lambda: clock[0], heard_nearby=lambda: list(nearby))
     return b, sent, clock
+
+
+def test_speech_already_in_the_listeners_language_is_recognized():
+    assert already_in("Please open it", "ja", "en") and not already_in("OK、開けて", "ja", "en")
+    assert already_in("開けて", "en", "ja") and already_in("点検", "en", "ja")
+    assert already_in("点検を", "zh", "ja") and not already_in("打开阀门", "zh", "ja")
+    assert already_in("打开阀门", "en", "zh") and not already_in("了解", "ja", "zh")
+    assert already_in("了解", "ja", "zh", "cmn") is False and already_in("了解", "ja", "zh", "zh-Hans")
+    assert not already_in("Modbus", "ja", "en", "ja-JP")
+
+
+def test_speech_in_the_listeners_language_is_shown_as_it_is():
+    b, sent, clock = builder()
+    b.on_source("Please open the valve.", True)
+    assert sent == []  # 訳が届くかもしれないので、少し待つ
+    clock[0] = 3
+    assert b.check_missed() == 0
+    assert [(c["source"], c["translation"], c["translation_final"], c["missed"]) for c in sent] == [
+        ("Please open the valve.", "Please open the valve.", True, False)]
+    clock[0] = 10
+    assert b.check_missed() == 0 and len(sent) == 1
+    b.on_source("閉めて。", True)
+    b.on_translation("Close it.", True)
+    assert (sent[-1]["source"], sent[-1]["translation"]) == ("閉めて。", "Close it.")
+
+
+def test_other_voices_picked_up_by_the_microphone_are_not_captioned():
+    b, sent, clock = builder(nearby=["Now, please open the valve.", "Then close it."])
+    b.on_source("Please open the bulb.", True)  # 聞き取り方は、少し違うことがある
+    clock[0] = 1
+    b.on_source("開けました。", True)
+    b.on_translation("I opened it.", True)
+    clock[0] = 4
+    assert b.check_missed() == 0
+    last = {c["id"]: c for c in sent}
+    assert [(c["source"], c["translation"]) for c in last.values()] == [("開けました。", "I opened it.")]
+
+
+def test_a_foreign_word_that_gets_translated_is_an_ordinary_caption():
+    b, sent, clock = builder(nearby=["OK"])
+    b.on_source("OK", True)
+    clock[0] = 1.5
+    b.on_translation("Okay.", True)
+    clock[0] = 9
+    assert b.check_missed() == 0
+    assert (sent[-1]["source"], sent[-1]["translation"]) == ("OK", "Okay.")
+
+
+def test_same_words_ignores_small_differences():
+    assert same_words("バルブ を開けて", ["これから始めます。", "バルブを開けてください。"])
+    assert not same_words("右側です", ["バルブを開けてください。"]) and not same_words("", ["x"])
+    assert not same_words("Please wait", [])
 
 
 def test_translation_is_attached_to_its_source():
@@ -176,7 +256,7 @@ def hearing(*sounds, transcript_at=None):
             check.on_audio(0.1, level)
             if transcript_at and abs(clock[0] - transcript_at) < 0.01:
                 check.on_transcript()
-    return check.take_unheard()
+    return sum(end - start for start, end in check.take_unheard())
 
 
 def test_speech_without_a_transcript_is_reported():
@@ -187,6 +267,31 @@ def test_speech_without_a_transcript_is_reported():
     assert hearing((1, quiet), (0.8, voice), (5, quiet), transcript_at=4) == 0
     assert hearing((1, quiet), (0.2, voice), (5, quiet)) == 0  # 短い物音
     assert hearing((1, quiet), (8, 0.01)) == 0  # 小さな騒音
+
+
+def test_sound_that_overlaps_others_is_not_the_speakers_own():
+    assert overlaps((10, 11), [(3, 4), (9.8, 10.7)])
+    assert not overlaps((10, 11), [(10.8, 14)]) and not overlaps((10, 11), [])
+
+
+def test_noise_between_translations_does_not_keep_the_gate_open():
+    """直前の声よりずっと小さい音が続いたら、訳が終わったとみなす。"""
+    rng = np.random.default_rng(0)
+
+    def play(gate, *sounds):
+        states = []
+        for seconds, level in sounds:
+            for _ in range(round(seconds * 10)):
+                samples = (rng.normal(0, 1, 2400) * level * 32768).clip(-32768, 32767)
+                states.append(gate.update(rtc.AudioFrame(
+                    samples.astype(np.int16).tobytes(), 24000, 1, 2400)))
+        return states
+    voice = 0.1
+    for noise in (0, 0.0005, 0.0025, 0.0045):  # 一定の大きさで区切ると、後の2つは鳴り続ける
+        states = play(SpeechGate(0.3), (1, voice), (3, noise), (1, voice), (2, noise))
+        assert all(states[:10]) and not any(states[13:40]), noise
+        assert all(states[40:50]) and not any(states[53:]), noise
+    assert all(play(SpeechGate(0.3), (0.5, voice), (0.2, 0.002), (0.5, voice)))  # 息継ぎでは切らない
 
 
 def test_untranslated_source_does_not_shift_later_captions():
@@ -229,6 +334,7 @@ async def test_livekit_recording_is_always_off(monkeypatch):
     monkeypatch.setenv("TRANSLATION_ENGINE", "fake")
     ctx = MagicMock(connect=AsyncMock())
     ctx.job.metadata = ""
+    monkeypatch.delenv("API_URL", raising=False)
     await main.translator(ctx)
     calls = [c[0] for c in ctx.method_calls]
     assert calls.index("init_recording") < calls.index("connect")

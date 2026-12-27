@@ -31,6 +31,11 @@ ALTER TABLE broadcasts
     ADD COLUMN IF NOT EXISTS keep_captions   boolean NOT NULL DEFAULT false,
     ADD COLUMN IF NOT EXISTS captions_days   integer;
 
+-- 翻訳に伝える、作業の場面と内容。内容は自由に書けるので、配信が終わったら消す
+ALTER TABLE broadcasts
+    ADD COLUMN IF NOT EXISTS scene text,
+    ADD COLUMN IF NOT EXISTS topic text NOT NULL DEFAULT '';
+
 -- 1人が同時に行える配信は1つ
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_broadcast_per_user
     ON broadcasts (broadcaster_id) WHERE ended_at IS NULL;

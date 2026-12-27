@@ -17,7 +17,6 @@ from livekit.agents.beta.translation import (
     TranslationModel,
     TranslationModelSession,
 )
-from livekit.agents.llm import FixedGate
 from livekit.agents.utils import aio
 from livekit.plugins.google.beta.gemini_translation import (
     GeminiTranslationModel,
@@ -25,20 +24,23 @@ from livekit.plugins.google.beta.gemini_translation import (
 )
 
 from .glossary import Glossary
+from .hearing import SpeechGate
 
 LANGUAGE_CODES = {"ja": "ja", "en": "en", "zh": "zh-Hans"}
 
 # 訳の音声がこの秒数だけ途切れたら、再生が終わったとみなす。Geminiは終わりをほとんど知らせない。
 # スピーカーで聞く人のマイクは、この間も止まっている。長いと、返事の出だしが消える
 OUTPUT_PAUSE = 0.3
-_SILENCE = 0.001  # 訳の合間に流れる小さな雑音を、訳の続きとみなさないための大きさ
 
 
 class _GlossarySession(GeminiTranslationSession):
     def _build_connect_config(self) -> types.LiveConnectConfig:
-        # LiveKitの部品には用語集を渡す項目がないため、接続設定に加える
+        # LiveKitの部品には指示文と声を渡す項目がないため、接続設定に加える
         config = super()._build_connect_config()
         config.system_instruction = self._model.instruction
+        if self._model.voice:
+            config.speech_config = types.SpeechConfig(voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self._model.voice)))
         return config
 
     def push_audio(self, frame: rtc.AudioFrame) -> None:
@@ -47,16 +49,16 @@ class _GlossarySession(GeminiTranslationSession):
 
 
 class GlossaryTranslationModel(GeminiTranslationModel):
-    def __init__(self, *, instruction: str | None, **kwargs) -> None:
+    def __init__(self, *, instruction: str, voice: str = "", **kwargs) -> None:
         super().__init__(**kwargs)
-        self.instruction = instruction
+        self.instruction, self.voice = instruction, voice
         self.on_audio: Callable[[rtc.AudioFrame], None] = lambda _: None
 
     def session(self) -> GeminiTranslationSession:
         return _GlossarySession(self)
 
-    def audio_gate(self) -> FixedGate:
-        return FixedGate(_SILENCE, min_silence_duration=OUTPUT_PAUSE)
+    def audio_gate(self) -> SpeechGate:
+        return SpeechGate(OUTPUT_PAUSE)
 
 
 # ---- 擬似モデル ----
@@ -162,7 +164,10 @@ def create_model(source: str, target: str, glossary: Glossary) -> TranslationMod
     return GlossaryTranslationModel(
         model=os.environ.get("TRANSLATION_MODEL", "gemini-4-live-translate"),
         target_language=LANGUAGE_CODES[target],
-        # 話し手が相手の言語で話した場合もそのまま流す。無音にすると、原音を消している相手に何も届かない
-        echo_target_language=True,
+        # 訳す必要のない言葉を、復唱させない。オンにすると、相手のマイクが拾った自分の声が復唱されて
+        # 戻ってくる。Googleも、周りの音で訳の音声に雑音が混ざることがあるとしている。
+        # オフの間に相手の言語で話した言葉は、字幕だけで届ける（captions.py）
+        echo_target_language=False,
         instruction=glossary.instruction(source, target),
+        voice=os.environ.get("TRANSLATION_VOICE", "").strip(),
         vertexai=True)

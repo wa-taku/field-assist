@@ -12,9 +12,11 @@ import json
 import math
 import re
 import unicodedata
-from functools import cache
+from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from difflib import SequenceMatcher
+from functools import cache
 
 import opencc
 
@@ -26,6 +28,8 @@ LATE_SECONDS = 15.0  # 「訳せなかった」と知らせた後でも、この
 QUIET_SECONDS = 1.0  # 文の数が合っても、この時間は訳の続きを待つ。1文が2文に訳されることがある
 SETTLED_SECONDS = 2.0  # 訳が止まってからこの時間がたてば、文の数が合わなくても訳し終えたとみなす
 JOIN_SECONDS = 2.5  # 文末の記号がないまま途切れても、この時間までに届いた文字は同じ文の続きとみなす
+UNTRANSLATED_SECONDS = 2.5  # 訳す必要のない発言だと決めるまで、訳を待つ時間
+RECENT_SECONDS = 6.0  # マイクが拾ったほかの人の声かを、この時間までさかのぼって調べる
 LONG_WIDTH = 100  # 話し続けているときに、次の字幕へ移る長さ（半角の文字数）
 
 # 文末。小数点（0.35）と、「No. 3」のような略語は除く
@@ -49,6 +53,27 @@ def tidy(text: str, language: str) -> str:
     if language == "zh" and not re.search(r"[\u3040-\u30ff]", text):  # 日本語の漢字は変えない
         text = _to_simplified().convert(text)
     return text
+
+
+def already_in(text: str, source: str, target: str, detected: str | None = None) -> bool:
+    """訳す先の言語で話した言葉か。Geminiの判定がなければ、文字の種類で見分ける。"""
+    detected = (detected or "").split("-")[0].lower()
+    if detected in (source, target):
+        return detected == target
+    kana, han = re.search(r"[\u3040-\u30ff]", text), re.search(r"[\u3400-\u9fff]", text)
+    if target == "en":
+        return not kana and not han and bool(re.search(r"[A-Za-z]", text))
+    if target == "zh":  # 漢字だけの日本語とは、見分けられない
+        return source != "ja" and bool(han) and not kana
+    return target == "ja" and bool(kana or (han and source != "zh"))
+
+
+def same_words(text: str, others: list[str]) -> bool:
+    """ほかの人の言葉と、ほとんど同じか。聞き取り方の細かな違いは無視する。"""
+    letters = lambda s: "".join(c for c in s.lower() if c.isalnum())
+    text, said = letters(text), letters("".join(others))
+    blocks = SequenceMatcher(None, text, said, autojunk=False).get_matching_blocks()
+    return bool(text) and sum(b.size for b in blocks if b.size > 1) >= len(text) * 0.6
 
 
 class _Sentences:
@@ -110,10 +135,14 @@ class _Turn:
     translations: list[str] = field(default_factory=list)
     heard_at: float = 0.0
     translated_at: float = 0.0
+    untranslated: bool = False  # 訳す先の言語で話しているので、訳は届かない見込み
+    settled: bool = False  # そのまま字幕にすると決めた
+    shown: bool = False  # 途中まで字幕に出した
 
     def owes(self, now: float) -> bool:
         """まだ訳が届くはずか。"""
-        return len(self.sources) > len(self.translations) and self.recent(now)
+        return (not self.untranslated and len(self.sources) > len(self.translations)
+                and self.recent(now))
 
     def recent(self, now: float) -> bool:
         limit = MISSED_SECONDS if self.caption.translation else LATE_SECONDS
@@ -133,11 +162,14 @@ def _width(text: str) -> int:
 
 class CaptionBuilder:
     def __init__(self, *, key: str, speaker: str, source_language: str, language: str,
-                 glossary: Glossary, send: Callable[[Caption], None],
-                 now: Callable[[], float]) -> None:
+                 glossary: Glossary, send: Callable[[Caption], None], now: Callable[[], float],
+                 heard_nearby: Callable[[], list[str]] = list) -> None:
+        """heard_nearbyは、訳す先の言語で最近話された言葉と、流れた訳を返す。"""
         self._key, self._speaker = key, speaker
         self._source_language, self._language = source_language, language
         self._glossary, self._send, self._now = glossary, send, now
+        self._heard_nearby = heard_nearby
+        self._recent: deque[_Turn] = deque(maxlen=6)
         self._count = 0
         self._turns: list[_Turn] = []  # 訳がまだ届くかもしれない発言。最後が最新
         self._heard, self._said = _Sentences(), _Sentences()
@@ -149,28 +181,41 @@ class CaptionBuilder:
         turn = _Turn(Caption(f"{self._key}-{self._count}", self._speaker, self._source_language,
                              self._language), heard_at=self._now(), translated_at=self._now())
         self._turns = [*self._turns[-2:], turn]
+        self._recent.append(turn)
         return turn
 
-    def on_source(self, text: str, final: bool) -> None:
+    def recent_words(self, *, translated: bool) -> list[str]:
+        """最近の発言の、原文または訳文。"""
+        since = self._now() - RECENT_SECONDS
+        if translated:
+            return [t.caption.translation for t in self._recent if t.translated_at >= since]
+        return [t.caption.source for t in self._recent if t.heard_at >= since]
+
+    def on_source(self, text: str, final: bool, language: str | None = None) -> None:
         now = self._now()
         for sentence, new, ended in self._heard.push(text, final, now):
+            untranslated = already_in(sentence, self._source_language, self._language, language)
             if new or self._hearing is None:
                 turn = self._turns[-1] if self._turns else None
                 if turn is None or turn.done(now):
                     self._turns.clear()  # 前の発言には、もう訳を付けない
                     turn = self._open()
-                elif _width(turn.caption.source) >= LONG_WIDTH:
+                elif (_width(turn.caption.source) >= LONG_WIDTH
+                      or turn.untranslated != untranslated):
                     turn = self._open()
                 turn.sources.append("")
                 self._hearing = turn
             turn = self._hearing
             turn.sources[-1], turn.heard_at = sentence, now
+            turn.untranslated = untranslated and not turn.caption.translation
             caption = turn.caption
             caption.source = tidy(" ".join(turn.sources), self._source_language)
             caption.source_final = ended
             caption.terms = self._glossary.find(caption.source, self._source_language,
                                                 self._language)
-            self._send(caption)
+            if not turn.untranslated:  # 訳す必要のない発言は、check_missedで扱いを決める
+                turn.shown = True
+                self._send(caption)
 
     def on_translation(self, text: str, final: bool) -> None:
         now = self._now()
@@ -184,6 +229,7 @@ class CaptionBuilder:
                 self._speaking = turn
             turn = self._speaking
             turn.translations[-1], turn.translated_at = sentence, now
+            turn.untranslated = False
             caption = turn.caption
             caption.translation = tidy(" ".join(turn.translations), self._language)
             caption.translation_final, caption.missed = ended, False
@@ -191,13 +237,29 @@ class CaptionBuilder:
 
     def check_missed(self) -> int:
         """待っても訳が出ない発言に印を付け、その数を返す。ときどき呼ぶ。"""
-        missed = [t.caption for t in self._turns
-                  if t.caption.source_final and not t.caption.translation and not t.caption.missed
+        self._settle_untranslated()
+        missed = [t.caption for t in self._turns if not t.untranslated
+                  and t.caption.source_final and not t.caption.translation and not t.caption.missed
                   and self._now() - t.heard_at >= MISSED_SECONDS]
         for caption in missed:
             caption.missed = True
             self._send(caption)
         return len(missed)
+
+    def _settle_untranslated(self) -> None:
+        """訳す先の言語で話した発言は、そのまま字幕にする。マイクが拾ったほかの人の声なら出さない。"""
+        for turn in [t for t in self._turns if t.untranslated and not t.settled
+                     and self._now() - t.heard_at >= UNTRANSLATED_SECONDS]:
+            if self._hearing is turn:
+                self._hearing = None  # 続きは、別の字幕として扱う
+            caption = turn.caption
+            if not turn.shown and same_words(caption.source, self._heard_nearby()):
+                self._turns.remove(turn)
+                continue
+            turn.settled = True
+            caption.translation = tidy(caption.source, self._language)
+            caption.source_final = caption.translation_final = True
+            self._send(caption)
 
 
 def encode(caption: Caption) -> str:

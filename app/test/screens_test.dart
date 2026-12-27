@@ -12,6 +12,7 @@ import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
+import 'package:remote_assist/screens/call_context.dart';
 import 'package:remote_assist/screens/call_screen.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
 import 'package:remote_assist/screens/history_detail_screen.dart';
@@ -27,9 +28,15 @@ const signedInUser = {'user_id': 'me', 'name': '山田', 'organization': '山田
 
 /// サーバーの代わり。受け取った変更は [requests] に残る。
 class FakeServer {
-  FakeServer({this.entra = false, this.recording = true, this.organization = '山田工業'});
+  FakeServer({
+    this.entra = false,
+    this.recording = true,
+    this.scenes = false,
+    this.organization = '山田工業',
+  });
 
   final bool entra;
+  final bool scenes;
   bool recording;
   String? organization;
   int recordingDays = 30;
@@ -53,6 +60,17 @@ class FakeServer {
             'scopes': ['openid'],
           },
           'recording_available': recording,
+          if (scenes)
+            'scenes': [
+              {
+                'id': 'construction',
+                'names': {'ja': '工事現場', 'en': 'Construction site', 'zh': '施工现场'},
+              },
+              {
+                'id': 'service',
+                'names': {'ja': '接客', 'en': 'Customer service', 'zh': '服务业'},
+              },
+            ],
         };
       case (_, '/v1/me'):
         expect(request.headers['authorization'], startsWith('Bearer '));
@@ -292,6 +310,54 @@ void main() {
     await tester.tap(find.text('使っているOSSのライセンス'));
     await tester.pumpAndSettle();
     expect(find.byType(LicensePage), findsOneWidget);
+  });
+
+  testWidgets('配信の前に、作業の場面と内容を選べる', (tester) async {
+    final s = await settings(server: FakeServer(scenes: true));
+    await s.refreshServerInfo();
+    CallContext picked = const CallContext();
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => CallContextTile(
+              scenes: s.scenes,
+              value: picked,
+              onChanged: (value) => setState(() => picked = value),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('作業の内容'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工事現場'));
+    await tester.enterText(find.byType(TextField), ' 3階の足場 ');
+    await tester.tap(find.text('決定'));
+    await tester.pumpAndSettle();
+    expect((picked.scene, picked.topic), ('construction', '3階の足場'));
+    expect(find.text('工事現場 / 3階の足場'), findsOneWidget);
+  });
+
+  test('選んだ場面を覚え、配信を始めるときにサーバーへ送る', () async {
+    final server = FakeServer(scenes: true);
+    final s = await settings(server: server);
+    await s.refreshServerInfo();
+    expect(s.scene, isNull);
+    await s.setScene('construction');
+    expect(s.scene, 'construction');
+    await s.api
+        .startBroadcast(
+          'ja',
+          about: CallContext(scene: s.scene, topic: '足場'),
+        )
+        .then<void>((_) {}, onError: (_) {});
+    expect(server.requests.last, contains('"scene":"construction","topic":"足場"'));
+    await s.setScene('gone'); // サーバーからなくなった場面
+    expect(s.scene, isNull);
+    final old = await settings(); // 場面を返さない、古いサーバー
+    await old.refreshServerInfo();
+    expect(old.scenes, isEmpty);
   });
 
   testWidgets('録画の保存先がないサーバーでは、録画を選べない', (tester) async {
