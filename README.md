@@ -17,7 +17,7 @@
 
 初めて試すときは、[通話と翻訳の試し方](docs/trial.md) の順に進めると、必要な準備だけで済みます。
 
-[Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れたPCで実行します。
+[Docker Desktop](https://www.docker.com/products/docker-desktop/) か [Rancher Desktop](docs/trial.md#5-docker-desktopを使えないとき) を入れたPCで実行します。
 
 1. `server/.env.example` をコピーして `server/.env` を作り、コメントに従って値を入れます。スマートフォンから試すときは、`HOST_IP` をPCのIPアドレスにします。
 2. `server` フォルダで起動します。
@@ -109,6 +109,7 @@ TEST_DATABASE_URL=postgresql://... python -m pytest
 
 PCで動かす構成は、手元で試すためのものです。離れた場所から試すときは、[docs/setup-azure-api.md](docs/setup-azure-api.md) の手順でAzure東日本に置きます。社外の人に使ってもらう前に、少なくとも次が必要です。
 
+- **OSSのライセンス**：アプリへの表示など、必要な対応を [docs/commercial-use.md](docs/commercial-use.md) にまとめています。
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
 - **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。なくても動きますが、入退室がすぐに伝わるようになります。
 - **アプリのID**：仮の `com.example.remote_assist` を、正式なものに変えます。

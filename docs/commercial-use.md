@@ -1,0 +1,56 @@
+# 商用化に向けたOSSの確認
+
+使っているOSSのライセンスを調べた結果です（2026年12月27日時点）。法的な判断ではないため、公開前に知的財産の専門家の確認を受けてください。
+
+## 結論
+
+**自社でサーバーを動かし、アプリをストアで配る形なら、商用化を妨げるOSSは見つかりませんでした。** 中心となるLiveKit（サーバー、録画サーバー、アプリ用の部品）は、商用利用できるApache License 2.0です[^livekit][^egress]。
+
+ただし、次の対応が必要です。
+
+| 時期 | 対応 | 理由 |
+|---|---|---|
+| ストアで公開する前 | **アプリにライセンスの表示画面を付ける** | MIT、BSD、Apacheは、配るときに著作権とライセンスの表示を求める。いまのアプリには画面がない。Flutterの標準機能はAndroid・iOS固有の部品を集めないので、その分は足す[^native] |
+| 録画を使う前 | **H.264とAACの特許料が必要かを確認する** | 録画はH.264とAACのMP4で保存する。H.264の配信の料金は、2026年の新規契約から変わった[^avc]。業務用の録画が対象になるかは確認できていない。通話中の映像はVP8なので、H.264は使わない |
+| 自前のLiveKitを使う前 | **RedisをValkeyに替える** | Redis 8は、3つの条件から選ぶ形になった[^redis]。自社で使う分には問題になりにくいが、条件を読む手間が残る。Valkeyは制限のゆるいBSDで、通話・翻訳・録画が動くことを確認済み |
+| 本番に置く前 | **部品の版を固定し、脆弱性を定期的に調べる** | `requirements.txt` の一部は「この版以上」という指定で、作り直すたびに中身が変わりうる |
+
+## 売り方を変えるときの注意
+
+**サーバー一式を顧客に渡す形（顧客の設備への納品など）にすると、条件が変わります。** 渡すこと自体が「配布」になり、自社で動かすだけなら生じない義務が出るためです。
+
+| 部品 | ライセンス | 渡す場合 |
+|---|---|---|
+| 録画サーバー（`livekit/egress`）の中のx264、x265 | GPL | ソースコードの提供などが必要になる |
+| 同じく、Google Chrome、AACの部品 | それぞれの独自の条件 | 再配布できるかを個別に確認する。AACの部品（fdk-aac）は、特許の許諾を含まないと明記している |
+| psycopg（データベース接続） | LGPL 3.0 | ライセンスを添え、利用者が差し替えられる状態にする |
+| LiveKitの音声モデル（`livekit-local-inference`） | LiveKit Model License | LiveKit Agentsと組み合わせる場合だけ使える。いまの使い方は条件に合う |
+
+## 名前とロゴ
+
+Apache License 2.0は、LiveKitの名前やロゴを使う権利を与えていません[^livekit]。製品名には使わず、「LiveKitを使用」のような説明にとどめます。LiveKit社の商標の規定は確認できていません。
+
+## 調べた範囲
+
+| 対象 | 数 | 内訳 |
+|---|---|---|
+| サーバーのPython部品 | 96 | Apache、MIT、BSDなど。例外は、上のpsycopg（3個）とLiveKitの音声モデル、MPL 2.0のcertifi（変更せずに使うので問題になりにくい） |
+| アプリのFlutter部品 | 110 | MIT、BSD、Apache。MPL 2.0の2つはLinux用で、スマートフォンのアプリには入らない |
+| アプリのAndroid固有の部品 | 116 | Apache、BSD |
+| コンテナ | 7 | LiveKit、録画サーバー、Redis、PostgreSQL、Caddy、Azurite、Python |
+
+- **AGPLだけの部品はありません。** AGPLは、サービスとして提供するだけでもソースコードの公開を求める条件です。Redis 8では選択肢の1つです。
+- サーバーのPython部品に、公表済みの脆弱性は見つかりませんでした（`pip-audit`）。アプリとコンテナは調べていません。
+- コンテナの中のOSの部品は、AGPLの有無と、録画サーバーの動画・音声の部品だけを調べました。
+- iOS固有の部品は、iPhone版を作るときに調べます。
+
+## ライセンス以外の注意
+
+- **LiveKitの翻訳部品はベータ版です。** 版を上げると動かなくなる可能性があるので、上げる前に通話テストを通します。
+- **LiveKit CloudとGeminiはOSSではなく、有料のサービスです。** 利用規約、障害時の補償、データの扱いは、契約の前に別に確認します。
+
+[^livekit]: [LiveKit: LICENSE](https://github.com/livekit/livekit/blob/master/LICENSE)
+[^egress]: [LiveKit Egress: LICENSE](https://github.com/livekit/egress/blob/main/LICENSE)
+[^native]: [flutter_native_oss_licenses（固有の部品の表示を足すための部品の説明）](https://pub.dev/packages/flutter_native_oss_licenses)
+[^avc]: [H.264 Streaming Fees: What Changed, Who's Affected, and What It Means](https://www.streamingmedia.com/Articles/ReadArticle.aspx?ArticleID=173935)（検索結果の抜粋で確認）
+[^redis]: [Redis: Licenses](https://redis.io/legal/licenses/)（検索結果の抜粋で確認）

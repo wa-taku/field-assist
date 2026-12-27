@@ -69,7 +69,7 @@ REGISTRY=$(az deployment group show --resource-group remote-assist --name infra 
 az acr build --registry $REGISTRY --image remote-assist-server:$IMAGE_TAG ..
 ```
 
-`TasksOperationsNotAllowed` と出たら、Docker Desktopのある手元のPCで `server` フォルダに移り、次の方法で登録します。[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) が必要です。`（レジストリ名）` と `（版）` には、Cloud Shellで `echo $REGISTRY $IMAGE_TAG` を実行して出る値を入れます。
+`TasksOperationsNotAllowed` と出たら、Docker DesktopかRancher Desktopのある手元のPCで `server` フォルダに移り、次の方法で登録します。[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) が必要です。`（レジストリ名）` と `（版）` には、Cloud Shellで `echo $REGISTRY $IMAGE_TAG` を実行して出る値を入れます。
 
 ```sh
 az login

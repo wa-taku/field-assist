@@ -4,7 +4,7 @@
 
 ## 用意するもの
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れたPC
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) か Rancher Desktop を入れたPC。会社のPCで使うときは、[Docker Desktopを使えないとき](#5-docker-desktopを使えないとき)を先に読んでください
 - Android端末2台。1台しかないときは、PCのブラウザをもう1台の代わりにできます（[Flutter](https://docs.flutter.dev/get-started/install) が必要）
 - イヤホン2つ
 - 課金を有効にしたGoogle Cloudのプロジェクト（手順2から）
@@ -135,3 +135,34 @@ docker compose logs agent | Select-String '(speech was not transcribed|no transl
 ## 4. 離れた場所で試す
 
 この構成は、PCと同じWi-Fiの中でだけ使えます。モバイル回線や別の拠点から試すには、LiveKit Cloudを使い、APIと翻訳エージェントもAzure東日本に置きます。手順は [setup-azure-api.md](setup-azure-api.md) にあります。
+
+## 5. Docker Desktopを使えないとき
+
+Docker Desktopは、従業員250人以上、または年間売上1,000万ドル以上の会社で使うには、有料の契約が必要です[^docker]。代わりの方法は2つあります。
+
+| 方法 | 向いている場合 | 必要なもの |
+|---|---|---|
+| **A. Azureに置く** | 会社のPCに何も入れられない。離れた場所とも試したい | Azureの契約とLiveKit Cloud。手順は [setup-azure-api.md](setup-azure-api.md)。作業はブラウザのCloud Shellで済む |
+| **B. Rancher Desktop** | 会社のPCで動かしたい | Windows 11、WSL、入れるときの管理者権限[^rancher-install]。メモリ8GB・CPU 4コア以上を推奨 |
+
+### Rancher Desktopの入れ方（Windows）
+
+Rancher Desktopは無料で、会社でも使えます（Apache License 2.0）[^rancher-license]。
+
+1. 管理者のPowerShellで `wsl --install` を実行し、再起動します。
+2. [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/releases) の**1.25.0以降**を入れます。それより前の版では、スマートフォンから映像と音声用の通信（UDP）が届きません[^rancher-udp]。
+3. 入れるときは、**「すべてのユーザー」用（per-machine）**を選び、Privileged Serviceも入れます。自分だけに入れると、サーバーにつなげるのがそのPCだけになり、スマートフォンからつながりません[^rancher-install]。
+4. 設定で、Container Engineに `dockerd (moby)` を選び、Kubernetesをオフにします。
+
+Docker Desktopと同時には動かせないので、先に終了しておきます。この後は、この手順書の `docker` と `docker compose` のコマンドをそのまま使えます。
+
+> **確認の範囲:** Rancher Desktopそのものでは、まだ動かしていません。UDPを閉じた環境では、残りの通信（TCPの7880番と7881番）だけで通話できることを確認しました。
+
+- **社内のWi-Fi**では、端末どうしの通信を止めていることがあります。1章の4の確認でつながらないときは、Aを使うか、ネットワークの管理者に相談してください。
+- **Podman Desktop**は勧めません。Windowsでは、同じWi-Fiのほかの端末から届かないという問題が残っています[^podman]。
+
+[^docker]: [Docker Desktop license agreement](https://docs.docker.com/subscription/desktop-license/)
+[^rancher-install]: [Rancher Desktop: Installation](https://github.com/rancher-sandbox/docs.rancherdesktop.io/blob/main/docs/getting-started/installation.md)
+[^rancher-license]: [Rancher Desktop: LICENSE](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE)
+[^rancher-udp]: [Rancher Desktop 1.25.0のリリースノート](https://github.com/rancher-sandbox/rancher-desktop/releases/tag/v1.25.0)
+[^podman]: [Podman: Support accessing Podman services from Windows LAN](https://github.com/podman-container-tools/podman/issues/19890)
