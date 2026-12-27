@@ -105,6 +105,22 @@ docker compose logs agent | grep -oE "(caused by|RuntimeError:).{0,200}" | tail 
 docker compose logs agent | Select-String "(caused by|RuntimeError:).{0,200}" | ForEach-Object { $_.Matches[0].Value } | Select-Object -Last 3
 ```
 
+### 最新版で動いているか確かめるとき
+
+新しいコードを取り込んだ後は、`--build` を付けて起動し直します。通話を始めた後、翻訳エージェントの版がログに出ます。測定（`agent.check`）では、最初の行に出ます。
+
+```sh
+# Mac / Linux
+docker compose logs agent | grep -oE "translator version [0-9.-]*" | tail -1
+```
+
+```powershell
+# Windows（PowerShell。動作は未確認）
+docker compose logs agent | Select-String "translator version [0-9.-]*" | ForEach-Object { $_.Matches[0].Value } | Select-Object -Last 1
+```
+
+手元の版は、`server/agent/__init__.py` に書いてあります。
+
 ### 一部の発言だけ訳されないとき
 
 画面の下の表示で、いま話して伝わるかが分かります。
@@ -115,6 +131,26 @@ docker compose logs agent | Select-String "(caused by|RuntimeError:).{0,200}" | 
 | 声が届いています | 声がサーバーまで届いている。話しているのに出なければ、マイクの選択と権限を確認する |
 | 訳を再生中。話すにはマイクを押してください | 訳の音をマイクが拾わないように、マイクを止めている。**この間の声は届かない。** 押すと訳の音が消え、話せる |
 | 伝わりませんでした。もう一度話してください | 声は届いたが、Geminiから文字か訳が返らなかった |
+
+### 話していない言葉が出るとき
+
+マイクが拾った小さな音を、Geminiが別の言葉として文字にすることがあります。訳の声を拾ったものは、流した訳と音を比べて捨てています。相手の生の声を拾ったものは、訳す先の言語として文字になったときだけ、字幕を消します。それ以外は、話した本人の声と区別できないので残ります。**同じ部屋で試すときは、2人ともイヤホンを使ってください。** 生の声を拾わないように、離れて座るとさらに減ります。
+
+捨てた回数は、次のコマンドで分かります（話した内容は残りません）。本人の声が消えているようなら、出てきた行を手がかりにします。
+
+```sh
+# Mac / Linux
+docker compose logs agent | grep -oE "ignored a sound[^\"]*"
+```
+
+```powershell
+# Windows（PowerShell。動作は未確認）
+docker compose logs agent | Select-String 'ignored a sound[^"]*' | ForEach-Object { $_.Matches[0].Value }
+```
+
+### 名前が違って聞き取られるとき
+
+「Ken」が「Kang」になるように、短い名前は聞き取り違いが起きやすい言葉です。配信の前に「今日の作業」へ、「参加者はKen、Sato」のように書くと、翻訳に渡ります。効果はまだ確かめていません。
 
 ### 前の発言の訳が出るとき
 

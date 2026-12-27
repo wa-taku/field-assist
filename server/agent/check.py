@@ -23,7 +23,7 @@ from google.genai import errors, types
 from livekit import rtc
 from livekit.agents.beta.translation import OutputSpeechStopped
 
-from . import hearing
+from . import VERSION, hearing
 from .captions import Caption, CaptionBuilder, UtteranceCaptions, tidy
 from .glossary import GLOSSARY, Glossary, load_scenes
 from .hearing import HearingCheck
@@ -497,6 +497,9 @@ def _spaced(expected: list[tuple[str, tuple[str, ...]]], gap: float) -> list[tup
 
 
 async def main() -> None:
+    if (what := " ".join(sys.argv[1:])) not in ("", "scene", "split"):
+        sys.exit(f"「{what}」という測定はありません。何も付けないか、scene か split を付けてください")
+    print(f"翻訳エージェントの版: {VERSION}")
     if engine_name() != "gemini":
         sys.exit(".env の TRANSLATION_ENGINE を gemini にしてください")
     glossary = Glossary.load(GLOSSARY)

@@ -16,6 +16,7 @@ from .archive import CaptionArchive
 from .captions import CaptionBuilder, UtteranceCaptions
 from .glossary import Glossary
 from .hearing import HearingCheck
+from .pickup import Nearby
 from .utterances import OUTPUT_PAUSE, UtteranceModel
 
 log = logging.getLogger("interpreter")
@@ -69,6 +70,7 @@ class Interpreter:
         self._waiting: set[Pair] = set()  # 失敗後、再試行を待っている組
         self._playing: dict[Pair, float] = {}  # 流れている訳と、その開始時刻
         self._played: deque[tuple[float, float]] = deque(maxlen=20)  # 最近流れた訳の、開始と終了
+        self._nearby = Nearby(asyncio.get_running_loop().time)
         self._changed = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
         self._session_count = 0
@@ -227,7 +229,15 @@ class Interpreter:
             heard_nearby=lambda: self._words_in(pair.target)))
         check = HearingCheck(now)
         model = self._create_model(pair.source, pair.target, self._glossary)
-        model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
+
+        def on_audio(frame: rtc.AudioFrame) -> None:
+            check.on_audio(frame.duration, hearing.loudness(frame))
+            self._nearby.on_mic(pair.speaker, frame)
+
+        def on_picked_up(alike: float) -> None:
+            check.on_transcript()  # 本人は話していないので、「もう一度」とは知らせない
+            log.info("ignored a sound picked up by the microphone: %s -> %s (%.2f)",
+                     pair.source, pair.target, alike)
 
         def on_heard(number: int, text: str, final: bool, language: str | None) -> None:
             check.on_transcript()
@@ -237,7 +247,11 @@ class Interpreter:
             self._failures.pop(pair, None)  # 訳が出たので、次に失敗しても短い間隔から再試行する
             texts[number].on_translation(text, final)
 
+        model.on_audio, model.on_picked_up = on_audio, on_picked_up
         model.on_source, model.on_translation = on_heard, on_translated
+        model.on_voice = lambda frame, at: self._nearby.on_voice(
+            pair.speaker, pair.target, frame, at)
+        model.likeness = lambda sound: self._nearby.likeness(pair.speaker, sound)
         session = TranslationSession(model=model, output_segment_timeout=OUTPUT_PAUSE)
 
         def on_close(_) -> None:

@@ -6,6 +6,8 @@ Geminiは、同じ接続の中で前の発言を覚えている。似た文が�
 - 次の発言のための接続を、先に1つ用意しておく。つなぐ時間の分だけ訳が遅れることを防ぐ
 - 訳は話した順に流す。前の訳が終わるまで、次の訳は待たせる
 - 訳す先の言語で話した発言の声は流さない。相手のマイクが拾った、聞く人自身の声であることが多い
+- マイクが拾った訳の声は、訳も字幕も出さない。拾った人の声は、どちらが話した本人か決められないので、
+  訳す先の言語のときだけ字幕を消す。もともと声は流していないので、本人の言葉が届かなくなることはない（pickup.py）
 """
 
 import asyncio
@@ -33,6 +35,7 @@ from livekit.agents.utils import aio
 from . import hearing
 from .captions import count_sentences
 from .hearing import SpeechGate
+from .pickup import Sound
 
 log = logging.getLogger("utterances")
 
@@ -40,7 +43,12 @@ log = logging.getLogger("utterances")
 # スピーカーで聞く人のマイクは、この間も止まっている。長いと、返事の出だしが消える
 OUTPUT_PAUSE = 0.3
 PAUSE = 0.7  # この秒数だけ黙ったら、1つの発言が終わったとみなす
+MIN_SPEECH = 0.1  # これより短い音は、声とみなさない
 TICK = 0.1
+CUSHION = 0.25  # 訳の声をこの長さだけためてから流す。届き方が乱れても、途切れにくくする
+ALIKE = 0.6  # 流れた訳とこれ以上似ていれば、マイクが拾った音とみなす
+ALIKE_IN_TARGET = 0.5  # 訳す先の言語なら、拾った音であることが多い。低めにし、人の声とも比べる
+JUDGE_AFTER = 0.8  # 話し始めてからこの長さで、拾った音かを調べる
 UNKNOWN_SECONDS = 1.0  # 何語で話したか分からなくても、この時間待ったら訳を流す
 WHOLE_LIMIT = 10.0  # 話し終えるまで待つ方式でも、この長さを超えたら待たずに送る
 REFRESH_SECONDS = 120.0  # 使わないまま時間がたった接続は、切れていることがあるので替える
@@ -84,7 +92,8 @@ class VoiceDetector:
     def __init__(self, on_speech: Callable[[rtc.AudioFrame], None],
                  on_end: Callable[[], None]) -> None:
         self._on_speech, self._on_end = on_speech, on_end
-        self._stream = inference.VAD(min_silence_duration=PAUSE).stream()
+        self._stream = inference.VAD(min_speech_duration=MIN_SPEECH,
+                                     min_silence_duration=PAUSE).stream()
         self._task = asyncio.create_task(self._run())
 
     def push(self, frame: rtc.AudioFrame) -> None:
@@ -156,6 +165,10 @@ class UtteranceModel(TranslationModel):
         # 発言の番号、これまでの文字、話し終えたか（、Geminiが判定した言語）
         self.on_source: Callable[[int, str, bool, str | None], None] = lambda *_: None
         self.on_translation: Callable[[int, str, bool], None] = lambda *_: None
+        self.on_picked_up: Callable[[float], None] = lambda _: None  # 拾った音なので捨てた
+        self.on_voice: Callable[[rtc.AudioFrame, float], None] = lambda *_: None  # 流す訳と、その時刻
+        # 流れた訳と、ほかの人のマイクの音に、どれだけ似ているか
+        self.likeness: Callable[[Sound], tuple[float, float]] = lambda _: (0.0, 0.0)
 
     def session(self) -> "UtteranceSession":
         return UtteranceSession(self)
@@ -179,6 +192,13 @@ class _Utterance:
     number: int
     connection: _Connection
     unsent: list[rtc.AudioFrame] | None  # 話し終えるまで送らずに待つ音声
+    sound: Sound = field(default_factory=Sound)
+    started_at: float = 0.0
+    seconds: float = 0.0  # 話した長さ
+    judged: float = 0.0  # 拾った音かを、この長さまで調べた
+    alike: tuple[float, float] = (0.0, 0.0)
+    shown: bool = False  # 本人の声として、字幕を出し始めた
+    dropped: bool = False  # 拾った音なので捨てた
     ended_at: float | None = None
     fed_until: float = 0.0  # 話し終えた後、この時刻の分まで無音を送った
     before: str = ""  # 区切りのついた原文
@@ -186,10 +206,13 @@ class _Utterance:
     language: str | None = None
     said: str = ""  # いまの区切りの訳文
     translation: str = ""  # これまでの訳文
+    heard: list[tuple[str, bool, str | None]] = field(default_factory=list)  # 待たせている原文
     held: list[tuple[str, bool]] = field(default_factory=list)  # 流すと決まるまで待たせる訳文
     audio: deque[TranslatedAudioFrame] = field(default_factory=deque)
     first_at: float | None = None  # 最初に訳の声か文字が届いた時刻
     active_at: float = 0.0  # 最後に声か文字が届いた時刻
+    voice_at: float | None = None  # 最初に訳の声が届いた時刻
+    playing: bool = False
 
 
 class UtteranceSession(TranslationModelSession):
@@ -201,6 +224,7 @@ class UtteranceSession(TranslationModelSession):
         self._queue: deque[_Utterance] = deque()  # 先頭が、いま流している発言
         self._speaking: _Utterance | None = None
         self._count = 0
+        self._plays_until = self._loud_until = 0.0  # 流した訳が鳴り終わる時刻
         self._tasks: set[asyncio.Task] = set()
         self._standby = self._connect()
         self._detector = model.detector(self._on_speech, self._on_end)
@@ -255,9 +279,12 @@ class UtteranceSession(TranslationModelSession):
         if u is None:
             self._count += 1
             u = _Utterance(self._count, self._standby, [] if self._model.whole else None)
+            u.started_at = self._now() - frame.duration
             u.connection.utterance = self._speaking = u
             self._queue.append(u)
             self._standby = self._connect()
+        u.sound.push(frame, u.started_at + u.seconds)
+        u.seconds += frame.duration
         if u.unsent is None:
             u.connection.session.push_audio(frame)
             return
@@ -285,7 +312,9 @@ class UtteranceSession(TranslationModelSession):
                 continue
             if hearing.loudness(event.frame) > hearing.FAINT:  # 合間の雑音は、訳が続いているとみなさない
                 self._heard_output(u)
-            u.audio.append(event)
+                u.voice_at = u.voice_at or u.active_at
+            if u.voice_at:
+                u.audio.append(event)
             self._play()
 
     def _heard_output(self, u: _Utterance) -> None:
@@ -299,7 +328,7 @@ class UtteranceSession(TranslationModelSession):
         u.language = event.language or u.language
         if event.is_final:
             u.before = u.source
-        self._model.on_source(u.number, event.text, event.is_final, event.language)
+        u.heard.append((event.text, event.is_final, event.language))
         self._play()
 
     def _on_translation(self, connection: _Connection, event: OutputTranscript) -> None:
@@ -314,23 +343,59 @@ class UtteranceSession(TranslationModelSession):
             u.said = ""
         self._play()
 
+    def _judge(self, u: _Utterance) -> bool:
+        """本人の声か。まだ決められなければFalse。拾った音なら、捨てる。"""
+        if u.shown or u.dropped:  # 出し始めた字幕は、途中で消さない
+            return u.shown
+        ended = u.ended_at is not None
+        if u.seconds - u.judged >= 0.3 or (ended and u.seconds > u.judged):
+            u.alike, u.judged = self._model.likeness(u.sound), u.seconds
+        in_target = self._in_target(u)
+        alike = max(u.alike) if in_target else u.alike[0]
+        if alike >= (ALIKE_IN_TARGET if in_target else ALIKE):
+            u.dropped = True
+            self._model.on_picked_up(alike)
+            return False
+        return ended or u.seconds >= JUDGE_AFTER
+
+    def _in_target(self, u: _Utterance) -> bool:
+        return spoken_in_target(u.source, self._model.source_language,
+                                self._model.target_language, u.language)
+
     def _muted(self, u: _Utterance) -> bool:
         """この発言の訳を、まだ流さないか。訳す先の言語で話していれば、最後まで流さない。"""
         if u.source:
-            return spoken_in_target(u.source, self._model.source_language,
-                                    self._model.target_language, u.language)
+            return self._in_target(u)
         return u.first_at is None or self._now() - u.first_at < UNKNOWN_SECONDS
 
     def _play(self) -> None:
         for u in self._queue:  # 文字は、声の順番を待たずに出す
+            if not self._judge(u):
+                continue
+            heard, u.heard = u.heard, []
+            u.shown = u.shown or bool(heard)
+            for text, final, language in heard:
+                self._model.on_source(u.number, text, final, language)
             if u.held and not self._muted(u):
                 held, u.held = u.held, []
                 for text, final in held:
                     self._model.on_translation(u.number, text, final)
-        if self._queue and not self._muted(self._queue[0]):
-            audio = self._queue[0].audio
-            while audio:
-                self._out.send_nowait(audio.popleft())
+        if self._queue and self._judge(u := self._queue[0]) and not self._muted(u) and u.voice_at:
+            u.playing = u.playing or (sum(e.frame.duration for e in u.audio) >= CUSHION
+                                      or self._now() - u.voice_at >= CUSHION)
+            while u.playing and u.audio:
+                event = u.audio.popleft()
+                self._note_playback(event.frame)
+                self._out.send_nowait(event)
+
+    def _note_playback(self, frame: rtc.AudioFrame) -> None:
+        """訳が鳴る時刻を見積もって知らせる。届いた訳は、前の分が鳴り終わってから鳴る。"""
+        at = max(self._now(), self._plays_until)
+        if hearing.loudness(frame) > hearing.FAINT:
+            self._loud_until = at + frame.duration
+        if at - self._loud_until < OUTPUT_PAUSE:  # 長い合間は、流れずに飛ばされる
+            self._plays_until = at + frame.duration
+            self._model.on_voice(frame, at)
 
     # ---- 時間の管理 ----
 
@@ -354,6 +419,8 @@ class UtteranceSession(TranslationModelSession):
         """訳し終えたか。次の訳が待っていなければ、遅れて届く続きのために長めに待つ。"""
         if u.ended_at is None:
             return False
+        if u.dropped:
+            return True
         if self._muted(u):
             limit = 1.0 if u.source else 3.0  # 文字にならなければ、声ではなかったとみなす
         elif u.first_at is None:

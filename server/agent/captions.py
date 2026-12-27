@@ -36,6 +36,7 @@ LONG_WIDTH = 100  # 話し続けているときに、次の字幕へ移る長さ
 _END = re.compile(r"""[。！？!?។။।]+["'”’」』）)]*|(?<!\d)(?<!\bNo)(?<!\bMr)(?<!\bMs)(?<!\bDr)\.(?=\s|$)"""
                   r"""|(?<=\d)\.(?=\s+\D)""")
 _CJK = r"\u3000-\u30ff\u3400-\u9fff\uff01-\uff60"
+_TOKEN = re.compile(r"[\[<][a-z][a-z_-]*(?:[\]>]|$)")  # 「[catch-up>」のような、Gemini内部の印
 _GAP = re.compile(rf"(?<=[{_CJK}])\s+|\s+(?=[{_CJK}])")
 
 
@@ -49,7 +50,7 @@ def tidy(text: str, language: str) -> str:
 
     日本語と中国語には、単語の間に空白が入る。中国語は、同じ設定でも繁体字で届くことがある。
     """
-    text = _GAP.sub("", " ".join(text.split()))
+    text = _GAP.sub("", " ".join(_TOKEN.sub("", text).split()))
     if language == "zh" and not re.search(r"[\u3040-\u30ff]", text):  # 日本語の漢字は変えない
         text = _to_simplified().convert(text)
     return text

@@ -243,6 +243,8 @@ def test_text_is_tidied_for_reading():
     assert tidy("請打開閥 門。 擰緊螺栓", "zh") == "请打开阀门。拧紧螺栓"
     assert tidy("電源を 開く", "zh") == "電源を開く"  # 日本語で話したときは、そのまま
     assert tidy("Please open the valve.", "en") == "Please open the valve."
+    assert tidy("Tell me when you are [catch-up>", "en") == "Tell me when you are"  # Geminiの内部の印
+    assert tidy("Use port [A] <5V>.", "en") == "Use port [A] <5V>."
 
 
 def test_missing_translation_is_reported_once():

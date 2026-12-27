@@ -6,7 +6,7 @@ import os
 
 from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 
-from . import google_federation
+from . import VERSION, google_federation
 from .archive import CaptionArchive, fetch_context
 from .glossary import GLOSSARY, Glossary
 from .interpreter import Interpreter
@@ -56,6 +56,7 @@ async def translator(ctx: JobContext) -> None:
                               archive=create_archive(ctx))
     ctx.add_shutdown_callback(interpreter.aclose)
     interpreter.start()
+    log.info("translator version %s", VERSION)
 
 
 if __name__ == "__main__":
