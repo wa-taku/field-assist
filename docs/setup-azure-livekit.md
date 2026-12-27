@@ -10,7 +10,7 @@
 | ストレージアカウント | 録画の保存先。録画専用 |
 | IPアドレス、ネットワーク | 開けるのは、下の表のポートだけ |
 
-**費用：** 仮想マシンは動かしている間ずっとかかり、約$0.25/時、つけたままなら約$180/月です（[第三者の料金表](https://www.azurespeed.com/AzureVmPricing/Regions/japaneast)による目安）。ディスク、IPアドレス、通信量、録画の保存は別にかかります。作る前に [Azureの料金計算ツール](https://azure.microsoft.com/pricing/calculator/) で確認してください。
+**費用：** 仮想マシンは動かしている間ずっとかかり、約$0.25/時、つけたままなら約$181/月です。ディスクとIPアドレスに、止めている間も約$8/月かかります。通信量と録画の保存は別です（[Azureの価格API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices)で2026-12-27に確認した、東日本の単価による）。作る前に [Azureの料金計算ツール](https://azure.microsoft.com/pricing/calculator/) で確認してください。
 
 > この手順は、同じ設定をPCの中で動かして、録画・再生・削除まで確認しています。実際のAzureではまだ試していません。
 
@@ -52,7 +52,11 @@ Azureが付ける名前（`〜.japaneast.cloudapp.azure.com`）だけでも動�
 
 ## 3. サーバーをつなぐ
 
-`server/.env` から `COMPOSE_PROFILES` と `HOST_IP` を消し、次の値を入れて起動し直します。**秘密の値とキーは、チャットやメールで送らないでください。**
+**APIをAzureに置いている場合**は、下の表の `LIVEKIT_` で始まる3つを `server/azure/.env` に入れ、`RECORDING_STORAGE_ACCOUNT` に `storageAccount` の値を入れて、[動かす手順](setup-azure-api.md#4-テスト用の翻訳で動かす)のコマンドをもう一度実行します。ストレージのキーは自動で読み取るので、入れる必要はありません。
+
+**APIをPCで動かしている場合**は、`server/.env` から `COMPOSE_PROFILES` と `HOST_IP` を消し、表の値をすべて入れて起動し直します。
+
+秘密の値とキーは、チャットやメールで送らないでください。
 
 | 項目 | 値 |
 |---|---|

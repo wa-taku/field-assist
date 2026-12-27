@@ -1,12 +1,16 @@
 import asyncio
 import json
+import os
 from types import SimpleNamespace
+from urllib.parse import parse_qsl
 
+import google.auth
 import jwt
+import pytest
 from aiohttp import web
 from livekit import rtc
 
-from agent import interpreter
+from agent import google_federation, interpreter
 from agent.archive import CaptionArchive
 from agent.captions import Caption, CaptionBuilder, encode
 from agent.glossary import Glossary
@@ -183,3 +187,59 @@ async def test_lost_subscription_is_requested_again(monkeypatch):
     assert requests[:2] == [("lost", False), ("lost", True)]
     assert {sid for sid, _ in requests} == {"lost"}
     assert len(requests) == done  # 受け取れたら、それ以上は要求しない
+
+
+FEDERATION = {
+    "GOOGLE_FEDERATION_PROVIDER":
+        "projects/123/locations/global/workloadIdentityPools/azure/providers/azure",
+    "GOOGLE_FEDERATION_AUDIENCE": "api://google", "AZURE_CLIENT_ID": "client-1",
+    "GOOGLE_SERVICE_ACCOUNT": "translator@demo.iam.gserviceaccount.com",
+    "IDENTITY_HEADER": "header-1"}
+
+
+def test_azure_identity_is_exchanged_for_a_google_token(monkeypatch):
+    """通信だけを置き換え、Googleのライブラリに一連のやり取りをさせる。"""
+    env = FEDERATION | {"IDENTITY_ENDPOINT": "http://localhost:42356/msi/token"}
+    google_federation.configure(env)
+    path = env["GOOGLE_APPLICATION_CREDENTIALS"]
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", path)
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "demo")
+    calls = []
+
+    def request(url, method="GET", body=None, headers=None, **_):
+        url, _, query = url.partition("?")
+        body = body.decode() if isinstance(body, bytes) else body
+        calls.append((url, dict(parse_qsl(query)), dict(parse_qsl(body or "")), headers))
+        answer = {
+            "http://localhost:42356/msi/token": {"access_token": "azure-token"},
+            "https://sts.googleapis.com/v1/token": {
+                "access_token": "federated", "token_type": "Bearer", "expires_in": 3600,
+                "issued_token_type": "urn:ietf:params:oauth:token-type:access_token"},
+            "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"
+            "translator@demo.iam.gserviceaccount.com:generateAccessToken": {
+                "accessToken": "google-token", "expireTime": "2099-01-01T00:00:00Z"}}[url]
+        return SimpleNamespace(status=200, headers={}, data=json.dumps(answer).encode())
+
+    try:
+        assert os.stat(path).st_mode & 0o077 == 0  # ほかの利用者には読めない
+        credentials, project = google.auth.default(
+            scopes=["https://www.googleapis.com/auth/cloud-platform"], request=request)
+        calls.clear()
+        credentials.refresh(request)
+    finally:
+        os.unlink(path)
+    assert (credentials.token, project) == ("google-token", "demo")
+    (_, query, _, azure), (_, _, exchange, _), (_, _, _, google_headers) = calls
+    assert (query["resource"], query["client_id"]) == ("api://google", "client-1")
+    assert azure["X-IDENTITY-HEADER"] == "header-1"
+    assert exchange["subject_token"] == "azure-token"
+    assert exchange["audience"] == f"//iam.googleapis.com/{FEDERATION['GOOGLE_FEDERATION_PROVIDER']}"
+    assert {k.lower(): v for k, v in google_headers.items()}["authorization"] == "Bearer federated"
+
+
+def test_federation_is_optional_but_never_half_configured():
+    env = {}
+    google_federation.configure(env)
+    assert env == {}
+    with pytest.raises(RuntimeError, match="IDENTITY_ENDPOINT"):
+        google_federation.configure(dict(FEDERATION))

@@ -9,6 +9,7 @@
 | `app/` | スマートフォンアプリ（Flutter）。配信者と支援者で共通 |
 | `server/api/` | 配信、録画と字幕の履歴、サインインを扱うAPI |
 | `server/agent/` | 音声を翻訳するエージェント |
+| `server/azure/` | APIと翻訳エージェントを、Azure東日本で動かすための設定 |
 | `server/livekit/` | LiveKitと録画サーバーを、Azure東日本で動かすための設定 |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
@@ -51,7 +52,7 @@
 2. プロジェクトの設定で、**エージェントの監視機能（Agent observability）を無効にします。** 有効のままだと、録音や字幕が国外に保存されることがあります（エージェントのコードでも止めています）。
 3. `.env` の `COMPOSE_PROFILES`、`HOST_IP`、`LIVEKIT_API_SECRET` を消し、Cloudの `LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET` を入れて起動し直します。
 
-Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2秒ごとに様子を見に行くので、そのまま動きます。ただし、APIはPCの中にあるので、アプリを使えるのは同じWi-Fiの中だけです。
+Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2秒ごとに様子を見に行くので、そのまま動きます。ただし、APIはPCの中にあるので、アプリを使えるのは同じWi-Fiの中だけです。離れた場所から使うには、[APIと翻訳エージェントをAzureに置きます](docs/setup-azure-api.md)。
 
 ### 録画を使う
 
@@ -106,11 +107,10 @@ TEST_DATABASE_URL=postgresql://... python -m pytest
 
 ## 公開する前に必要なこと
 
-この構成は、手元で試すためのものです。インターネットに公開するには、少なくとも次が必要です。
+PCで動かす構成は、手元で試すためのものです。離れた場所から試すときは、[docs/setup-azure-api.md](docs/setup-azure-api.md) の手順でAzure東日本に置きます。社外の人に使ってもらう前に、少なくとも次が必要です。
 
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
-- **通信の暗号化**：APIにHTTPSで接続できるようにします。LiveKitは、Cloudでも上の手順のAzureでも暗号化されます。
-- **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。
+- **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。なくても動きますが、入退室がすぐに伝わるようになります。
 - **アプリのID**：仮の `com.example.remote_assist` を、正式なものに変えます。
 - **アカウントの削除**：App StoreとGoogle Playは、アカウントを作れるアプリに、アプリ内での削除の機能を求めます。まだありません。
 - **利用者への説明**：録画も字幕も残さない場合でも、「誰が、いつ、どの配信に参加したか」はデータベースに残ります。

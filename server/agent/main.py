@@ -7,6 +7,7 @@ from pathlib import Path
 
 from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 
+from . import google_federation
 from .archive import CaptionArchive
 from .glossary import Glossary
 from .interpreter import Interpreter
@@ -59,4 +60,5 @@ async def translator(ctx: JobContext) -> None:
 if __name__ == "__main__":
     engine_name()  # 設定の誤りは、最初の通話ではなく起動時に知らせる
     Glossary.load(GLOSSARY)
+    google_federation.configure()
     cli.run_app(server)

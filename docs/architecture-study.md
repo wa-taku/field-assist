@@ -72,6 +72,9 @@ flowchart LR
   R -- "録画" --> BL
 ```
 
+APIと翻訳エージェントは、Container Appsで別々に動かします。データベースは仮想ネットワークの中に置き、インターネットからはつなげません。
+Geminiへの接続には鍵ファイルを使わず、AzureのIDを示して短い間だけ使える権限を受け取ります（Workload Identity連携）。
+
 ### 処理の流れ
 
 1. 作業者が「配信する」を押すと、APIがルームを作り、短命の入室トークンを発行する。
@@ -343,7 +346,7 @@ flowchart LR
 | LiveKit Cloud（Shipプラン） | 基本$50。エージェントもCloudに置く場合は +$70 | $50〜120 |
 | 録画を使う場合: Azureの仮想マシン | $0.248/時 × 730時間[^az-vm]。LiveKit Cloudの代わりになる | 約$181 + ディスク、通信量、録画の保存料 |
 | 用語の認識強化（任意、層2） | $0.0064 × 2方向 × 6,000分 | 約$77 |
-| Azureバックエンド | 構成次第のため未算出 | − |
+| APIと翻訳エージェント（Azure） | Container Apps、PostgreSQLなど。内訳は[手順書](setup-azure-api.md#費用)[^az-price] | 最大 約$150（止めている間は約$36） |
 
 用語優先モード（層3）を使う通話では、Geminiの翻訳費の代わりに、音声認識$0.0064 + 音声合成 最大$0.027（2027年1月以降の単価）/分がかかります。
 2方向・6,000分で最大 約$400で、これにLLMの翻訳費が加わります。
@@ -366,6 +369,7 @@ flowchart LR
 **現在の状況:**
 
 - **段階1:** 比較プログラムを [`poc/translation`](../poc/translation/README.md) に用意済み。Geminiへの実接続は未実施。
+- **APIと翻訳エージェントのAzureへの配置:** 定義ファイルと[手順](setup-azure-api.md)を用意済み。同じCPU・メモリの上限のコンテナで通話を確認した。Azureへの作成は未実施。
 - **LiveKitの自前構築:** Azureの定義ファイルと手順を用意済み。同じ設定をPCの中で動かし、通話、録画、保存、再生、削除を確認した。Azureへの作成は未実施。
 - **段階2:** 試作のアプリとサーバーを作成済み（動かし方は [README](../README.md)）。テスト用の翻訳を使い、ブラウザ2台での通話、
   再接続、エージェント停止からの復帰、録画と字幕の保存・再生・削除を確認した。Android版はビルドでき、エミュレーターで配信した映像がブラウザの支援者に届き、録画にも残った。
@@ -390,6 +394,7 @@ flowchart LR
 - 実際のGeminiの応答で、字幕の原文と訳文が正しく対応するか（擬似サーバーでは確認済み）
 - Gemini 4 Live Translateが用語集をどの程度守るか。効果を示す情報は、第三者による小規模な試験1件のみ
 - 本物のEntra External IDでのサインインと、LiveKit Cloudへの実接続（同じ条件の模擬環境では確認済み）
+- Azure Container Appsでの動作。特に、翻訳エージェントとLiveKitの間のUDP通信の安定性と、鍵ファイルを使わないGeminiへの接続（擬似的なやり取りでは確認済み）
 - 自前構築の構成の、Azure上での動作。1台で同時に通話・録画できる数、長時間の録画
 - 監視ログの正確な保存期間と保存場所
 - Geminiの出力料金が無音中にもかかるか
@@ -416,7 +421,8 @@ flowchart LR
 [^lk-obs]: [Agent insights (LiveKit)](https://docs.livekit.io/testing/observability/insights/)、[Checklist for regional deployments (LiveKit)](https://livekit.com/blog/checklist-for-regional-deployments)
 [^lk-backup]: [Backup Egress Recordings (LiveKit)](https://kb.livekit.io/articles/6816370598-backup-egress-recordings)
 [^lk-egress]: [Self-hosting Egress (LiveKit)](https://docs.livekit.io/transport/self-hosting/egress/)
-[^az-vm]: 東日本のStandard_D4s_v5（Linux、従量課金）。第三者の料金表による: [Azure VM Pricing – Japan East](https://www.azurespeed.com/AzureVmPricing/Regions/japaneast)、[Standard_D4s_v5](https://www.azurespeed.com/AzureVmPricing/Standard_D4s_v5)
+[^az-vm]: 東日本のStandard_D4s_v5（Linux、従量課金）。[Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices) で2026-12-27に確認
+[^az-price]: [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices) で2026-12-27に確認した単価から計算
 [^entra]: [Workforce and external tenant configurations](https://learn.microsoft.com/en-us/entra/external-id/tenant-configurations)、[Identity providers for external tenants](https://learn.microsoft.com/en-us/entra/external-id/customers/concept-authentication-methods-customers)
 [^entra-price]: [External ID pricing](https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing)
 [^lk-region]: [LiveKit Pricing](https://livekit.com/pricing)、[Regions and endpoints](https://docs.livekit.io/deploy/admin/regions/endpoints/)
