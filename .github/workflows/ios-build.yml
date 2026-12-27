@@ -1,0 +1,71 @@
+# iPhone版がビルドできるかを確かめる。署名はしないので、iPhoneには入れられない
+# macOSは利用枠を多く使うため、iPhone版に関わるファイルが変わったときだけ動かす
+name: iPhone版のビルド
+
+on:
+  push:
+    paths:
+      - app/ios/**
+      - app/pubspec.yaml
+      - app/pubspec.lock
+      - .github/workflows/ios-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # 途中のコマンドの失敗も見逃さない
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      FLUTTER_VERSION: 3.50.4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Flutterを入れる
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: 部品を取り寄せる
+        working-directory: app
+        run: |
+          xcodebuild -version
+          flutter --version
+          flutter pub get --enforce-lockfile
+
+      - name: ビルドする
+        working-directory: app
+        run: flutter build ios --release --no-codesign 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: できたアプリの中身を確かめる
+        working-directory: app/build/ios/iphoneos/Runner.app
+        run: |
+          for file in PrivacyInfo.xcprivacy {en,ja,zh-Hans}.lproj/InfoPlist.strings; do test -f "$file"; done
+          value() { /usr/libexec/PlistBuddy -c "Print :$1" "${2:-Info.plist}"; }
+          test "$(value NSAppTransportSecurity:NSAllowsLocalNetworking)" = true
+          name=$(plutil -extract CFBundleDisplayName raw ja.lproj/InfoPlist.strings)
+          echo "::notice title=ビルドできました::$name / $(value CFBundleIdentifier) / iOS $(value MinimumOSVersion)以降 / $(value DTXcode) / $(du -sh . | cut -f1)"
+          ls Frameworks
+
+      # ログを開かなくても、失敗の理由が分かるようにする
+      - name: 失敗の理由を示す
+        if: failure()
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          test -f "$log" || exit 0
+          reason=$(grep -iE "error|not found|failed|undefined" "$log" | head -30 || true)
+          reason="${reason:-$(tail -30 "$log")}"
+          reason="${reason//'%'/%25}"
+          echo "::error title=ビルドの失敗::${reason//$'\n'/%0A}"
