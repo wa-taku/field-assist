@@ -45,9 +45,14 @@ PCのブラウザを使うときは、`app` フォルダで `flutter run -d chro
 1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) を入れ、次を実行します。
 
    ```sh
+   gcloud auth login
+   gcloud config set project （プロジェクトID）
+   gcloud services enable aiplatform.googleapis.com
    gcloud auth application-default login
-   gcloud services enable aiplatform.googleapis.com --project （プロジェクトID）
+   gcloud auth application-default set-quota-project （プロジェクトID）
    ```
+
+   ブラウザでのログインは2回あります。1回目はgcloudの操作用、2回目は翻訳エージェントがGeminiにつなぐための認証です。
 
 2. `server/.env` の `TRANSLATION_ENGINE` を `gemini` に、`GOOGLE_CLOUD_PROJECT` をプロジェクトIDにします。Windowsでは次の行も加えます。
 
@@ -76,7 +81,29 @@ PCのブラウザを使うときは、`app` フォルダで `flutter run -d chro
 | 現場の騒音 | 機械の音がある場所でも、聞き取られるか |
 | 長めの通話 | 30分ほど続けて、途切れや端末の発熱がないか |
 
-うまくいかないときは、`docker compose logs --tail 100 api agent livekit` の内容が手がかりになります。`.env` の中身は、チャットやメールで送らないでください。
+### 訳が出ないとき
+
+通話画面の上に出る表示で、見る場所が変わります。
+
+| 表示 | 考えられる原因 |
+|---|---|
+| 翻訳が止まっています。再接続中（一瞬「翻訳中」に変わることがある） | Geminiにつながっていない。2章の1のコマンド、`compose.gemini.yaml` の付け忘れ、`GOOGLE_CREDENTIALS_FILE` の場所を確認する |
+| 翻訳を準備中 | 翻訳エージェントが動いていない。`GOOGLE_CLOUD_PROJECT` が空でないかを確認する |
+| 翻訳中のまま、訳が出ない | つながってはいる。マイクの権限と、下のログを確認する |
+
+通話を試した後、`server` フォルダで次を実行すると、つながらなかった理由が出ます。
+
+```sh
+# Mac / Linux
+docker compose logs agent | grep -oE "(caused by|RuntimeError:).{0,200}" | tail -3
+```
+
+```powershell
+# Windows（PowerShell）
+docker compose logs agent | Select-String "(caused by|RuntimeError:).{0,200}" | ForEach-Object { $_.Matches[0].Value } | Select-Object -Last 3
+```
+
+それ以外の不具合では、`docker compose logs --tail 100 api agent livekit` の内容が手がかりになります。ログにはプロジェクトIDが含まれることがあります。`.env` と認証ファイルの中身は、チャットやメールで送らないでください。
 
 ## 4. 離れた場所で試す
 

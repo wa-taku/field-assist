@@ -30,7 +30,7 @@
 
 ### 本物の翻訳に切り替える
 
-1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) を入れ、`gcloud auth application-default login` でログインします。プロジェクトで一度だけ、`gcloud services enable aiplatform.googleapis.com` も実行します。
+1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) を入れ、[試し方の手順書](docs/trial.md#2-本物の翻訳に切り替える)の2章の1にあるコマンドを順に実行します。
 2. `.env` の `TRANSLATION_ENGINE` を `gemini` に、`GOOGLE_CLOUD_PROJECT` をプロジェクトIDにします。
 3. 設定を重ねて起動します。
 

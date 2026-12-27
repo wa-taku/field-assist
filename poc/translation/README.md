@@ -42,9 +42,12 @@ echo $GOOGLE_CLOUD_PROJECT    # プロジェクトIDが出ることを確認す�
 cd poc/translation
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-gcloud auth application-default login
 export GOOGLE_CLOUD_PROJECT=<プロジェクトID>
-gcloud services enable aiplatform.googleapis.com --project $GOOGLE_CLOUD_PROJECT
+gcloud auth login
+gcloud config set project $GOOGLE_CLOUD_PROJECT
+gcloud services enable aiplatform.googleapis.com
+gcloud auth application-default login
+gcloud auth application-default set-quota-project $GOOGLE_CLOUD_PROJECT
 ```
 
 無料枠の入力は製品改善に使われるため、AI StudioのAPIキーには対応していません。
