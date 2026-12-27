@@ -12,7 +12,7 @@ import pytest
 from aiohttp import web
 from livekit import rtc
 
-from agent import check, glossary, google_federation, interpreter, models
+from agent import check, glossary, google_federation, interpreter, models, utterances
 from agent.archive import CaptionArchive, fetch_context
 from agent.captions import Caption, CaptionBuilder, already_in, encode, same_words, tidy
 from agent.glossary import Glossary
@@ -76,7 +76,21 @@ def test_gemini_does_not_repeat_what_needs_no_translation(monkeypatch):
     monkeypatch.setenv("TRANSLATION_ENGINE", "gemini")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "p")
     model = models.create_model("en", "ja", GLOSSARY)
-    assert model._opts.echo_target_language is False and model.voice == ""
+    assert model.inner._opts.echo_target_language is False and model.inner.voice == ""
+
+
+def test_the_way_to_split_speech_is_a_setting(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_ENGINE", "gemini")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "p")
+    make = lambda: models.create_model("en", "ja", GLOSSARY)
+    assert make().detector is utterances.VoiceDetector and not make().whole
+    monkeypatch.setenv("TRANSLATION_SPLIT", "whole")
+    assert make().whole
+    monkeypatch.setenv("TRANSLATION_SPLIT", "off")
+    assert make().detector is utterances.NoDetector
+    monkeypatch.setenv("TRANSLATION_SPLIT", "x")
+    with pytest.raises(RuntimeError):
+        make()
 
 
 def builder(nearby=()):

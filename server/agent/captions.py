@@ -55,6 +55,10 @@ def tidy(text: str, language: str) -> str:
     return text
 
 
+def count_sentences(text: str) -> int:
+    return len(_END.findall(text.strip()))
+
+
 def already_in(text: str, source: str, target: str, detected: str | None = None) -> bool:
     """訳す先の言語で話した言葉か。Geminiの判定がなければ、文字の種類で見分ける。"""
     detected = (detected or "").split("-")[0].lower()
@@ -260,6 +264,27 @@ class CaptionBuilder:
             caption.translation = tidy(caption.source, self._language)
             caption.source_final = caption.translation_final = True
             self._send(caption)
+
+
+class UtteranceCaptions:
+    """発言ごとに字幕を分ける。前の発言の訳が、次の発言に付くことがない。"""
+
+    def __init__(self, make: Callable[[int], CaptionBuilder]) -> None:
+        self._make = make
+        self._builders: dict[int, CaptionBuilder] = {}
+
+    def __getitem__(self, number: int) -> CaptionBuilder:
+        if number not in self._builders:
+            self._builders[number] = self._make(number)
+            for old in sorted(self._builders)[:-6]:  # もう訳は届かない
+                del self._builders[old]
+        return self._builders[number]
+
+    def recent_words(self, *, translated: bool) -> list[str]:
+        return [w for b in self._builders.values() for w in b.recent_words(translated=translated)]
+
+    def check_missed(self) -> int:
+        return sum(b.check_missed() for b in self._builders.values())
 
 
 def encode(caption: Caption) -> str:

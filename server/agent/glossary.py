@@ -61,6 +61,9 @@ class Glossary:
             lines.append("Choose the meaning of ambiguous words and jargon that fits this call.")
         lines.append('Never drop numbers, units, negations, or conditions such as "yet", "until" '
                      'and "only".')
+        if src == "ja":  # 動詞が最後に来るので、早く訳し始めると、依頼が報告に、「外す」が「付ける」になる
+            lines.append("Japanese puts the verb at the end: wait for it before choosing the verb. "
+                         "Translate requests (…てください) as requests, never as statements.")
         lines += [
             f'Keep "{t[src]}" untranslated.' if t[src] == t[tgt]
             else f'Always translate "{t[src]}" as "{t[tgt]}".'

@@ -1,10 +1,9 @@
-"""翻訳モデル。Geminiに用語集を渡す拡張と、接続なしで動作を確認するための擬似モデル。"""
+"""翻訳モデルの選択。Geminiに用語集を渡す拡張と、接続なしで動作を確認するための擬似モデル。"""
 
 import asyncio
 import math
 import os
 from array import array
-from collections.abc import Callable
 
 from google.genai import types
 from livekit import rtc
@@ -24,13 +23,19 @@ from livekit.plugins.google.beta.gemini_translation import (
 )
 
 from .glossary import Glossary
-from .hearing import SpeechGate
+from .utterances import (
+    LoudnessDetector,
+    MakeDetector,
+    NoDetector,
+    UtteranceModel,
+    VoiceDetector,
+)
 
 LANGUAGE_CODES = {"ja": "ja", "en": "en", "zh": "zh-Hans"}
 
-# 訳の音声がこの秒数だけ途切れたら、再生が終わったとみなす。Geminiは終わりをほとんど知らせない。
-# スピーカーで聞く人のマイクは、この間も止まっている。長いと、返事の出だしが消える
-OUTPUT_PAUSE = 0.3
+# 発言の区切り方。live: 発言ごとに接続を替える / whole: さらに、話し終えてから訳し始める /
+# off: 通話の間、1つの接続で訳し続ける
+SPLITS = ("live", "whole", "off")
 
 
 class _GlossarySession(GeminiTranslationSession):
@@ -43,22 +48,14 @@ class _GlossarySession(GeminiTranslationSession):
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=self._model.voice)))
         return config
 
-    def push_audio(self, frame: rtc.AudioFrame) -> None:
-        self._model.on_audio(frame)
-        super().push_audio(frame)
-
 
 class GlossaryTranslationModel(GeminiTranslationModel):
     def __init__(self, *, instruction: str, voice: str = "", **kwargs) -> None:
         super().__init__(**kwargs)
         self.instruction, self.voice = instruction, voice
-        self.on_audio: Callable[[rtc.AudioFrame], None] = lambda _: None
 
     def session(self) -> GeminiTranslationSession:
         return _GlossarySession(self)
-
-    def audio_gate(self) -> SpeechGate:
-        return SpeechGate(OUTPUT_PAUSE)
 
 
 # ---- 擬似モデル ----
@@ -88,7 +85,7 @@ class FakeTranslationModel(TranslationModel):
                                                  output_transcription=True,
                                                  output_segmentation=True),
             target_language=target_language, source_language=source_language)
-        self.on_audio: Callable[[rtc.AudioFrame], None] = lambda _: None
+        self.count = 0  # 発言ごとに接続が替わっても、次の文へ進む
 
     def session(self) -> "_FakeSession":
         return _FakeSession(self)
@@ -103,14 +100,12 @@ class _FakeSession(TranslationModelSession):
         self._audio = aio.Chan[TranslatedAudioFrame | OutputSpeechStopped]()
         self._tasks: set[asyncio.Task] = set()
         self._loud = self._quiet = 0.0
-        self._count = 0
 
     @property
     def audio_stream(self):
         return self._audio
 
     def push_audio(self, frame: rtc.AudioFrame) -> None:
-        self.translation_model.on_audio(frame)
         samples = array("h", frame.data.tobytes())
         if not samples:
             return
@@ -128,8 +123,8 @@ class _FakeSession(TranslationModelSession):
 
     async def _reply(self) -> None:
         model = self.translation_model
-        line = _LINES[self._count % len(_LINES)]
-        self._count += 1
+        line = _LINES[model.count % len(_LINES)]
+        model.count += 1
         self.emit("input_transcript", InputTranscript(line[model.source_language], True))
         await asyncio.sleep(0.5)
         self.emit("output_transcript", OutputTranscript(line[model.target_language], False))
@@ -158,9 +153,23 @@ def engine_name() -> str:
     return engine
 
 
-def create_model(source: str, target: str, glossary: Glossary) -> TranslationModel:
+def create_model(source: str, target: str, glossary: Glossary,
+                 split: str | None = None) -> UtteranceModel:
+    split = split or os.environ.get("TRANSLATION_SPLIT", "").strip() or "live"
+    if split not in SPLITS:
+        raise RuntimeError(f"TRANSLATION_SPLIT には {'、'.join(SPLITS)} のどれかを設定してください")
+    detector: MakeDetector = VoiceDetector
     if engine_name() == "fake":
-        return FakeTranslationModel(source_language=source, target_language=target)
+        inner, detector = FakeTranslationModel(source_language=source,
+                                               target_language=target), LoudnessDetector
+    else:
+        inner = _gemini(source, target, glossary)
+    return UtteranceModel(source_language=source, target_language=target, inner=inner,
+                          detector=NoDetector if split == "off" else detector,
+                          whole=split == "whole")
+
+
+def _gemini(source: str, target: str, glossary: Glossary) -> GlossaryTranslationModel:
     return GlossaryTranslationModel(
         model=os.environ.get("TRANSLATION_MODEL", "gemini-4-live-translate"),
         target_language=LANGUAGE_CODES[target],

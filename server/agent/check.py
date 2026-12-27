@@ -1,17 +1,21 @@
-"""本物のGeminiの訳を測る。使い方は docs/trial.md の「聞き落としを測る」と「場面の効果を測る」。
+"""本物のGeminiの訳を測る。使い方は docs/trial.md の「聞き落としを測る」から「訳し方を比べる」まで。
 
 合成した声を、アプリと同じ翻訳処理に流す。実際の人の声は使わない。
 """
 
 import asyncio
+import io
 import logging
 import os
 import re
 import statistics
 import sys
 import unicodedata
-from collections.abc import Iterable
+import wave
+from collections import defaultdict
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 import numpy as np
 from google import genai
@@ -20,10 +24,12 @@ from livekit import rtc
 from livekit.agents.beta.translation import OutputSpeechStopped
 
 from . import hearing
-from .captions import Caption, CaptionBuilder, tidy
+from .captions import Caption, CaptionBuilder, UtteranceCaptions, tidy
 from .glossary import GLOSSARY, Glossary, load_scenes
 from .hearing import HearingCheck
 from .models import create_model, engine_name
+
+T = TypeVar("T")
 
 # 話す文と、その前に置く間（秒）。間の長さ、短い返事、似た出だし、数値、否定を混ぜている
 LINES = {
@@ -41,27 +47,52 @@ LINES = {
            (4, "好的。"), (4, "明白了。"), (4, "在右边。"), (5, "压力是0.35兆帕。"),
            (5, "先不要接通电源。"), (10, "请从3号开始依次拧紧螺栓。"), (1, "完成后请告诉我。")],
 }
-# 場面が分からないと訳しにくい言葉と、訳に入っているはずの言葉
+# 場面が分からないと訳しにくい発言と、訳に入っているはずの言葉（正規表現。すべてに合えば正しい）
 JARGON = {
-    "construction": [("足場を組み終わりました。", "scaffold"), ("墨出しをしてから穴を開けてください。", "mark|layout"),
-                     ("ネコを持ってきてください。", "barrow"), ("養生シートを外してください。", "protect|cover"),
-                     ("型枠をばらしてください。", "formwork|forms|shuttering")],
-    "manufacturing": [("バリを取ってください。", "burr"), ("ワークを外してください。", "work ?piece|part"),
-                      ("治具を交換してください。", "jig|fixture"),
-                      ("段取り替えをお願いします。", "change ?-?over|set ?-?up"),
-                      ("チョコ停が続いています。", "stoppage|stops")],
-    "service": [("お冷を二つお願いします。", "water"), ("三番テーブルをバッシングしてください。", "clear|bus "),
-                ("お通しを出してください。", "appetizer|starter"), ("レジを締めてください。", "clos|cash up|balance"),
-                ("中抜けの時間です。", "break|split")],
+    "construction": [
+        ("足場を組み終わりました。", ("scaffold", "assembl|complet|finish|done|built|up")),
+        ("墨出しをしてから穴を開けてください。", ("mark|layout", "drill|hole")),
+        ("ネコを持ってきてください。", ("barrow", r"\b(bring|get|fetch)\b")),
+        ("養生シートを外してください。", ("protect|cover", r"remov|\btake\b|\boff\b")),
+        ("型枠をばらしてください。", ("formwork|forms|shuttering", r"dismantl|strip|remov|\btake\b"))],
+    "manufacturing": [
+        ("バリを取ってください。", ("burr", r"remov|\btake\b|deburr")),
+        ("ワークを外してください。", ("work ?piece|part", r"remov|\btake\b|unload")),
+        ("治具を交換してください。", ("jig|fixture", "replac|chang|swap")),
+        ("段取り替えをお願いします。", ("change ?-?over|set ?-?up",)),
+        ("チョコ停が続いています。", ("stoppage|stops", "continu|keep|occur|ongoing|still"))],
+    "service": [
+        ("お冷を二つお願いします。", ("water", r"\b(two|2)\b")),
+        ("三番テーブルをバッシングしてください。", (r"clear|\bbus\b", "three|3")),
+        ("お通しを出してください。", ("appetizer|starter", "bring|serve|put out")),
+        ("レジを締めてください。", ("clos|cash up|balance|settle", "register|till|cash")),
+        ("中抜けの時間です。", ("break|split",))],
 }
 # 訳から落ちやすい条件
-CONDITIONS = [("Do not turn on the power yet.", "まだ"),
-              ("Don't open the valve until I tell you.", "まで"),
-              ("Only tighten the top two bolts.", "だけ|のみ")]
+CONDITIONS = [("Do not turn on the power yet.", ("まだ", "ない")),
+              ("Don't open the valve until I tell you.", ("まで", "ない")),
+              ("Only tighten the top two bolts.", ("だけ|のみ", "締"))]
+# 似た文が続くと、前の発言の訳になることがある
+SIMILAR = {
+    ("en", "ja"): [
+        ("Please call me Ken.", ("ケン|健|賢",)), ("Please call me Sato.", ("サトウ?|佐藤",)),
+        ("Please call me Mori.", ("モリ|森",)), ("I'll be late for the meeting.", ("会議|ミーティング", "遅")),
+        ("I'll be late for lunch.", ("昼|ランチ", "遅")), ("Open the left valve.", ("左", "開")),
+        ("Open the right valve.", ("右", "開")), ("Close the right valve.", ("右", "閉")),
+        ("Does next Tuesday work for you?", ("火曜",))],
+    ("ja", "en"): [
+        ("ケンと呼んでください。", ("Ken",)), ("佐藤と呼んでください。", ("Sato",)),
+        ("森と呼んでください。", ("Mori",)), ("会議に遅れます。", ("late", "meeting")),
+        ("昼食に遅れます。", ("late", "lunch")), ("左のバルブを開けてください。", ("left", "open")),
+        ("右のバルブを開けてください。", ("right", "open")), ("右のバルブを閉めてください。", ("right", "clos|shut")),
+        ("来週の火曜日はいかがですか。", ("Tuesday",))],
+}
+SPLIT_NAMES = {"off": "1つの接続で続ける", "live": "発言ごと", "whole": "発言ごと・話し終えてから"}
 DIRECTIONS = [("ja", "en"), ("en", "ja"), ("zh", "ja")]
 ROUNDS = 2
 # 合成に使うモデル。プロジェクトで使えないものは飛ばす
 VOICE_MODELS = ("gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-tts")
+LISTEN_MODELS = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash")  # 訳の声を文字にする
 RATE = 24000
 FRAME = RATE // 50  # 20ミリ秒
 AUDIBLE = 500  # 16bit音声で「音がある」とみなす振幅
@@ -87,6 +118,7 @@ class Result:
     audio: list[tuple[float, float]] = field(default_factory=list)  # 訳の音声が聞こえ始めた時刻と長さ
     captions: dict[str, Caption] = field(default_factory=dict)
     translated: list[tuple[float, str]] = field(default_factory=list)  # 訳文が届いた時刻と文字
+    sound: list[tuple[float, np.ndarray]] = field(default_factory=list)  # 訳の声が聞こえた時刻と音
     hiss: list[float] = field(default_factory=list)  # 訳の合間に届いた音の大きさ
     breaks: int = 0  # 音声の続きが間に合わず、途切れた回数
     unheard: int = 0
@@ -152,26 +184,55 @@ def trim(samples: np.ndarray) -> np.ndarray:
 class Voice:
     def __init__(self, client: genai.Client) -> None:
         self._client, self._models = client, list(VOICE_MODELS)
+        self._listen_models = list(LISTEN_MODELS)
         self._limit = asyncio.Semaphore(4)
 
-    async def say(self, text: str) -> np.ndarray:
+    async def _ask(self, models: list[str], request: Callable[[str], Awaitable[T]]) -> T | None:
+        """使えないモデルは飛ばし、混んでいれば待って、やり直す。"""
         async with self._limit:
             for attempt in range(6):
-                model = self._models[0]
+                model = models[0]
                 try:
-                    samples = trim(await self._request(model, text))
+                    if (answer := await request(model)) is not None:
+                        return answer
                 except errors.APIError as e:
-                    if e.code == 404 and len(self._models) > 1:
-                        if self._models[0] == model:  # ほかの文が先に切り替えていることがある
-                            self._models.pop(0)
+                    if e.code == 404 and len(models) > 1:
+                        if models[0] == model:  # ほかの文が先に切り替えていることがある
+                            models.pop(0)
                         continue
                     if e.code not in (429, 500, 503):
                         raise
                     await asyncio.sleep(2 ** attempt)
-                    continue
-                if 0.15 <= len(samples) / RATE <= 10:  # まれに、無音や長すぎる音声が返る
-                    return samples
-        raise RuntimeError(f"声を合成できませんでした: {text}")
+        return None
+
+    async def say(self, text: str) -> np.ndarray:
+        async def request(model: str) -> np.ndarray | None:
+            samples = trim(await self._request(model, text))
+            # まれに、無音や長すぎる音声が返る
+            return samples if 0.15 <= len(samples) / RATE <= 10 else None
+
+        if (samples := await self._ask(self._models, request)) is None:
+            raise RuntimeError(f"声を合成できませんでした: {text}")
+        return samples
+
+    async def listen(self, samples: np.ndarray, language: str) -> str:
+        """訳の声を文字にする。Geminiが送る訳文と、実際の声が違うことがあるため。"""
+        if not samples.size:
+            return "（声なし）"
+        data = io.BytesIO()
+        with wave.open(data, "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(RATE)
+            f.writeframes(samples.tobytes())
+
+        async def request(model: str) -> str | None:
+            response = await self._client.aio.models.generate_content(model=model, contents=[
+                types.Part.from_bytes(data=data.getvalue(), mime_type="audio/wav"),
+                f"Transcribe this {language} speech word for word. Output only the transcript."])
+            return " ".join((response.text or "").split()) or None
+
+        return await self._ask(self._listen_models, request) or "（文字にできませんでした）"
 
     async def say_all(self, texts: Iterable[str]) -> dict[str, np.ndarray]:
         texts = list(dict.fromkeys(texts))
@@ -194,7 +255,8 @@ class Voice:
 # ---- 測定 ----
 
 async def measure(source: str, target: str, lines: list[tuple[float, str]],
-                  voices: dict[str, np.ndarray], glossary: Glossary, noise: int = NOISE) -> Result:
+                  voices: dict[str, np.ndarray], glossary: Glossary, noise: int = NOISE,
+                  split: str | None = None) -> Result:
     loop, result = asyncio.get_running_loop(), Result()
     parts, at = [], 0.0
     for gap, text in lines:
@@ -206,40 +268,34 @@ async def measure(source: str, target: str, lines: list[tuple[float, str]],
     samples = np.clip(samples + np.random.default_rng(0).integers(-noise, noise + 1, len(samples)),
                       -32768, 32767).astype(np.int16)
 
-    model = create_model(source, target, glossary)
-    session = model.session()
+    model = create_model(source, target, glossary, split)
     began = loop.time()
     now = lambda: loop.time() - began
     check = HearingCheck(now)
     model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
-    builder = CaptionBuilder(key="check", speaker="", source_language=source, language=target,
-                             glossary=glossary, now=now,
-                             send=lambda c: result.captions.__setitem__(c.id, c))
-    previous = ""
+    texts = UtteranceCaptions(lambda number: CaptionBuilder(
+        key=f"check-{number}", speaker="", source_language=source, language=target,
+        glossary=glossary, now=now, send=lambda c: result.captions.__setitem__(c.id, c)))
+    heard, translated = defaultdict(str), defaultdict(str)  # 発言ごとの、いまの区切りの文字
 
-    def on_heard(event) -> None:
-        nonlocal previous
+    def on_heard(number: int, text: str, final: bool, language: str | None) -> None:
         check.on_transcript()
-        builder.on_source(event.text, event.is_final, event.language)
-        if event.text.startswith(previous):
-            result.heard.append((now(), tidy(event.text[len(previous):], source)))
-        previous = "" if event.is_final else event.text
+        texts[number].on_source(text, final, language)
+        if text.startswith(heard[number]):
+            result.heard.append((now(), tidy(text[len(heard[number]):], source)))
+        heard[number] = "" if final else text
 
-    translation = ""
-
-    def on_translated(event) -> None:
-        nonlocal translation
-        translation += event.text
-        result.translated.append((now(), event.text))
-        builder.on_translation(translation, event.is_final)
-        if event.is_final:
-            translation = ""
+    def on_translated(number: int, text: str, final: bool) -> None:
+        texts[number].on_translation(text, final)
+        added = text[len(translated[number]):]
+        result.translated.append((now(), added if translated[number] else f" {added}"))
+        translated[number] = "" if final else text
 
     def on_error(event) -> None:
         result.error = f"{type(event.error).__name__}: {event.error}"
 
-    session.on("input_transcript", on_heard)
-    session.on("output_transcript", on_translated)
+    model.on_source, model.on_translation = on_heard, on_translated
+    session = model.session()
     session.on("error", on_error)
 
     async def listen() -> None:
@@ -250,7 +306,9 @@ async def measure(source: str, target: str, lines: list[tuple[float, str]],
                 continue
             start = max(now(), ends)
             seconds = event.frame.duration
-            loud = np.abs(np.frombuffer(event.frame.data, np.int16).astype(np.int32)).max() > AUDIBLE
+            samples = np.frombuffer(event.frame.data, np.int16)
+            loud = np.abs(samples.astype(np.int32)).max() > AUDIBLE
+            result.sound.append((start, samples.copy()))
             result.breaks += loud and was_loud and 0.02 < start - ends < 0.5
             was_loud = loud
             if not loud:
@@ -271,7 +329,7 @@ async def measure(source: str, target: str, lines: list[tuple[float, str]],
             frame = rtc.AudioFrame(samples[i: i + FRAME].tobytes(), RATE, 1, FRAME)
             session.push_audio(frame)
             if i % RATE == 0:
-                builder.check_missed()
+                texts.check_missed()
                 result.unheard += bool(check.take_unheard())
     finally:
         await session.aclose()
@@ -316,26 +374,60 @@ def _sound(r: Result) -> str:
     return f"音の途切れ {r.breaks}回、訳の合間の雑音 {level}"
 
 
+def _until(r: Result, i: int) -> float:
+    """i番目の発言の訳とみなす、時刻の終わり。発言の間を長く空けてあるので、時刻で分けられる。"""
+    return r.lines[i + 1].start if i + 1 < len(r.lines) else float("inf")
+
+
 def _said_for(r: Result, i: int) -> str:
-    """i番目の発言の訳。発言の間を長く空けてあるので、届いた時刻で分けられる。"""
-    until = r.lines[i + 1].start if i + 1 < len(r.lines) else float("inf")
-    text = "".join(t for at, t in r.translated if r.lines[i].start < at <= until)
-    return " ".join(text.split())
+    return " ".join("".join(
+        t for at, t in r.translated if r.lines[i].start < at <= _until(r, i)).split())
 
 
-def compare(expected: list[tuple[str, str]], results: dict[str, Result]) -> str:
-    """同じ発言の訳を、条件ごとに並べる。"""
-    out, right = [], dict.fromkeys(results, 0)
-    for i, (text, pattern) in enumerate(expected):
+def _sound_for(r: Result, i: int) -> np.ndarray:
+    parts = [x for at, x in r.sound if r.lines[i].start < at <= _until(r, i)]
+    return trim(np.concatenate(parts)) if parts else np.zeros(0, np.int16)
+
+
+def is_right(text: str, patterns: Iterable[str], said: str) -> bool:
+    """必要な言葉がそろい、依頼が報告に変わっていないか。"""
+    if re.search("ください|お願いします", text) and re.match(r"\W*(I|we|you|he|she|they)\b", said, re.I):
+        return False
+    return all(re.search(p, said, re.IGNORECASE) for p in patterns)
+
+
+def compare(expected: list[tuple[str, tuple[str, ...]]], results: dict[str, Result],
+            voices: dict[str, list[str]] | None = None) -> str:
+    """同じ発言の訳を、条件ごとに並べる。voicesは、訳の声を文字にしたもの。"""
+    out, right, spoken = [], dict.fromkeys(results, 0), dict.fromkeys(results, 0)
+    for i, (text, patterns) in enumerate(expected):
         out.append(f"  {text}")
         for name, r in results.items():
             said = "" if r.failed else _said_for(r, i)
-            found = bool(re.search(pattern, said, re.IGNORECASE))
-            right[name] += found
-            out.append(f"    {'○' if found else '×'} {name}: {said or '（訳なし）'}")
-    errors = [f"  エラー（{name}）: {r.error[:300]}" for name, r in results.items() if r.error]
-    return "\n".join([*out, "  正しい言葉が入った数: " + "、".join(
-        f"{name} {n}/{len(expected)}" for name, n in right.items()), *errors])
+            ok = is_right(text, patterns, said)
+            right[name] += ok
+            line = f"    {'○' if ok else '×'} {name}: {said or '（訳なし）'}"
+            if voices:
+                ok = is_right(text, patterns, voices[name][i])
+                spoken[name] += ok
+                line += f"  声{'○' if ok else '×'} {voices[name][i]}"
+            out.append(line)
+    out.append("  正しい訳の数:")
+    for name, r in results.items():
+        times = delays(r)
+        out.append(f"    {name}: {right[name]}/{len(expected)}"
+                   + (f"、声 {spoken[name]}/{len(expected)}" if voices else "")
+                   + (f"、訳が聞こえるまで {statistics.median(times):.1f}秒（最長{max(times):.1f}秒）"
+                      if times else ""))
+    return "\n".join([*out, *(f"  エラー（{name}）: {r.error[:300]}"
+                              for name, r in results.items() if r.error)])
+
+
+def _echoed(r: Result) -> str:
+    if r.failed and r.error:
+        return f"  つながりませんでした: {r.error[:300]}"
+    return (f"  返ってきた声 {sum(s for _, s in r.audio):.1f}秒（0秒が正しい）、"
+            f"文字になった発言 {sum(x.heard >= 0.5 for x in r.lines)}/{len(r.lines)}、{_sound(r)}")
 
 
 def _hide(text: str) -> str:
@@ -352,12 +444,11 @@ async def check_scenes(voice: Voice) -> None:
     settings = {"指定なし": lambda scene: plain,
                 "場面だけ": lambda scene: plain.with_setting(scenes[scene]["setting"]),
                 "場面と用語": lambda scene: Glossary.load(GLOSSARY, scene)}
-    spaced = lambda expected: [(2 if i == 0 else 6, t) for i, (t, _) in enumerate(expected)]
     print("翻訳しています（約1分）…", flush=True)
     *jargon, conditions, echo = await asyncio.gather(
-        *(measure("ja", "en", spaced(lines), voices, choose(scene))
+        *(measure("ja", "en", _spaced(lines, 6), voices, choose(scene))
           for scene, lines in JARGON.items() for choose in settings.values()),
-        measure("en", "ja", spaced(CONDITIONS), voices, plain),
+        measure("en", "ja", _spaced(CONDITIONS, 6), voices, plain),
         # 日本語へ訳す側に日本語を流す。相手のマイクが、こちらの声を拾ったときと同じ
         measure("en", "ja", LINES["ja"], voices, plain, noise=ROOM_NOISE))
     found = iter(jargon)
@@ -366,11 +457,43 @@ async def check_scenes(voice: Voice) -> None:
         out += [f"\n===== {scenes[scene]['names']['ja']}（ja → en） =====",
                 compare(lines, {name: next(found) for name in settings})]
     out += ["\n===== 条件の言葉（en → ja） =====", compare(CONDITIONS, {"訳": conditions}),
-            "\n===== 復唱しないか =====",
-            f"  つながりませんでした: {echo.error[:300]}" if echo.failed and echo.error else
-            f"  返ってきた声 {sum(s for _, s in echo.audio):.1f}秒（0秒が正しい）、"
-            f"文字になった発言 {sum(x.heard >= 0.5 for x in echo.lines)}/{len(echo.lines)}、{_sound(echo)}"]
+            "\n===== 復唱しないか =====", _echoed(echo)]
     print(_hide("\n".join(out)))
+
+
+async def check_splits(voice: Voice) -> None:
+    """発言の区切り方で、訳の正しさと速さがどう変わるかを比べる。"""
+    voices = await voice.say_all([*(t for lines in SIMILAR.values() for t, _ in lines),
+                                  *(t for lines in JARGON.values() for t, _ in lines),
+                                  *(t for _, t in LINES["ja"])])
+    plain = Glossary.load(GLOSSARY)
+    print("翻訳しています（約1分半）…", flush=True)
+    similar = [(pair, split) for pair in SIMILAR for split in SPLIT_NAMES]
+    jargon = [(scene, split) for scene in JARGON for split in ("live", "whole")]
+    *results, echo = await asyncio.gather(
+        *(measure(*pair, _spaced(SIMILAR[pair], 5), voices, plain, split=split)
+          for pair, split in similar),
+        *(measure("ja", "en", _spaced(JARGON[scene], 6), voices, Glossary.load(GLOSSARY, scene),
+                  split=split) for scene, split in jargon),
+        measure("en", "ja", LINES["ja"], voices, plain, noise=ROOM_NOISE))
+    found = dict(zip([*similar, *jargon], results))
+    print("訳の声を確かめています…", flush=True)
+    names = {"ja": "Japanese", "en": "English"}
+    out = []
+    for (source, target), lines in SIMILAR.items():
+        runs = {name: found[(source, target), split] for split, name in SPLIT_NAMES.items()}
+        spoken = {name: await asyncio.gather(*(
+            voice.listen(_sound_for(r, i), names[target]) for i in range(len(lines))))
+            for name, r in runs.items()}
+        out += [f"\n===== 似た文が続くとき（{source} → {target}） =====", compare(lines, runs, spoken)]
+    for scene, lines in JARGON.items():
+        out += [f"\n===== 現場の言葉（{scene}、ja → en） =====", compare(lines, {
+            SPLIT_NAMES[split]: found[scene, split] for split in ("live", "whole")})]
+    print(_hide("\n".join([*out, "\n===== 復唱しないか =====", _echoed(echo)])))
+
+
+def _spaced(expected: list[tuple[str, tuple[str, ...]]], gap: float) -> list[tuple[float, str]]:
+    return [(2 if i == 0 else gap, text) for i, (text, _) in enumerate(expected)]
 
 
 async def main() -> None:
@@ -382,6 +505,8 @@ async def main() -> None:
     print("声を合成しています…", flush=True)
     if sys.argv[1:] == ["scene"]:
         return await check_scenes(voice)
+    if sys.argv[1:] == ["split"]:
+        return await check_splits(voice)
     voices = await voice.say_all(text for source, _ in DIRECTIONS for _, text in LINES[source])
     results: list[list[Result]] = [[] for _ in DIRECTIONS]
     for n in range(ROUNDS):
