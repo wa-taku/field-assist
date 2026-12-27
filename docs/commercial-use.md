@@ -41,13 +41,15 @@ Apache License 2.0は、LiveKitの名前やロゴを使う権利を与えてい�
 |---|---|---|
 | サーバーのPython部品 | 97 | Apache、MIT、BSDなど。例外は、上のpsycopg（3個）とLiveKitの音声モデル、MPL 2.0のcertifi（変更せずに使うので問題になりにくい） |
 | アプリのFlutter部品 | 110 | MIT、BSD、Apache。MPL 2.0の2つはLinux用で、スマートフォンのアプリには入らない |
+| LiveKitの部品（`livekit_ffi`）に組み込まれたRustの部品 | 46 | MIT、Apache。MPL 2.0の `uniffi_core` だけは、入手先をライセンス画面に載せた。変更せずに使うので、アプリのソースコードを公開する必要はない見込み |
 | アプリのAndroid固有の部品 | 116 | Apache、BSD |
 | コンテナ | 7 | LiveKit、録画サーバー、Valkey、PostgreSQL、Caddy、Azurite、Python |
 
 - **AGPLだけの部品はありません。** AGPLは、サービスとして提供するだけでもソースコードの公開を求める条件です。
 - サーバーのPython部品に、公表済みの脆弱性は見つかりませんでした（`pip-audit`）。アプリとコンテナは調べていません。
 - コンテナの中のOSの部品は、AGPLの有無と、録画サーバーの動画・音声の部品だけを調べました。
-- iOS固有の部品で、ほかにないのはAppAuth for iOS（サインイン、Apache 2.0）だけです。映像と音声の部品（WebRTC）はAndroidと共通です。ライセンスは検索結果の抜粋で確かめました。iPhone版を初めてビルドしたときに、入った部品と照らし合わせます。
+- iOS固有の部品で、ほかにないのはAppAuth for iOS（サインイン、Apache 2.0）だけです。映像と音声の部品（WebRTC）はAndroidと共通です。ライセンスは検索結果の抜粋で確かめました。ビルドしたiPhone版に入っていた部品（Flutter、WebRTC、livekit_ffi、objective_c）は、どれもライセンス画面に載っています。
+- Rustの部品は、Android版のプログラムの中に残っている名前から調べました。名前が残らない部品は見落としている可能性があるので、公開前に、LiveKitの配布元の一覧と照らし合わせてください。
 
 ## ライセンスの表示を直すとき
 

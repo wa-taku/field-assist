@@ -72,7 +72,7 @@ flutter run
 ```
 
 - **Android**：Android Studioを入れ、USBデバッグを有効にした端末をつなぎます。ほかの端末に配るAPKは、`flutter build apk --release` で作れます（試験用の署名のため、ストアには出せません）。
-- **iPhone**：MacとXcodeが必要です。手順は [docs/setup-ios.md](docs/setup-ios.md) にあります。まだビルドを確かめていません。
+- **iPhone**：MacとXcodeが必要です。手順は [docs/setup-ios.md](docs/setup-ios.md) にあります。ビルドできることは、GitHub Actionsで確かめています。
 - **ブラウザ**：`flutter run -d chrome --web-port 8080`
 
 最初に開いたとき、接続先の「クラウド」か「ローカル」を選びます。手元のPCのサーバーなら「ローカル」を選び、URL（`http://` + `HOST_IP` + `:8000`）を入れて「接続する」を押し、名前と `.env` の `ACCESS_CODE` でサインインします。2台でサインインし、片方で「配信する」、もう片方で「配信を見る」を選びます。接続先は、後から設定の画面で切り替えられます。
