@@ -15,7 +15,7 @@
 |---|---|---|
 | 使う場面 | 離れた場所どうしの通話、本番 | 開発、同じWi-Fiでの試験 |
 | サーバーの設定 | `infra/app/settings.auto.tfvars` | `server/.env` |
-| 動かし方 | [Terraform](setup-terraform.md)と[CI/CD](ci-cd.md)。一度試すだけなら[Bicep](setup-azure-api.md) | `docker compose up --build`（[試し方](trial.md)） |
+| 動かし方 | [Terraform](setup-terraform.md)と[CI/CD](ci-cd.md) | `docker compose up --build`（[試し方](trial.md)） |
 | 必要なソフト | なし。ブラウザのCloud ShellとGitHubで作業する | Rancher Desktop（[Docker Desktopは不要](trial.md#5-docker-desktopを使えないとき)） |
 | 映像と音声の中継 | LiveKit Cloud、または自社のAzure | PCの中のLiveKit。LiveKit Cloudも選べる |
 | Geminiの認証 | 鍵ファイルなし | gcloudでログインした人の認証ファイル |
@@ -49,7 +49,7 @@ flutter build apk --release --dart-define=CLOUD_API_URL=https://（APIのURL）
 | 録画 | できない（国外に一時保存されうるため） | できる | できる |
 | 経路を日本に限る | Scaleプラン（約$500/月[^lk-price]）で、日本に固定する申請ができる[^lk-region] | 東日本だけ | 東日本だけ |
 | 1台が落ちたとき | 自動で別のサーバーに替わる | **すべての通話が切れる** | そのサーバーの通話だけが切れ、つなぎ直せる |
-| 準備 | 登録だけ | [手順書](setup-azure-livekit.md)あり | 未作成 |
+| 準備 | 登録だけ | [手順書](setup-terraform.md#6-録画を使うとき)あり | 未作成 |
 
 録画を本番で使うなら、自社のAzureを複数台にする作業が要ります。1つの通話は1台の中に収まるので、台数を増やすと、同時に行える通話の数が増えます[^lk-multi]。
 
@@ -78,7 +78,7 @@ flutter build apk --release --dart-define=CLOUD_API_URL=https://（APIのURL）
 | **3. 本番**（1日1,000通話、各30分） | 混む時間に約125組 | 750本 | 25台 | 約$1,900/月 | 1日 約$2,200 |
 | 参考：同時に1,000組 | 1,000組 | 6,000本 | 200台 | 約$15,000/月 | 1時間 約$4,400 |
 
-翻訳サーバーの費用は、[手順書の費用](setup-azure-api.md#費用)と同じ単価で、つけたままにした場合です。1台が落ちても足りるように、実際には1〜2割多く用意します。費用の大半は翻訳です。
+翻訳サーバーの費用は、[手順書の費用](setup-terraform.md#費用)と同じ単価で、つけたままにした場合です。1台が落ちても足りるように、実際には1〜2割多く用意します。費用の大半は翻訳です。
 
 台数は `infra/app/settings.auto.tfvars` の `agent_replicas` と `api_replicas` で変えます。100台を超えるときは、設定ファイルと、Azureの1か所あたりの上限を見直します。
 

@@ -9,10 +9,9 @@
 | `app/` | スマートフォンアプリ（Flutter）。配信者と支援者で共通 |
 | `server/api/` | 配信、録画と字幕の履歴、サインインを扱うAPI |
 | `server/agent/` | 音声を翻訳するエージェント |
-| `infra/` | Azure東日本に一式を作るTerraformのコード。手順は [docs/setup-terraform.md](docs/setup-terraform.md) |
+| `infra/` | Azure東日本にサーバー一式を作るTerraformのコード。手順は [docs/setup-terraform.md](docs/setup-terraform.md) |
 | `ci/`、`.github/workflows/`、`azure-pipelines.yml` | テストとAzureへの反映（CI/CD）。手順は [docs/ci-cd.md](docs/ci-cd.md) |
-| `server/azure/` | Terraformを使わずに、APIと翻訳エージェントをAzure東日本に作るための設定（Bicep） |
-| `server/livekit/` | LiveKitと録画サーバーを、Azure東日本で動かすための設定。Terraformからも使う |
+| `server/livekit/` | LiveKitと録画サーバーを、自社のVMで動かすための設定。Terraformが読み込む |
 | `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md) |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
@@ -49,7 +48,7 @@
 2. プロジェクトの設定で、**エージェントの監視機能（Agent observability）を無効にします。** 有効のままだと、録音や字幕が国外に保存されることがあります（エージェントのコードでも止めています）。
 3. `.env` の `COMPOSE_PROFILES`、`HOST_IP`、`LIVEKIT_API_SECRET` を消し、Cloudの `LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET` を入れて起動し直します。
 
-Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2秒ごとに様子を見に行くので、そのまま動きます。ただし、APIはPCの中にあるので、アプリを使えるのは同じWi-Fiの中だけです。離れた場所から使うには、[APIと翻訳エージェントをAzureに置きます](docs/setup-azure-api.md)。
+Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2秒ごとに様子を見に行くので、そのまま動きます。ただし、APIはPCの中にあるので、アプリを使えるのは同じWi-Fiの中だけです。離れた場所から使うには、[APIと翻訳エージェントをAzureに置きます](docs/setup-terraform.md)。
 
 ### 録画を使う
 
@@ -57,7 +56,7 @@ Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2�
 
 | LiveKitを動かす場所 | 録画の保存先 | 設定 |
 |---|---|---|
-| Azure東日本（本番） | Azure Blob Storage（東日本） | [docs/setup-azure-livekit.md](docs/setup-azure-livekit.md) の手順で、まとめて作る |
+| Azure東日本（本番） | Azure Blob Storage（東日本） | [Terraformの手順](docs/setup-terraform.md#6-録画を使うとき)で、まとめて作る |
 | このPC（試用） | このPCの中 | `.env.example` の「録画の保存先」のBに従う。録画サーバーのイメージは約4GB |
 | LiveKit Cloud | − | 録画できない |
 
@@ -104,7 +103,7 @@ TEST_DATABASE_URL=postgresql://... python -m pytest
 
 ## 公開する前に必要なこと
 
-PCで動かす構成は、手元で試すためのものです。離れた場所から試すときは、Azure東日本に置きます。続けて使うなら[Terraformの手順](docs/setup-terraform.md)、一度試すだけなら[Bicepの手順](docs/setup-azure-api.md)が簡単です。社外の人に使ってもらう前に、少なくとも次が必要です。
+PCで動かす構成は、手元で試すためのものです。離れた場所から試すときは、[Terraformの手順](docs/setup-terraform.md)でAzure東日本に置きます。社外の人に使ってもらう前に、少なくとも次が必要です。
 
 - **OSSのライセンス**：特許料の確認など、残りの対応を [docs/commercial-use.md](docs/commercial-use.md) にまとめています。
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。

@@ -1,4 +1,4 @@
-# LiveKitと録画サーバーを、自社のAzure（日本）で動かす。main.bicep が、作ったVMに置いて起動する
+# LiveKitと録画サーバーを、自社のAzure（日本）で動かす。infra/app が、作ったVMに置いて起動する
 #
 # 録画中の一時ファイルは、egress の中（/home/egress/tmp）だけに置かれる。保存先に送ると消え、
 # 起動し直したときにも消える

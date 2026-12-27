@@ -43,7 +43,9 @@
 
 ## 5. サーバーに設定する
 
-`server/.env` の `ACCESS_CODE` と `SESSION_SECRET` を消し、次を入れて起動し直します。
+**Azureで動かしているとき**は、下の値を `infra/app/settings.auto.tfvars` の `entra` に入れます（[手順](setup-terraform.md#external-idに切り替える)）。上から順に `tenant_subdomain`、`tenant_id`、`api_client_id`、`app_client_id` です。
+
+**PCで動かしているとき**は、`server/.env` の `ACCESS_CODE` と `SESSION_SECRET` を消し、次を入れて起動し直します。
 
 | 変数 | 値 |
 |---|---|

@@ -391,7 +391,7 @@ Gemini APIに替えても、無制限にはなりません（Gemini APIの値は
 | 固定費 | $50/月 | 仮想マシン 約$181/月[^az-vm]。使わない間は止められる |
 | 使う時期 | 通話と翻訳の試験 | 録画を使い始めるとき |
 
-自前構築の設定と手順は [setup-azure-livekit.md](setup-azure-livekit.md) にあります。仮想マシン1台に、LiveKit、録画サーバー（4コア・4GB以上が推奨[^lk-egress]）、
+自前構築の設定と手順は [Terraformの手順書](setup-terraform.md#6-録画を使うとき) にあります。仮想マシン1台に、LiveKit、録画サーバー（4コア・4GB以上が推奨[^lk-egress]）、
 両者の連絡に使うValkey（Redisと同じ使い方ができるOSS）、証明書を自動取得するCaddyを置きます。リージョンは日本以外を選べません。
 
 アプリはどちらでも同じものを使え、サーバーの設定を変えるだけで移れます。録画サーバーだけを自前にしてLiveKit Cloudと組み合わせる方法は、
@@ -469,7 +469,7 @@ flowchart LR
 | LiveKit Cloud（Shipプラン） | 基本$50。エージェントもCloudに置く場合は +$70 | $50〜120 |
 | 録画を使う場合: Azureの仮想マシン | $0.248/時 × 730時間[^az-vm]。LiveKit Cloudの代わりになる | 約$181 + ディスク、通信量、録画の保存料 |
 | 用語の認識強化（任意、層2） | $0.0064 × 2方向 × 6,000分 | 約$77 |
-| APIと翻訳エージェント（Azure） | Container Apps、PostgreSQLなど。内訳は[手順書](setup-azure-api.md#費用)[^az-price] | 最大 約$150（止めている間は約$36） |
+| APIと翻訳エージェント（Azure） | Container Apps、PostgreSQLなど。内訳は[手順書](setup-terraform.md#費用)[^az-price] | 最大 約$150（止めている間は約$36） |
 
 用語優先モード（層3）を使う通話では、Geminiの翻訳費の代わりに、音声認識$0.0064 + 音声合成 最大$0.027（2027年1月以降の単価）/分がかかります。
 2方向・6,000分で最大 約$400で、これにLLMの翻訳費が加わります。
@@ -492,7 +492,7 @@ flowchart LR
 **現在の状況:**
 
 - **段階1:** 比較プログラムを [`poc/translation`](../poc/translation/README.md) に用意済み。Geminiへの実接続は未実施。
-- **APIと翻訳エージェントのAzureへの配置:** [Terraform](setup-terraform.md)、[CI/CD](ci-cd.md)、[Bicep](setup-azure-api.md)を用意済み。同じCPU・メモリの上限のコンテナで通話を確認した。Azureへの作成は未実施。
+- **APIと翻訳エージェントのAzureへの配置:** [Terraform](setup-terraform.md)と[CI/CD](ci-cd.md)を用意済み。同じCPU・メモリの上限のコンテナで通話を確認した。Azureへの作成は未実施。
 - **クラウドへの移行:** 置き場所、台数、進め方を [cloud-migration.md](cloud-migration.md) にまとめた。サーバーは手元のPCとAzureの両方で動き、アプリの設定で切り替えられる。
 - **LiveKitの自前構築:** Azureの定義ファイルと手順を用意済み。同じ設定をPCの中で動かし、通話、録画、保存、再生、削除を確認した。Azureへの作成は未実施。
 - **段階2:** 試作のアプリとサーバーを作成済み（動かし方は [README](../README.md)）。テスト用の翻訳を使い、ブラウザ2台での通話、

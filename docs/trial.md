@@ -272,7 +272,7 @@ docker compose run --rm --build --no-deps agent python -m agent.check split
 
 ## 4. 離れた場所で試す
 
-この構成は、PCと同じWi-Fiの中でだけ使えます。モバイル回線や別の拠点から試すには、LiveKit Cloudを使い、APIと翻訳エージェントもAzure東日本に置きます。手順は [setup-azure-api.md](setup-azure-api.md) にあります。
+この構成は、PCと同じWi-Fiの中でだけ使えます。モバイル回線や別の拠点から試すには、LiveKit Cloudを使い、APIと翻訳エージェントもAzure東日本に置きます。手順は [setup-terraform.md](setup-terraform.md) にあります。
 
 ## 5. Docker Desktopを使えないとき
 
@@ -280,7 +280,7 @@ Docker Desktopは、従業員250人以上、または年間売上1,000万ドル�
 
 | 方法 | 向いている場合 | 必要なもの |
 |---|---|---|
-| **A. Azureに置く** | 会社のPCに何も入れられない。離れた場所とも試したい | Azureの契約とLiveKit Cloud。手順は [setup-azure-api.md](setup-azure-api.md)。作業はブラウザのCloud Shellで済む |
+| **A. Azureに置く** | 会社のPCに何も入れられない。離れた場所とも試したい | Azureの契約とLiveKit Cloud。手順は [setup-terraform.md](setup-terraform.md)。作業はブラウザのCloud Shellで済む |
 | **B. Rancher Desktop** | 会社のPCで動かしたい | Windows 11（WSLを使う）か、macOS 13以降（Apple SiliconでもIntelでもよい）。入れるときの管理者権限[^rancher-install]。メモリ8GB・CPU 4コア以上を推奨 |
 
 Rancher Desktopは無料で、会社でも使えます（Apache License 2.0）[^rancher-license]。Docker Desktopとは同時に動かせないので、先に終了しておきます。入れた後は、この手順書の `docker` と `docker compose` のコマンドをそのまま使えます。
