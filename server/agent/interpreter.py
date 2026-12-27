@@ -16,7 +16,7 @@ from .archive import CaptionArchive
 from .captions import CaptionBuilder, UtteranceCaptions
 from .glossary import Glossary
 from .hearing import HearingCheck
-from .pickup import Nearby
+from .pickup import PlayedVoices
 from .utterances import OUTPUT_PAUSE, UtteranceModel
 
 log = logging.getLogger("interpreter")
@@ -25,6 +25,7 @@ LANGUAGES = ("ja", "en", "zh")
 RETRY_SECONDS = (2, 5, 10, 30)
 LISTEN_CHECK_SECONDS = 2
 MISSED_CHECK_SECONDS = 1
+OVERLAP_MARGIN = 0.5
 VOICE_TOPIC = "voice"  # 翻訳音声の再生の開始と終了を知らせる
 
 
@@ -70,7 +71,7 @@ class Interpreter:
         self._waiting: set[Pair] = set()  # 失敗後、再試行を待っている組
         self._playing: dict[Pair, float] = {}  # 流れている訳と、その開始時刻
         self._played: deque[tuple[float, float]] = deque(maxlen=20)  # 最近流れた訳の、開始と終了
-        self._nearby = Nearby(asyncio.get_running_loop().time)
+        self._voices = PlayedVoices()
         self._changed = asyncio.Event()
         self._tasks: set[asyncio.Task] = set()
         self._session_count = 0
@@ -172,7 +173,7 @@ class Interpreter:
         """話した人のマイクが拾うかもしれない音。ほかの人の声と、流れた訳。"""
         now = asyncio.get_running_loop().time()
         return [*(s for p, (_, check) in self._checks.items() if p.speaker != speaker
-                  for s in check.spoken),
+                  for s in check.recent()),
                 *self._played, *((start, now) for start in self._playing.values())]
 
     def _words_in(self, language: str) -> list[str]:
@@ -230,14 +231,16 @@ class Interpreter:
         check = HearingCheck(now)
         model = self._create_model(pair.source, pair.target, self._glossary)
 
-        def on_audio(frame: rtc.AudioFrame) -> None:
-            check.on_audio(frame.duration, hearing.loudness(frame))
-            self._nearby.on_mic(pair.speaker, frame)
-
-        def on_picked_up(alike: float) -> None:
+        def on_picked_up(reason: str) -> None:
             check.on_transcript()  # 本人は話していないので、「もう一度」とは知らせない
-            log.info("ignored a sound picked up by the microphone: %s -> %s (%.2f)",
-                     pair.source, pair.target, alike)
+            log.info("ignored a sound picked up by the microphone: %s -> %s (%s)",
+                     pair.source, pair.target, reason)
+
+        def overlapped(start: float, end: float) -> bool:
+            # 端末ごとに届く時刻が少し違うので、余裕を持たせる
+            return hearing.overlaps((start, end), [
+                (s - OVERLAP_MARGIN, e + OVERLAP_MARGIN)
+                for s, e in self._other_sounds(pair.speaker)])
 
         def on_heard(number: int, text: str, final: bool, language: str | None) -> None:
             check.on_transcript()
@@ -247,11 +250,11 @@ class Interpreter:
             self._failures.pop(pair, None)  # 訳が出たので、次に失敗しても短い間隔から再試行する
             texts[number].on_translation(text, final)
 
-        model.on_audio, model.on_picked_up = on_audio, on_picked_up
+        model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
+        model.on_picked_up, model.overlapped = on_picked_up, overlapped
         model.on_source, model.on_translation = on_heard, on_translated
-        model.on_voice = lambda frame, at: self._nearby.on_voice(
-            pair.speaker, pair.target, frame, at)
-        model.likeness = lambda sound: self._nearby.likeness(pair.speaker, sound)
+        model.on_voice = lambda frame, at: self._voices.add(pair.speaker, pair.target, frame, at)
+        model.likeness, model.voices_end = self._voices.likeness, self._voices.end
         session = TranslationSession(model=model, output_segment_timeout=OUTPUT_PAUSE)
 
         def on_close(_) -> None:

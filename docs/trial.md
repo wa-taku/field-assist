@@ -134,18 +134,23 @@ docker compose logs agent | Select-String "translator version [0-9.-]*" | ForEac
 
 ### 話していない言葉が出るとき
 
-マイクが拾った小さな音を、Geminiが別の言葉として文字にすることがあります。訳の声を拾ったものは、流した訳と音を比べて捨てています。相手の生の声を拾ったものは、訳す先の言語として文字になったときだけ、字幕を消します。それ以外は、話した本人の声と区別できないので残ります。**同じ部屋で試すときは、2人ともイヤホンを使ってください。** 生の声を拾わないように、離れて座るとさらに減ります。
+マイクが拾った小さな音を、Geminiが別の言葉として文字にすることがあります。次のものは、訳も字幕も出しません。
 
-捨てた回数は、次のコマンドで分かります（話した内容は残りません）。本人の声が消えているようなら、出てきた行を手がかりにします。
+- スピーカーから出た訳を拾ったもの（流した訳と音を比べて見分ける）
+- 相手の言語で聞こえた言葉のうち、ほかの人の声や訳と時刻が重なるもの
+
+相手の生の声を拾い、それが話した人自身の言語の言葉になった場合は、本人の声と区別できないので残ります。**同じ部屋で試すときは、2人ともイヤホンを使い、離れて座ってください。**
+
+捨てた理由と回数は、次のコマンドで分かります（話した内容は残りません）。`showing words already in` は、相手の言語で聞こえた言葉を、本人のものとみなして字幕に出した記録です。
 
 ```sh
 # Mac / Linux
-docker compose logs agent | grep -oE "ignored a sound[^\"]*"
+docker compose logs agent | grep -oE "(ignored a sound|showing words already)[^\"]*"
 ```
 
 ```powershell
 # Windows（PowerShell。動作は未確認）
-docker compose logs agent | Select-String 'ignored a sound[^"]*' | ForEach-Object { $_.Matches[0].Value }
+docker compose logs agent | Select-String '(ignored a sound|showing words already)[^"]*' | ForEach-Object { $_.Matches[0].Value }
 ```
 
 ### 名前が違って聞き取られるとき
@@ -156,7 +161,11 @@ docker compose logs agent | Select-String 'ignored a sound[^"]*' | ForEach-Objec
 
 似た文を続けて話すと、Geminiが前の発言の訳を繰り返したり、名前を前のものに置き換えたりすることがあります。同じ接続の中で、前の発言を覚えているためです。いまは発言ごとに新しい接続を使い、前の発言が影響しないようにしています。0.7秒ほど黙ると、1つの発言が終わったとみなします。
 
-まだ起きるときや、依頼が「〜しました」と訳されるときは、下の「[訳し方を比べる](#訳し方を比べる)」の結果を見て、`.env` の `TRANSLATION_SPLIT` を変えてください。
+依頼が「〜しました」と訳されることが多いときは、`.env` に `TRANSLATION_SPLIT=whole` と書いて起動し直すと、話し終えてから訳し始めます。訳は1〜2秒遅くなります。
+
+### 訳が抜け、ログに `RESOURCE_EXHAUSTED` と出るとき
+
+Geminiに同時に開ける接続の数を超えています。上限は、Google Cloudのプロジェクトごとに決まっています。1つの通話で、話していない間は2本、2人が続けて話すと6本ほど使います。断られた発言は自動でやり直しますが、混雑が続くと抜けます。Google Cloudの画面の「IAMと管理」→「割り当てとシステム上限」で上限を確かめ、足りなければ引き上げを申請してください。
 
 ### 雑音や自分の声が聞こえるとき
 
@@ -214,7 +223,7 @@ docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps
 docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps agent python -m agent.check scene
 ```
 
-2分ほどで終わります。○は、必要な言葉がそろい、依頼が報告に変わっていない訳です。最後に、次の3つも出ます。
+5分ほどで終わります。○は、必要な言葉がそろい、依頼が報告に変わっていない訳です。最後に、次の3つも出ます。
 
 - **条件の言葉**：「まだ」「〜まで」「〜だけ」が、英語→日本語の訳に残るか
 - **復唱しないか**：日本語へ訳す側に日本語を流す。返ってきた声が0秒なら正しい
@@ -222,19 +231,13 @@ docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps
 
 ### 訳し方を比べる
 
-発言の区切り方で、訳の正しさと速さがどう変わるかを比べます。「Please call me Ken.」「Please call me Sato.」のように似た文を続けて流し、字幕の訳と、実際に流れた声の両方を確かめます。
+話している途中から訳すか、話し終えてから訳すかで、訳の正しさと速さがどう変わるかを比べます。「Please call me Ken.」「Please call me Sato.」のように似た文を続けて流し、字幕の訳と、実際に流れた声の両方を確かめます。
 
 ```sh
 docker compose -f compose.yaml -f compose.gemini.yaml run --rm --build --no-deps agent python -m agent.check split
 ```
 
-2〜3分で終わります。`.env` の `TRANSLATION_SPLIT` には、結果のよかったものを書きます。
-
-| 結果の表示 | `TRANSLATION_SPLIT` |
-|---|---|
-| 発言ごと | 空のまま（`live`） |
-| 発言ごと・話し終えてから | `whole` |
-| 1つの接続で続ける | `off`（以前の方式） |
+5分ほどで終わります。最後の行に、Geminiに同時に開いた接続の数と、混雑で断られた回数が出ます。断られた回数が0でなければ、「訳なし」には、混雑のせいで測れなかったものが含まれます。測っている間は、ほかの通話をしないでください。
 
 ## 4. 離れた場所で試す
 

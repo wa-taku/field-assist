@@ -26,16 +26,14 @@ from .glossary import Glossary
 from .utterances import (
     LoudnessDetector,
     MakeDetector,
-    NoDetector,
     UtteranceModel,
     VoiceDetector,
 )
 
 LANGUAGE_CODES = {"ja": "ja", "en": "en", "zh": "zh-Hans"}
 
-# 発言の区切り方。live: 発言ごとに接続を替える / whole: さらに、話し終えてから訳し始める /
-# off: 通話の間、1つの接続で訳し続ける
-SPLITS = ("live", "whole", "off")
+# 訳し始める時期。live: 話している途中から / whole: 話し終えてから
+SPLITS = ("live", "whole")
 
 
 class _GlossarySession(GeminiTranslationSession):
@@ -165,8 +163,7 @@ def create_model(source: str, target: str, glossary: Glossary,
     else:
         inner = _gemini(source, target, glossary)
     return UtteranceModel(source_language=source, target_language=target, inner=inner,
-                          detector=NoDetector if split == "off" else detector,
-                          whole=split == "whole")
+                          detector=detector, whole=split == "whole")
 
 
 def _gemini(source: str, target: str, glossary: Glossary) -> GlossaryTranslationModel:

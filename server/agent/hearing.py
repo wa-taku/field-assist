@@ -31,7 +31,7 @@ class HearingCheck:
         self._loud = self._quiet = 0.0
         self._started = 0.0
         self._pending: list[tuple[float, float]] = []  # 話し始めと、話し終わりの時刻
-        self.spoken: deque[tuple[float, float]] = deque(maxlen=10)  # 最近の発言すべて
+        self.spoken: deque[tuple[float, float]] = deque(maxlen=10)  # 話し終えた、最近の発言
         self._transcribed_at = -math.inf
 
     def on_audio(self, seconds: float, level: float) -> None:
@@ -52,6 +52,10 @@ class HearingCheck:
     def on_transcript(self) -> None:
         self._transcribed_at = self._now()
         self._pending.clear()
+
+    def recent(self) -> list[tuple[float, float]]:
+        """最近の発言の、始まりと終わり。いま話しているものも含む。"""
+        return [*self.spoken, *([(self._started, self._now())] if self._loud else [])]
 
     def take_unheard(self) -> list[tuple[float, float]]:
         """文字にならなかった発言の、始まりと終わり。ときどき呼ぶ。"""

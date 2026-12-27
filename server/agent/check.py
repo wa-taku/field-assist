@@ -21,7 +21,12 @@ import numpy as np
 from google import genai
 from google.genai import errors, types
 from livekit import rtc
-from livekit.agents.beta.translation import OutputSpeechStopped
+from livekit.agents.beta.translation import (
+    OutputSpeechStopped,
+    TranslationModel,
+    TranslationModelError,
+    TranslationModelSession,
+)
 
 from . import VERSION, hearing
 from .captions import Caption, CaptionBuilder, UtteranceCaptions, tidy
@@ -87,9 +92,10 @@ SIMILAR = {
         ("右のバルブを開けてください。", ("right", "open")), ("右のバルブを閉めてください。", ("right", "clos|shut")),
         ("来週の火曜日はいかがですか。", ("Tuesday",))],
 }
-SPLIT_NAMES = {"off": "1つの接続で続ける", "live": "発言ごと", "whole": "発言ごと・話し終えてから"}
+SPLIT_NAMES = {"live": "話しながら訳す", "whole": "話し終えてから訳す"}
 DIRECTIONS = [("ja", "en"), ("en", "ja"), ("zh", "ja")]
 ROUNDS = 2
+AT_ONCE = 4  # 同時に流す数。接続の数には、プロジェクトごとの上限がある
 # 合成に使うモデル。プロジェクトで使えないものは飛ばす
 VOICE_MODELS = ("gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-tts")
 LISTEN_MODELS = ("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash")  # 訳の声を文字にする
@@ -254,6 +260,55 @@ class Voice:
 
 # ---- 測定 ----
 
+class Connections:
+    """Geminiに同時に開いた接続の数と、断られた回数を数える。"""
+
+    def __init__(self) -> None:
+        self._open: set[int] = set()
+        self.peak = self.refused = 0
+
+    def watch(self, model: TranslationModel) -> None:
+        make = model.session
+
+        def session() -> TranslationModelSession:
+            opened = make()
+            self._open.add(id(opened))
+            self.peak = max(self.peak, len(self._open))
+            opened.on("error", self._on_error)
+            close = opened.aclose
+
+            async def aclose() -> None:
+                await close()
+                self._open.discard(id(opened))
+
+            opened.aclose = aclose
+            return opened
+
+        model.session = session
+
+    def _on_error(self, event: TranslationModelError) -> None:
+        self.refused += "RESOURCE_EXHAUSTED" in str(event.error)
+
+    def __str__(self) -> str:
+        refused = (f"、混雑で断られた回数 {self.refused}（訳なしには、そのせいで測れなかったものがある）"
+                   if self.refused else "、断られた回数 0")
+        return f"\nGeminiに同時に開いた接続 最大{self.peak}{refused}"
+
+
+CONNECTIONS = Connections()
+
+
+async def in_turn(jobs: Iterable[Awaitable[T]]) -> list[T]:
+    """AT_ONCE個ずつ進める。"""
+    limit = asyncio.Semaphore(AT_ONCE)
+
+    async def run(job: Awaitable[T]) -> T:
+        async with limit:
+            return await job
+
+    return await asyncio.gather(*map(run, jobs))
+
+
 async def measure(source: str, target: str, lines: list[tuple[float, str]],
                   voices: dict[str, np.ndarray], glossary: Glossary, noise: int = NOISE,
                   split: str | None = None) -> Result:
@@ -269,6 +324,7 @@ async def measure(source: str, target: str, lines: list[tuple[float, str]],
                       -32768, 32767).astype(np.int16)
 
     model = create_model(source, target, glossary, split)
+    CONNECTIONS.watch(model.inner)
     began = loop.time()
     now = lambda: loop.time() - began
     check = HearingCheck(now)
@@ -426,8 +482,12 @@ def compare(expected: list[tuple[str, tuple[str, ...]]], results: dict[str, Resu
 def _echoed(r: Result) -> str:
     if r.failed and r.error:
         return f"  つながりませんでした: {r.error[:300]}"
-    return (f"  返ってきた声 {sum(s for _, s in r.audio):.1f}秒（0秒が正しい）、"
-            f"文字になった発言 {sum(x.heard >= 0.5 for x in r.lines)}/{len(r.lines)}、{_sound(r)}")
+    out = [f"  返ってきた声 {sum(s for _, s in r.audio):.1f}秒（0秒が正しい）、"
+           f"文字になった発言 {sum(x.heard >= 0.5 for x in r.lines)}/{len(r.lines)}、{_sound(r)}"]
+    if r.audio:  # どの言葉で声が返ったかが分かるように、字幕を並べる
+        out += [f"  {c.source or '（原文なし）'} → {c.translation or '（訳なし）'}"
+                for c in r.captions.values()]
+    return "\n".join(out)
 
 
 def _hide(text: str) -> str:
@@ -444,38 +504,38 @@ async def check_scenes(voice: Voice) -> None:
     settings = {"指定なし": lambda scene: plain,
                 "場面だけ": lambda scene: plain.with_setting(scenes[scene]["setting"]),
                 "場面と用語": lambda scene: Glossary.load(GLOSSARY, scene)}
-    print("翻訳しています（約1分）…", flush=True)
-    *jargon, conditions, echo = await asyncio.gather(
+    print("翻訳しています（約4分）…", flush=True)
+    *jargon, conditions, echo = await in_turn([
         *(measure("ja", "en", _spaced(lines, 6), voices, choose(scene))
           for scene, lines in JARGON.items() for choose in settings.values()),
         measure("en", "ja", _spaced(CONDITIONS, 6), voices, plain),
         # 日本語へ訳す側に日本語を流す。相手のマイクが、こちらの声を拾ったときと同じ
-        measure("en", "ja", LINES["ja"], voices, plain, noise=ROOM_NOISE))
+        measure("en", "ja", LINES["ja"], voices, plain, noise=ROOM_NOISE)])
     found = iter(jargon)
     out = []
     for scene, lines in JARGON.items():
         out += [f"\n===== {scenes[scene]['names']['ja']}（ja → en） =====",
                 compare(lines, {name: next(found) for name in settings})]
     out += ["\n===== 条件の言葉（en → ja） =====", compare(CONDITIONS, {"訳": conditions}),
-            "\n===== 復唱しないか =====", _echoed(echo)]
+            "\n===== 復唱しないか =====", _echoed(echo), str(CONNECTIONS)]
     print(_hide("\n".join(out)))
 
 
 async def check_splits(voice: Voice) -> None:
-    """発言の区切り方で、訳の正しさと速さがどう変わるかを比べる。"""
+    """訳し始める時期で、訳の正しさと速さがどう変わるかを比べる。"""
     voices = await voice.say_all([*(t for lines in SIMILAR.values() for t, _ in lines),
                                   *(t for lines in JARGON.values() for t, _ in lines),
                                   *(t for _, t in LINES["ja"])])
     plain = Glossary.load(GLOSSARY)
-    print("翻訳しています（約1分半）…", flush=True)
+    print("翻訳しています（約4分）…", flush=True)
     similar = [(pair, split) for pair in SIMILAR for split in SPLIT_NAMES]
-    jargon = [(scene, split) for scene in JARGON for split in ("live", "whole")]
-    *results, echo = await asyncio.gather(
+    jargon = [(scene, split) for scene in JARGON for split in SPLIT_NAMES]
+    *results, echo = await in_turn([
         *(measure(*pair, _spaced(SIMILAR[pair], 5), voices, plain, split=split)
           for pair, split in similar),
         *(measure("ja", "en", _spaced(JARGON[scene], 6), voices, Glossary.load(GLOSSARY, scene),
                   split=split) for scene, split in jargon),
-        measure("en", "ja", LINES["ja"], voices, plain, noise=ROOM_NOISE))
+        measure("en", "ja", LINES["ja"], voices, plain, noise=ROOM_NOISE)])
     found = dict(zip([*similar, *jargon], results))
     print("訳の声を確かめています…", flush=True)
     names = {"ja": "Japanese", "en": "English"}
@@ -488,12 +548,13 @@ async def check_splits(voice: Voice) -> None:
         out += [f"\n===== 似た文が続くとき（{source} → {target}） =====", compare(lines, runs, spoken)]
     for scene, lines in JARGON.items():
         out += [f"\n===== 現場の言葉（{scene}、ja → en） =====", compare(lines, {
-            SPLIT_NAMES[split]: found[scene, split] for split in ("live", "whole")})]
-    print(_hide("\n".join([*out, "\n===== 復唱しないか =====", _echoed(echo)])))
+            name: found[scene, split] for split, name in SPLIT_NAMES.items()})]
+    print(_hide("\n".join([*out, "\n===== 復唱しないか =====", _echoed(echo), str(CONNECTIONS)])))
 
 
 def _spaced(expected: list[tuple[str, tuple[str, ...]]], gap: float) -> list[tuple[float, str]]:
-    return [(2 if i == 0 else gap, text) for i, (text, _) in enumerate(expected)]
+    # 最初の接続には時間がかかるので、長めに待つ
+    return [(4 if i == 0 else gap, text) for i, (text, _) in enumerate(expected)]
 
 
 async def main() -> None:
@@ -521,7 +582,7 @@ async def main() -> None:
             break
     for (source, target), done in zip(DIRECTIONS, results):
         print(_hide(report(source, target, done)))
-    print("\n○ 聞き取れた  △ 出だしが抜けた  × 半分以上が抜けた")
+    print(f"\n○ 聞き取れた  △ 出だしが抜けた  × 半分以上が抜けた{CONNECTIONS}")
 
 
 if __name__ == "__main__":

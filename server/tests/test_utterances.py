@@ -1,6 +1,7 @@
 """発言ごとに接続を替える仕組みのテスト。時計を早送りして、待ち時間も確かめる。"""
 
 import asyncio
+import math
 
 import numpy as np
 import pytest
@@ -17,7 +18,7 @@ from livekit.agents.beta.translation import (
 from livekit.agents.utils import aio
 
 from agent import hearing, utterances
-from agent.pickup import Nearby, Sound
+from agent.pickup import PlayedVoices, Sound
 from agent.utterances import LoudnessDetector, UtteranceModel, spoken_in_target
 
 RATE = 16000
@@ -202,7 +203,9 @@ def test_speech_already_in_the_listeners_language_is_not_played():
         await call.speak()
         second = call.service.connections[1]
         second.say("止まって。", 0.2)  # 文字が届かなくても、少し待って流す
-        await call.sound(1.2)
+        await call.sound(1)
+        assert not call.played
+        await call.sound(1)
         assert call.played == [0.2] and call.said == [(2, "止まって。")]
         await call.close()
     run(scenario)
@@ -213,21 +216,77 @@ def test_sound_picked_up_by_the_microphone_is_ignored():
         call = Call(source="ja", target="en")
         ignored = []
         call.model.on_picked_up = ignored.append
-        for alike, text, language, expected in [
-                ((0.7, 0), "こういう作品", "ja", False),  # 拾った訳は、話していない言葉になる
-                ((0.55, 0), "Being good", "en", False),  # 訳す先の言語なら、低めでも疑う
-                ((0, 0.7), "Being good", "en", False),  # 相手の声を拾った
-                ((0.55, 0), "はい、開けました。", "ja", True),
-                ((0, 0.9), "バルブを開けました。", "ja", True),  # 相手のマイクにも入った、本人の声
-                ((0.2, 0.2), "OK", "en", True)]:  # 本人が相手の言語で話した言葉は、字幕で届ける
+        for alike, overlapped, text, language, expected in [
+                (0.7, False, "こういう作品", "ja", False),  # 拾った訳は、話していない言葉になる
+                (0.1, True, "My new favorite", "en", False),  # 相手の声を、別の言葉と聞き違えた
+                (0.1, True, "バルブを開けました。", "ja", True),  # 2人が同時に話した
+                (0.1, False, "OK", "en", True)]:  # 本人が相手の言語で話した言葉は、字幕で届ける
             call.model.likeness = lambda _: alike
+            call.model.overlapped = lambda start, end: overlapped and 0.9 < end - start < 1.1
+            call.model.voices_end = lambda: math.inf if alike > 0.5 else 0.0
             count, remote = len(call.heard), call.service.connections[-1]
-            await call.speak()
+            await call.sound(1.0, 0.3)
             remote.hear(text, language=language)
-            await call.sound(1)
+            assert (len(call.heard) > count) is (expected and language == "ja")
+            await call.sound(2)
             assert (len(call.heard) > count) is expected, text
             await call.sound(8)
-        assert ignored == [0.7, 0.55, 0.7]
+        assert len(ignored) == 2
+        await call.close()
+    run(scenario)
+
+
+def test_an_answer_right_after_the_translation_is_heard_from_its_start():
+    async def scenario():
+        call = Call()
+        now = asyncio.get_running_loop().time
+        end = now() + 2.0
+        call.model.voices_end = lambda: end
+        call.model.likeness = lambda _: 0.9 if now() < end else 0.1
+        await call.sound(2.2, 0.3)  # スピーカーから出た訳を拾った
+        assert len(call.service.connections) == 2
+        await call.sound(0.3)  # 0.7秒空けずに、本人が返事をした
+        await call.sound(1.0, 0.3)
+        await call.sound(1)
+        answer = call.service.connections[1]
+        assert 1.0 <= answer.speech < 1.25  # 話し始める直前の、短い無音も含む
+        answer.hear("Got it.")
+        answer.say("分かりました。", 0.2)
+        await call.sound(1)
+        assert call.heard == [(2, "Got it.")] and call.played == [0.2]
+        await call.close()
+    run(scenario)
+
+
+def test_a_translation_of_picked_up_sound_does_not_stop_the_next_words():
+    async def scenario():
+        call = Call()
+        now = asyncio.get_running_loop().time
+        end = now() + 2.0
+        call.model.voices_end = lambda: end
+        call.model.likeness = lambda _: 0.9 if now() < end else 0.1
+        await call.sound(1.5, 0.3)
+        call.service.connections[0].say("拾った訳", 0.1)  # 捨てた後に、訳が返ってきた
+        await call.sound(0.7, 0.3)
+        await call.sound(0.3)
+        await call.sound(1.0, 0.3)
+        await call.sound(1)
+        assert call.service.connections[1].speech >= 1.0 and not call.played
+        await call.close()
+    run(scenario)
+
+
+def test_words_are_not_judged_before_the_whole_text_arrives():
+    async def scenario():
+        call = Call(source="ja", target="en")
+        call.model.overlapped = lambda *_: True  # 2人が同時に話した
+        remote = call.service.connections[0]
+        await call.sound(1.0, 0.3)
+        remote.hear("OK", language="en", final=False)
+        await call.sound(1)
+        remote.hear("OK、バルブを開けました。", language="ja")
+        await call.sound(1)
+        assert call.heard[-1] == (1, "OK、バルブを開けました。")
         await call.close()
     run(scenario)
 
@@ -235,11 +294,11 @@ def test_sound_picked_up_by_the_microphone_is_ignored():
 def test_speech_is_not_dropped_once_it_is_shown():
     async def scenario():
         call = Call()
-        call.model.likeness = lambda _: (0.1, 0.1)
+        call.model.likeness = lambda _: 0.1
         await call.sound(3, 0.3)
         call.service.connections[0].hear("Please wait there while I check it.", final=False)
         assert call.heard
-        call.model.likeness = lambda _: (1.0, 1.0)  # 後から相手が復唱しても、消さない
+        call.model.likeness = lambda _: 1.0  # 後から相手が復唱しても、消さない
         await call.sound(2, 0.3)
         await call.sound(1)
         call.service.connections[0].say("そこで待ってください。", 0.2)
@@ -285,6 +344,60 @@ def test_only_connections_in_use_can_fail_the_translation():
     run(scenario)
 
 
+def refuse(remote: Remote) -> None:
+    remote.emit("error", TranslationModelError(
+        timestamp=0, label="x", error=RuntimeError("RESOURCE_EXHAUSTED"), recoverable=False))
+
+
+def test_an_utterance_is_tried_again_when_its_connection_is_refused():
+    async def scenario():
+        call = Call()
+        connections = call.service.connections
+        await call.speak()
+        connections[0].hear("Please call me Ken.")
+        connections[0].say("ケンと呼んでください。", 0.1)
+        await call.sound(8)
+
+        await call.sound(0.5, 0.3)
+        refuse(connections[1])  # 話している途中で断られた
+        assert not call.errors and len(connections) == 4
+        await call.sound(0.5, 0.3)
+        assert connections[1].closed
+        await call.sound(1)
+        assert connections[3].speech == pytest.approx(1.0, abs=0.05)  # 出だしから送り直す
+        connections[3].hear("Please call me Sato.")
+        connections[3].say("サトウと呼んでください。", 0.2)
+        await call.sound(8)
+        assert call.played == [0.1, 0.2]
+
+        await call.speak()  # 待機していた2番の接続を使う
+        refuse(connections[2])
+        refuse(connections[-1])  # やり直しても断られたら、上に伝える
+        assert len(call.errors) == 1
+        await call.close()
+    run(scenario)
+
+
+def test_a_refused_spare_connection_does_not_stop_the_translation():
+    async def scenario():
+        call = Call()
+        connections = call.service.connections
+        await call.sound(0.5, 0.3)
+        connections[0].hear("Please wait", final=False)
+        refuse(connections[1])
+        await call.sound(1)
+        connections[0].say("待ってください。", 0.1)
+        await call.sound(1)
+        assert not call.errors and call.played == [0.1] and len(connections) == 2
+        await call.sound(utterances.RETRY_SECONDS)
+        assert len(connections) == 3  # 少し待って、つなぎ直す
+        refuse(connections[2])
+        await call.speak()
+        assert connections[2].speech == 0 and connections[3].speech > 0.9  # 断られた接続は使わない
+        await call.close()
+    run(scenario)
+
+
 def babble(seed: int, seconds: float) -> np.ndarray:
     """声のように、高さと大きさが変わる音。"""
     rng, n = np.random.default_rng(seed), int(RATE * seconds)
@@ -300,40 +413,26 @@ def frames(samples: np.ndarray):
         yield i / RATE, rtc.AudioFrame(samples[i: i + 320].astype(np.int16).tobytes(), RATE, 1, 320)
 
 
-def test_picked_up_sound_is_told_apart_from_people_talking_at_once():
-    rng, clock = np.random.default_rng(0), [0.0]
-    nearby = Nearby(lambda: clock[0])
-    supporter, worker, translation = babble(1, 2), babble(2, 2), babble(3, 2)
-    quiet = np.zeros(RATE)
+def test_picked_up_translation_is_told_apart_from_other_speech():
+    rng, voices = np.random.default_rng(0), PlayedVoices()
+    translation, worker = babble(1, 2), babble(2, 2)
+    for at, frame in frames(translation):
+        voices.add("supporter", "ja", frame, 50 + at)
 
-    def record(name, samples, start):
-        for at, frame in frames(samples + rng.normal(0, 20, len(samples))):
-            clock[0] = start + at + frame.duration
-            nearby.on_mic(name, frame)
-
-    def heard(name, samples, start, seconds=2.0):
-        x = np.concatenate([quiet[: RATE // 2], samples[: int(seconds * RATE)], quiet[: RATE // 2]])
+    def heard(samples, start, seconds=2.0):
+        quiet = np.zeros(RATE // 2)
+        x = np.concatenate([quiet, samples[: int(seconds * RATE)] * 0.1, quiet])
         sound = Sound()
         for at, frame in frames(x + rng.normal(0, 20, len(x))):
             sound.push(frame, start - 0.5 + at)
-        return nearby.likeness(name, sound)
+        return voices.likeness(sound)
 
-    # 支援者の声を、作業者のマイクも小さく拾った
-    record("supporter", np.concatenate([quiet, supporter, quiet]), 10)
-    assert heard("worker", supporter * 0.1, 11.2)[1] > 0.8
-    assert heard("worker", worker, 11.2)[1] < 0.5  # 同時に話しただけ
-    assert heard("worker", supporter * 0.1, 40) == (0, 0)  # 後で同じことを言った
-    assert heard("worker", worker, 11.5, 0.2) == (0, 0.5)  # 短すぎて決められない
-    assert heard("worker", worker, 40, 0.2) == (0, 0)
-    assert heard("supporter", supporter, 11) == (0, 0)  # 自分のマイクの音とは比べない
-
-    # スピーカーから出た訳は、どちらの端末のマイクが拾っても分かる
-    for at, frame in frames(translation):
-        nearby.on_voice("supporter", "ja", frame, 50 + at)
-    for name in ("worker", "supporter"):
-        assert heard(name, translation * 0.1, 50.4)[0] > 0.8
-        assert heard(name, translation[RATE:] * 0.1, 51.3, 0.8)[0] > 0.7  # 訳の終わりの部分だけ
-        assert heard(name, worker, 50.4)[0] < 0.5
+    assert voices.end() == pytest.approx(52, abs=0.05)
+    assert heard(translation, 50.4) > 0.8
+    assert heard(translation[RATE:], 51.3, 0.8) > 0.7  # 訳の終わりの部分だけ
+    assert heard(worker, 50.4) < 0.5  # 訳が鳴っている間に、本人が話した
+    assert heard(translation, 80) == 0  # 後で同じことを言った
+    assert heard(translation, 50.4, 0.2) == 0  # 短すぎて決められない
 
 
 @pytest.mark.parametrize("text, source, target, detected, expected", [

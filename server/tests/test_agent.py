@@ -86,8 +86,6 @@ def test_the_way_to_split_speech_is_a_setting(monkeypatch):
     assert make().detector is utterances.VoiceDetector and not make().whole
     monkeypatch.setenv("TRANSLATION_SPLIT", "whole")
     assert make().whole
-    monkeypatch.setenv("TRANSLATION_SPLIT", "off")
-    assert make().detector is utterances.NoDetector
     monkeypatch.setenv("TRANSLATION_SPLIT", "x")
     with pytest.raises(RuntimeError):
         make()
