@@ -45,6 +45,7 @@ Apache License 2.0は、LiveKitの名前やロゴを使う権利を与えてい�
 | アプリのAndroid固有の部品 | 116 | Apache、BSD |
 | コンテナ | 7 | LiveKit、録画サーバー、Valkey、PostgreSQL、Caddy、Azurite、Python |
 
+- インフラを作るTerraformは、OSSではなくBusiness Source License 1.1です。自社のサービスを動かすために使うのは認められています。Terraformと競合する有料の製品に組み込むことは、認められていません。
 - **AGPLだけの部品はありません。** AGPLは、サービスとして提供するだけでもソースコードの公開を求める条件です。
 - サーバーのPython部品に、公表済みの脆弱性は見つかりませんでした（`pip-audit`）。アプリとコンテナは調べていません。
 - コンテナの中のOSの部品は、AGPLの有無と、録画サーバーの動画・音声の部品だけを調べました。

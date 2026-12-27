@@ -67,7 +67,7 @@ stages:
     jobs:
       - deployment: azure
         displayName: Azureへの反映
-        timeoutInMinutes: "90"
+        timeoutInMinutes: "60" # 無料枠の上限
         environment: azure # Azure DevOpsの画面で、反映の前に承認を求める設定ができる
         strategy:
           runOnce:

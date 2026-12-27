@@ -1,0 +1,79 @@
+# CI/CDの手順
+
+`main` に入れた変更を、テストに通ったものだけAzureに反映します。GitHub ActionsとAzure Pipelinesの両方を用意しました。どちらも同じスクリプト（[`ci/`](../ci/)）を呼ぶので、することは同じです。
+
+> GitHub Actionsのテストは、実際に動かして確かめました。**Azureへの反映と、Azure Pipelinesは、まだ動かしていません。** Azure Pipelinesのファイルは、書式の検査だけを済ませています。
+
+## どちらを使うか
+
+**いまはGitHub Actionsをお勧めします。** コードがGitHubにあり、すぐに使えるためです。Azure Pipelinesは、反映の前に人の承認を挟みたいときや、会社がAzure DevOpsに統一しているときに向きます。
+
+| | GitHub Actions | Azure Pipelines |
+|---|---|---|
+| 準備 | 4つの値を登録するだけ | Azure DevOpsの組織、サービス接続、無料枠の申請 |
+| 反映の前の承認 | 非公開のリポジトリでは、Enterpriseプランだけ[^gh-review] | できる |
+| 無料枠（非公開） | 月2,000分。iPhone版のビルドは10倍で数える[^gh-min] | 月1,800分、1回60分まで。新しい組織は申請が必要で、数日かかる[^ado-min] |
+| iPhone版のビルド | ある | 入れていない |
+
+**反映は、どちらか一方だけで行ってください。** 両方を有効にすると、同じ変更を2回反映します。
+
+## 何が動くか
+
+| ファイル | いつ動くか | すること |
+|---|---|---|
+| [`server.yml`](../.github/workflows/server.yml) | サーバーを変えたとき | 本番と同じイメージで一式を動かし、テスト用の翻訳で通話して確かめる |
+| [`infra.yml`](../.github/workflows/infra.yml) | Terraformを変えたとき | 書式と内容の検査、クラウドに触れないテスト |
+| [`app.yml`](../.github/workflows/app.yml) | アプリを変えたとき | 検査、テスト、Android版のビルド |
+| [`ios-build.yml`](../.github/workflows/ios-build.yml) | iPhone版に関わるファイルを変えたとき | iPhone版のビルド |
+| [`deploy.yml`](../.github/workflows/deploy.yml) | サーバーかTerraformの変更が `main` に入ったとき | テストに通ったら、Azureに反映する |
+
+反映では、次の順に進みます。途中で失敗すると止まります。
+
+1. 何が変わるかを調べる。**削除や作り直しを含むときは、ここで止まる**
+2. プログラムを登録する。サーバーの中身が前と同じなら省く
+3. 反映して、新しい版が動き出すのを待つ。動き出さなければ失敗にする。前の版は動き続ける
+
+## GitHub Actionsで反映する
+
+先に[Terraformの最初の準備](setup-terraform.md#2-最初の準備1回だけ)を済ませます。
+
+1. Cloud Shellの `infra/setup` で `terraform output pipeline_variables` を実行します。4つの値が出ます。どれも秘密ではありません。
+2. GitHubのリポジトリで「Settings」→「Secrets and variables」→「Actions」→「**Variables**」を開き、「New repository variable」で4つとも同じ名前で登録します。
+
+   `AZURE_CLIENT_ID`、`AZURE_TENANT_ID`、`AZURE_SUBSCRIPTION_ID`、`STATE_STORAGE_ACCOUNT`
+
+3. 変更を `main` に入れます。「Actions」→「Azureへの反映」で、進み具合を見られます。
+
+登録するまでは、`main` に入れてもテストだけが動き、Azureには触れません。
+
+**手で動かすとき**は、「Actions」→「Azureへの反映」→「Run workflow」を使います。
+
+- 「何が変わるかを見るだけで、反映しない」：先に計画だけを見る
+- 「作り直しや削除を含む変更も反映する」：止まった変更が意図したものだったとき。**先に計画を見てから使います**
+
+Azureに入れるのは `main` ブランチのGitHub Actionsだけで、パスワードは使いません。リポジトリの名前や所有者を変えると、`infra/setup/terraform.tfvars` の `github_subject` も直す必要があります。2026年7月15日より後に作ったリポジトリなので、数字のIDが入る新しい書き方です[^gh-sub]。
+
+## Azure Pipelinesで反映する
+
+1. [Azure DevOps](https://dev.azure.com/)で組織とプロジェクトを作ります。新しい組織では、無料枠を[申請](https://aka.ms/azpipelines-parallelism-request)します。
+2. 「Project settings」→「Service connections」→「New service connection」→「Azure Resource Manager」を選び、手動（manual）のWorkload identity federationにします[^ado-manual]。
+3. 名前を **`azure-remote-assist`** にして、次に表示される「Issuer」と「Subject identifier」を控えます。画面は開いたままにします。
+4. `infra/setup/terraform.tfvars` の `azure_devops` に2つの値を入れ（GitHubにも同じ変更を入れます）、Cloud Shellで `terraform apply` をします。GitHub Actionsでは反映しないなら、`github_subject` を `null` にします。
+5. 3の画面に戻り、`terraform output pipeline_variables` の値を入れて保存します。
+6. 「Pipelines」→「New pipeline」→「GitHub」でこのリポジトリを選び、「Existing Azure Pipelines YAML file」で `/azure-pipelines.yml` を選びます。「Variables」に `STATE_STORAGE_ACCOUNT` を加えます。
+7. 承認を挟むなら、「Environments」→「azure」→「Approvals and checks」で承認する人を決めます。
+
+サービス接続がないと、テストも始まりません。
+
+## 気をつけること
+
+- **反映すると、10分を超える通話は訳が途中で途切れることがあります。** 続いている通話の翻訳は、最大10分間待ちます。`main` に入れるのは、通話の少ない時間にしてください。
+- **本番と試験の環境は、まだ分けていません。** 作るのは1つだけです。社外の人が使い始める前に、2つに分けることをお勧めします。
+- アプリをストアに出す作業は、まだ入っていません。署名の鍵と、ストアの登録が必要です。Actionsで作るAndroid版は、ビルドできることの確認だけに使い、配りません。
+- Flutterの版は `ci/install-flutter.sh`、Terraformの版は `ci/install-terraform.sh` で変えます。
+
+[^gh-review]: [GitHub: Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。検索結果の抜粋で確認
+[^gh-min]: [GitHub: How use of GitHub Actions is measured](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。無料プランの場合。2026年10月から金額での計算に変わったという[第三者の記事](https://dev.to/kalemi/how-github-actions-pricing-works-m0o)もあるため、請求の画面で確かめる
+[^ado-min]: [Microsoft: Configure and pay for parallel jobs](https://learn.microsoft.com/azure/devops/pipelines/licensing/concurrent-jobs)。検索結果の抜粋で確認
+[^ado-manual]: [Microsoft: Manually set an Azure Resource Manager workload identity service connection](https://learn.microsoft.com/en-us/azure/devops/pipelines/release/configure-workload-identity?view=azure-devops)
+[^gh-sub]: [GitHub: Immutable subject claims](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens/)、[Microsoft: Migrate to immutable subjects](https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-github-immutable-subjects)

@@ -5,7 +5,7 @@
 ## 1. 結論
 
 - **サーバーのプログラムは、クラウドでも手元でも同じものを使います。** 違うのは設定ファイルだけです。
-- **APIと翻訳サーバーは、Azure Container Appsに置きます。** 設定ファイルと[手順書](setup-azure-api.md)はできています。Azureにはまだ何も作っていません。
+- **APIと翻訳サーバーは、Azure Container Appsに置きます。** [Terraformのコード](setup-terraform.md)と[CI/CD](ci-cd.md)はできています。Azureにはまだ何も作っていません。
 - **映像と音声の中継は、試験の間はLiveKit Cloud、録画を始めるときに自社のAzureに替えます。**
 - **規模を決めるのは、Geminiの同時接続の上限です。** いまの20本では、同時に3組までです。サーバーを増やすより先に、引き上げを申請します。
 
@@ -14,9 +14,9 @@
 | | クラウド（Azure） | ローカル（WindowsかMac） |
 |---|---|---|
 | 使う場面 | 離れた場所どうしの通話、本番 | 開発、同じWi-Fiでの試験 |
-| サーバーの設定 | `server/azure/.env` | `server/.env` |
-| 動かし方 | [Azureの手順書](setup-azure-api.md) | `docker compose up --build`（[試し方](trial.md)） |
-| 必要なソフト | なし。ブラウザのCloud Shellで作業する | Rancher Desktop（[Docker Desktopは不要](trial.md#5-docker-desktopを使えないとき)） |
+| サーバーの設定 | `infra/app/settings.auto.tfvars` | `server/.env` |
+| 動かし方 | [Terraform](setup-terraform.md)と[CI/CD](ci-cd.md)。一度試すだけなら[Bicep](setup-azure-api.md) | `docker compose up --build`（[試し方](trial.md)） |
+| 必要なソフト | なし。ブラウザのCloud ShellとGitHubで作業する | Rancher Desktop（[Docker Desktopは不要](trial.md#5-docker-desktopを使えないとき)） |
 | 映像と音声の中継 | LiveKit Cloud、または自社のAzure | PCの中のLiveKit。LiveKit Cloudも選べる |
 | Geminiの認証 | 鍵ファイルなし | gcloudでログインした人の認証ファイル |
 | データの置き場所 | Azure東日本 | そのPCの中 |
@@ -80,7 +80,7 @@ flutter build apk --release --dart-define=CLOUD_API_URL=https://（APIのURL）
 
 翻訳サーバーの費用は、[手順書の費用](setup-azure-api.md#費用)と同じ単価で、つけたままにした場合です。1台が落ちても足りるように、実際には1〜2割多く用意します。費用の大半は翻訳です。
 
-台数は `server/azure/.env` の `AGENT_REPLICAS` と `API_REPLICAS` で変えます。100台を超えるときは、設定ファイルと、Azureの1か所あたりの上限を見直します。
+台数は `infra/app/settings.auto.tfvars` の `agent_replicas` と `api_replicas` で変えます。100台を超えるときは、設定ファイルと、Azureの1か所あたりの上限を見直します。
 
 **台数は自動では増減させません。** 自動で減らすと、通話の途中の翻訳サーバーが止まることがあるためです。混む時間が決まってきたら、時間を決めて増やす方法を加えます。
 
@@ -88,9 +88,9 @@ flutter build apk --release --dart-define=CLOUD_API_URL=https://（APIのURL）
 
 | 順番 | すること | 終わりの条件 |
 |---|---|---|
-| **1** | LiveKit Cloudに登録し、[手順書](setup-azure-api.md)でAzureに置く。サインインは共通のコード | モバイル回線と別の拠点で、30分の通話が途切れない |
+| **1** | LiveKit Cloudに登録し、[手順書](setup-terraform.md)でAzureに置く。サインインは共通のコード | モバイル回線と別の拠点で、30分の通話が途切れない |
 | **2** | Geminiの同時接続の引き上げを相談する。**認められるまで時間がかかるおそれがあるので、1と同時に始める** | 試験運用の120本が認められる |
-| **3** | [External ID](setup-entra.md)に切り替え、`API_REPLICAS` を2にする | 社外の人がサインインできる |
+| **3** | [External ID](setup-entra.md)に切り替え、`api_replicas` を2にする | 社外の人がサインインできる |
 | **4** | 下の「足りないもの」をそろえる | 試験運用を始められる |
 | **5** | 録画を使う前に、LiveKitを自社のAzureに替える | 録画が東日本にだけ残る |
 
@@ -102,15 +102,15 @@ flutter build apk --release --dart-define=CLOUD_API_URL=https://（APIのURL）
 | 自社のドメイン（いまはAzureが付けるURL） | 試験運用の前。後から変えると、アプリの接続先も変わる |
 | アプリ内でのアカウントの削除 | ストアに出す前 |
 | データベースの予備と、バックアップから戻す練習 | 本番の前 |
-| テストに通ったものだけを自動でAzureに入れる仕組み | 本番の前。それまでは手順書のコマンドで行う |
+| 試験用と本番用の環境を分けること | 社外の人が使い始める前 |
 | LiveKitを複数台で動かす構成 | 録画を本番で使う前 |
 
 ## 6. 確かめたことと、まだのこと
 
 - **確かめた**：APIを2つ同時に動かし、接続を交互に振り分けても、通話のテストに通りました（録画のテストは除く）。1つの通話に翻訳サーバーが余分に呼ばれることもありませんでした。
 - **確かめた**：翻訳サーバー2台で通話を分け合えました。どちらも満員のときに始めた通話は、「翻訳を準備中」のまま待ち、1組が終わると約3秒で翻訳が始まりました。その間も、映像と音声の通話はできます。
-- **確かめた**：台数の設定を加えた設定ファイルの検査。
-- **まだ**：実際のAzureでの動作、AzureからGeminiへの接続、LiveKit Cloudへの接続。上の確認は、どれもテスト用の翻訳によるものです。
+- **確かめた**：Terraformのコードの検査と、クラウドに触れないテスト。GitHub Actionsで、本番と同じイメージの通話のテスト。
+- **まだ**：Terraformでの実際の作成、CI/CDからAzureへの反映、実際のAzureでの動作、AzureからGeminiへの接続、LiveKit Cloudへの接続。上の確認は、どれもテスト用の翻訳によるものです。
 - LiveKit Cloudの料金と地域、PostgreSQLの保証、Appleの条件は、検索結果の抜粋で確認しました。契約の前に、公式ページで確かめてください。
 
 [^lk-price]: [LiveKit: Pricing](https://livekit.com/pricing)、[LiveKit Pricing Explained](https://www.dograh.com/hub/blogs/livekit-pricing)

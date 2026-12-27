@@ -9,8 +9,10 @@
 | `app/` | スマートフォンアプリ（Flutter）。配信者と支援者で共通 |
 | `server/api/` | 配信、録画と字幕の履歴、サインインを扱うAPI |
 | `server/agent/` | 音声を翻訳するエージェント |
-| `server/azure/` | APIと翻訳エージェントを、Azure東日本で動かすための設定 |
-| `server/livekit/` | LiveKitと録画サーバーを、Azure東日本で動かすための設定 |
+| `infra/` | Azure東日本に一式を作るTerraformのコード。手順は [docs/setup-terraform.md](docs/setup-terraform.md) |
+| `ci/`、`.github/workflows/`、`azure-pipelines.yml` | テストとAzureへの反映（CI/CD）。手順は [docs/ci-cd.md](docs/ci-cd.md) |
+| `server/azure/` | Terraformを使わずに、APIと翻訳エージェントをAzure東日本に作るための設定（Bicep） |
+| `server/livekit/` | LiveKitと録画サーバーを、Azure東日本で動かすための設定。Terraformからも使う |
 | `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md) |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
@@ -98,11 +100,11 @@ cd server && pip install -r requirements-dev.txt
 TEST_DATABASE_URL=postgresql://... python -m pytest
 ```
 
-サーバー一式をテスト用の翻訳で動かしているときは、実際に音声を流す通話のテストも実行できます。手順は `server/tests/test_call.py` の先頭にあります。
+サーバー一式をテスト用の翻訳で動かしているときは、実際に音声を流す通話のテストも実行できます。手順は `server/tests/test_call.py` の先頭にあります。Linuxなら、`ci/test-server.sh` だけで、一式の起動からテストまで行えます。
 
 ## 公開する前に必要なこと
 
-PCで動かす構成は、手元で試すためのものです。離れた場所から試すときは、[docs/setup-azure-api.md](docs/setup-azure-api.md) の手順でAzure東日本に置きます。社外の人に使ってもらう前に、少なくとも次が必要です。
+PCで動かす構成は、手元で試すためのものです。離れた場所から試すときは、Azure東日本に置きます。続けて使うなら[Terraformの手順](docs/setup-terraform.md)、一度試すだけなら[Bicepの手順](docs/setup-azure-api.md)が簡単です。社外の人に使ってもらう前に、少なくとも次が必要です。
 
 - **OSSのライセンス**：特許料の確認など、残りの対応を [docs/commercial-use.md](docs/commercial-use.md) にまとめています。
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
