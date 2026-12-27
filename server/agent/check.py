@@ -59,7 +59,7 @@ JARGON = {
         ("墨出しをしてから穴を開けてください。", ("mark|layout", "drill|hole")),
         ("ネコを持ってきてください。", ("barrow", r"\b(bring|get|fetch)\b")),
         ("養生シートを外してください。", ("protect|cover", r"remov|\btake\b|\boff\b")),
-        ("型枠をばらしてください。", ("formwork|forms|shuttering", r"dismantl|strip|remov|\btake\b"))],
+        ("型枠をばらしてください。", ("formwork|forms|shuttering", r"dismantl|disassembl|strip|remov|\btake\b"))],
     "manufacturing": [
         ("バリを取ってください。", ("burr", r"remov|\btake\b|deburr")),
         ("ワークを外してください。", ("work ?piece|part", r"remov|\btake\b|unload")),
@@ -84,7 +84,7 @@ SIMILAR = {
         ("Please call me Mori.", ("モリ|森",)), ("I'll be late for the meeting.", ("会議|ミーティング", "遅")),
         ("I'll be late for lunch.", ("昼|ランチ", "遅")), ("Open the left valve.", ("左", "開")),
         ("Open the right valve.", ("右", "開")), ("Close the right valve.", ("右", "閉")),
-        ("Does next Tuesday work for you?", ("火曜",))],
+        ("Would next Tuesday work for you?", ("火曜",))],
     ("ja", "en"): [
         ("ケンと呼んでください。", ("Ken",)), ("佐藤と呼んでください。", ("Sato",)),
         ("森と呼んでください。", ("Mori",)), ("会議に遅れます。", ("late", "meeting")),
@@ -440,6 +440,11 @@ def _said_for(r: Result, i: int) -> str:
         t for at, t in r.translated if r.lines[i].start < at <= _until(r, i)).split())
 
 
+def _heard_for(r: Result, i: int) -> str:
+    return " ".join("".join(
+        t for at, t in r.heard if r.lines[i].start < at <= _until(r, i)).split())
+
+
 def _sound_for(r: Result, i: int) -> np.ndarray:
     parts = [x for at, x in r.sound if r.lines[i].start < at <= _until(r, i)]
     return trim(np.concatenate(parts)) if parts else np.zeros(0, np.int16)
@@ -468,6 +473,8 @@ def compare(expected: list[tuple[str, tuple[str, ...]]], results: dict[str, Resu
                 spoken[name] += ok
                 line += f"  声{'○' if ok else '×'} {voices[name][i]}"
             out.append(line)
+            if r.lines[i].heard < 1:  # 聞き違いか、訳の誤りかが分かるように
+                out.append(f"        聞き取り: {_heard_for(r, i) or '（なし）'}")
     out.append("  正しい訳の数:")
     for name, r in results.items():
         times = delays(r)

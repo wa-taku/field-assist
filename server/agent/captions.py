@@ -45,6 +45,11 @@ def _to_simplified() -> opencc.OpenCC:
     return opencc.OpenCC("t2s")
 
 
+def has_words(text: str) -> bool:
+    """言葉を含むか。記号や、Gemini内部の印だけならFalse。"""
+    return any(c.isalnum() for c in _TOKEN.sub("", text))
+
+
 def tidy(text: str, language: str) -> str:
     """Geminiの文字起こしを、読みやすい形に揃える。
 

@@ -202,11 +202,33 @@ def test_speech_already_in_the_listeners_language_is_not_played():
         assert first.closed and not call.played and not call.said
         await call.speak()
         second = call.service.connections[1]
-        second.say("止まって。", 0.2)  # 文字が届かなくても、少し待って流す
+        second.say("止まって。", 0.2)
         await call.sound(1)
         assert not call.played
+        second.hear("Stop.")  # 文字が遅れて届いたら、そこで流す
         await call.sound(1)
         assert call.played == [0.2] and call.said == [(2, "止まって。")]
+        await call.close()
+    run(scenario)
+
+
+@pytest.mark.parametrize("text", ["", ".", "<noise>"])
+def test_a_voice_for_a_sound_without_words_is_not_played(text):
+    async def scenario():
+        call = Call()
+        await call.speak()  # せきや物音
+        first = call.service.connections[0]
+        first.say("ん", 0.1)
+        if text:
+            first.hear(text)
+        await call.sound(0.5)
+        await call.speak()
+        second = call.service.connections[1]
+        second.hear("Please wait.")
+        second.say("待ってください。", 0.2)
+        await call.sound(2.5)  # 後の発言を、長くは待たせない
+        assert call.played == [0.2] and call.heard == [(2, "Please wait.")]
+        assert call.said == [(2, "待ってください。")]
         await call.close()
     run(scenario)
 

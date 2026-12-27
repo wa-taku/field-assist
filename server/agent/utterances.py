@@ -9,6 +9,7 @@ Geminiは、同じ接続の中で前の発言を覚えている。似た文が�
 - マイクが拾った訳の声は、訳も字幕も出さない（pickup.py）
 - 訳す先の言語で聞こえた言葉が、ほかの声と重なっていれば、拾った声とみなして字幕も出さない。Geminiが別の言葉と
   聞き違えることがあるので、文字ではなく時刻で決める
+- 原文の文字が届かない発言は、訳の声も流さない。せきや物音にも、Geminiが声を返すことがある
 - 接続が切れたり、混んでいて断られたりしたら、その発言だけを新しい接続でやり直す
 """
 
@@ -35,7 +36,7 @@ from livekit.agents.beta.translation import (
 from livekit.agents.utils import aio
 
 from . import hearing
-from .captions import count_sentences
+from .captions import count_sentences, has_words
 from .hearing import SpeechGate
 from .pickup import Sound
 
@@ -52,7 +53,7 @@ ALIKE = 0.6  # 流れた訳とこれ以上似ていれば、マイクが拾っ�
 JUDGE_AFTER = 0.8  # 話し始めてからこの長さで、拾った音かを調べる
 ECHO_TAIL = 0.3  # 訳が鳴り終わってからも、響きや通信の遅れで、この時間は拾うことがある
 SETTLE_SECONDS = 0.8  # 話し終えた後、この時間続きの文字が届かなければ、何語で話したかを決める
-UNKNOWN_SECONDS = 1.5  # 何語で話したか分からなくても、話し終えてこの時間待ったら訳を流す
+WORDLESS_SECONDS = 1.5  # 訳の声が届いた後、この時間原文が届かなければ、言葉ではなかったとみなす
 WHOLE_LIMIT = 10.0  # 話し終えるまで待つ方式でも、この長さを超えたら待たずに送る
 REFRESH_SECONDS = 120.0  # 使わないまま時間がたった接続は、切れていることがあるので替える
 STARTUP_SECONDS = 30.0  # つないですぐの失敗は、設定や認証の誤りとみなして上に伝える
@@ -211,6 +212,7 @@ class _Utterance:
     first_at: float | None = None  # 最初に訳の声か文字が届いた時刻
     active_at: float = 0.0  # 最後に声か文字が届いた時刻
     voice_at: float | None = None  # 最初に訳の声が届いた時刻
+    voiced: float = 0.0  # 届いた訳の声の長さ
     playing: bool = False
 
 
@@ -347,6 +349,7 @@ class UtteranceSession(TranslationModelSession):
             if hearing.loudness(event.frame) > hearing.FAINT:  # 合間の雑音は、訳が続いているとみなさない
                 self._heard_output(u)
                 u.voice_at = u.voice_at or u.active_at
+                u.voiced += event.frame.duration
             if u.voice_at:
                 u.audio.append(event)
             self._play()
@@ -408,15 +411,12 @@ class UtteranceSession(TranslationModelSession):
                                 self._model.target_language, u.language)
 
     def _muted(self, u: _Utterance) -> bool:
-        """この発言の訳を、まだ流さないか。訳す先の言語で話していれば、最後まで流さない。"""
-        if u.source:
-            return self._in_target(u)
-        return (u.first_at is None or u.ended_at is None
-                or self._now() - max(u.first_at, u.ended_at) < UNKNOWN_SECONDS)
+        """この発言の訳を流さないか。原文が届くまでと、訳す先の言語で話していたときは流さない。"""
+        return not has_words(u.source) or self._in_target(u)
 
     def _play(self) -> None:
         for u in self._queue:  # 文字は、声の順番を待たずに出す
-            if not self._judge(u):
+            if not has_words(u.source) or not self._judge(u):
                 continue
             heard, u.heard = u.heard, []
             if heard and not u.shown and self._in_target(u):
@@ -459,12 +459,23 @@ class UtteranceSession(TranslationModelSession):
                     u.fed_until += TICK
             self._play()
             while self._queue and self._finished(self._queue[0]):
-                self._spawn(self._queue.popleft().connection.session.aclose())
+                self._report(u := self._queue.popleft())
+                self._spawn(u.connection.session.aclose())
                 self._play()
             failed_at = self._standby.failed_at
             if (now - self._standby.opened_at > REFRESH_SECONDS
                     or (failed_at is not None and now - failed_at > RETRY_SECONDS)):
                 self._replace_standby()
+
+    def _report(self, u: _Utterance) -> None:
+        """聞こえ方を後から調べるための記録。話した内容は残さない。"""
+        if u.dropped:
+            return  # 捨てた理由を記録してある
+        what = "utterance" if has_words(u.source) else "ignored a voice without words"
+        if u.source or u.voiced:
+            log.info("%s: %s -> %s, spoke %.1fs (%d chars), voice %.1fs (%d chars)",
+                     what, self._model.source_language, self._model.target_language,
+                     u.seconds, len(u.source), u.voiced, len(u.translation))
 
     def _finished(self, u: _Utterance) -> bool:
         """訳し終えたか。次の訳が待っていなければ、遅れて届く続きのために長めに待つ。"""
@@ -473,7 +484,8 @@ class UtteranceSession(TranslationModelSession):
         if u.dropped:
             return True
         if self._muted(u):
-            limit = 1.0 if u.source else 3.0  # 文字にならなければ、声ではなかったとみなす
+            # 文字にならなければ、声ではなかったとみなす
+            limit = 1.0 if has_words(u.source) else 3.0 if u.first_at is None else WORDLESS_SECONDS
         elif u.first_at is None:
             limit = 5.0
         elif count_sentences(u.translation) >= max(1, count_sentences(u.source)):

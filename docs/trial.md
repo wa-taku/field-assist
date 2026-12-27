@@ -153,6 +153,24 @@ docker compose logs agent | grep -oE "(ignored a sound|showing words already)[^\
 docker compose logs agent | Select-String '(ignored a sound|showing words already)[^"]*' | ForEach-Object { $_.Matches[0].Value }
 ```
 
+### 言葉ではない音が聞こえるとき
+
+物音や「うーん」という声にも、Geminiが声を返すことがあります。原文の文字が届かない発言は、訳の声を流しません。それでも聞こえるときは、すぐに次のコマンドを実行し、最後の数行を控えてください。いつ、何秒の声が流れたかが分かります（話した内容は残りません）。
+
+```sh
+# Mac / Linux
+docker compose logs -t agent | grep -E "utterance: |without words" | tail -5
+```
+
+```powershell
+# Windows（PowerShell。動作は未確認）
+docker compose logs -t agent | Select-String "utterance: |without words" | Select-Object -Last 5
+```
+
+### 最初の言葉が抜けたり、違う言葉になったりするとき
+
+「Would」が抜けたり「What」になったりするのは、Geminiの聞き取りの問題と見ています。合成した声の弱い出だしの8文を、声の大きさと雑音を変えて40回流すと、すべてで話し始める0.2秒以上前からの音声をGeminiに送れていました。マイクや端末の雑音除去で消えている可能性は残ります。字幕の原文が違っていたら、もう一度話してください。
+
 ### 名前が違って聞き取られるとき
 
 「Ken」が「Kang」になるように、短い名前は聞き取り違いが起きやすい言葉です。配信の前に「今日の作業」へ、「参加者はKen、Sato」のように書くと、翻訳に渡ります。効果はまだ確かめていません。
@@ -165,7 +183,9 @@ docker compose logs agent | Select-String '(ignored a sound|showing words alread
 
 ### 訳が抜け、ログに `RESOURCE_EXHAUSTED` と出るとき
 
-Geminiに同時に開ける接続の数を超えています。上限は、Google Cloudのプロジェクトごとに決まっています。1つの通話で、話していない間は2本、2人が続けて話すと6本ほど使います。断られた発言は自動でやり直しますが、混雑が続くと抜けます。Google Cloudの画面の「IAMと管理」→「割り当てとシステム上限」で上限を確かめ、足りなければ引き上げを申請してください。
+Geminiに同時に開ける接続の数を超えています。上限は、Google Cloudのプロジェクトごとに決まっています。1つの通話で、話していない間は2本、2人が続けて話すと6本ほど使います。上限が20本なら、同時に3組までが目安です。断られた発言は自動でやり直しますが、混雑が続くと抜けます。
+
+上限は、Google Cloudの画面の「IAMと管理」→「割り当てとシステム上限」で確かめます。見るのは、サービスが **Agent Platform API**、名前が「Bidi generate content concurrent requests …」、対象が `gemini-4-live-translate` の行です。足りなければ、その行から引き上げを申請してください。「Gemini API」の行は別の窓口のもので、関係しません。
 
 ### 雑音や自分の声が聞こえるとき
 

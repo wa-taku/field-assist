@@ -211,6 +211,13 @@ async def test_translation_follows_a_supporter_who_reconnects():
         await until(lambda: worker.captions)
 
 
+def voices(phone):
+    """流れている訳の声の、言語。"""
+    return [t.name.split("|")[2] for p in phone.room.remote_participants.values()
+            if p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT
+            for t in p.track_publications.values()]
+
+
 async def test_only_one_translator_stays():
     async with call() as (_, supporter):
         await until(lambda: supporter.state() == "on")
@@ -218,12 +225,10 @@ async def test_only_one_translator_stays():
             await livekit.agent_dispatch.create_dispatch(
                 api.CreateAgentDispatchRequest(agent_name="translator", room=supporter.broadcast))
 
-        def translators():
-            return [p for p in supporter.room.remote_participants.values()
-                    if p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_AGENT]
-        # 重複した側は入室の通知が届く前に抜けることもあるので、落ち着いた後の状態で確かめる
+        # 訳の声が二重に流れないことを確かめる。接続し終わる前に抜けた側は、声を出していなくても、
+        # 参加者の一覧には20秒ほど残ることがあるので、人数では数えない
         await asyncio.sleep(5)
-        assert len(translators()) == 1
+        assert sorted(voices(supporter)) == ["en", "ja"]
         await until(lambda: supporter.state() == "on")
 
 
