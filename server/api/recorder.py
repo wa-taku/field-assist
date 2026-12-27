@@ -11,11 +11,14 @@ from .store import Store
 log = logging.getLogger("recorder")
 
 RETRY_SECONDS = 30
+PREPARE_SECONDS = 5  # 保存先につながらないとき、通話の処理を長く待たせない
 
 
 class Recorder:
-    def __init__(self, store: Store, livekit: LiveKitGateway, storage: Storage | None) -> None:
+    def __init__(self, store: Store, livekit: LiveKitGateway, storage: Storage | None,
+                 can_record: bool) -> None:
         self._store, self._livekit, self._storage = store, livekit, storage
+        self._can_record = can_record
         self._tasks: set[asyncio.Task] = set()
         self._retry_at: dict[str, float] = {}
 
@@ -59,12 +62,13 @@ class Recorder:
                     if r.state == "recording":
                         await self._livekit.stop_recording(r.id)
                 self._retry_at.pop(broadcast_id, None)
-            elif plan.start:
+            elif plan.start and self._can_record:
                 now = time.monotonic()
                 if self._retry_at.get(broadcast_id, 0) > now:
                     return
                 self._retry_at[broadcast_id] = now + RETRY_SECONDS  # 失敗しても、すぐには繰り返さない
-                await self._storage.prepare()
+                async with asyncio.timeout(PREPARE_SECONDS):
+                    await self._storage.prepare()
                 started = await self._livekit.start_recording(
                     broadcast_id, plan.broadcaster_id, plan.portrait)
                 await self._store.save_recordings(c, broadcast_id, [started])

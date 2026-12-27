@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -39,7 +40,7 @@ class Config:
     entra: EntraConfig | None = None
     access_code: str | None = None  # 開発用
     session_secret: str = ""        # 開発用のログインで使う
-    storage: StorageConfig | None = None  # Noneなら録画は使えない
+    storage: StorageConfig | None = None  # 録画の保存先
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
     allowed_origins: tuple[str, ...] = ()
     agent_name: str = "translator"
@@ -48,6 +49,20 @@ class Config:
     sweep_seconds: float = 10      # 通知の漏れを補う見回りの間隔
     settle_seconds: float = 10     # 状態が変わった直後は、通知の行き違いを避けるため見回りで触らない
     purge_seconds: float = 300     # 期限の過ぎた録画と字幕を消す間隔
+
+    @property
+    def uses_livekit_cloud(self) -> bool:
+        hosts = [urlsplit(u).hostname or "" for u in (self.livekit_url, self.livekit_api_url)]
+        return any(h == "livekit.cloud" or h.endswith(".livekit.cloud") for h in hosts)
+
+    @property
+    def can_record(self) -> bool:
+        """新しく録画を始めてよいか。
+
+        LiveKit Cloudでは録画しない。録画中の一時ファイルが、国外の録画サーバーに置かれうるため。
+        保存先が設定されていれば、これまでの録画の再生と削除は続ける。
+        """
+        return self.storage is not None and not self.uses_livekit_cloud
 
     @classmethod
     def from_env(cls) -> "Config":

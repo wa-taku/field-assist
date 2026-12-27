@@ -14,6 +14,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from livekit import api as lkapi
 
+from api import recorder
 from api.auth import EntraVerifier
 from api.config import Config, EntraConfig, StorageConfig
 from api.livekit_gateway import LiveKitGateway
@@ -85,10 +86,11 @@ class FakeStorage(Storage):
 
     def __init__(self, config):
         super().__init__(config)
-        self.deleted, self.error = [], False
+        self.deleted, self.error, self.unreachable = [], False, False
 
     async def prepare(self):
-        pass
+        if self.unreachable:
+            await asyncio.Event().wait()
 
     async def delete_all(self, prefix):
         if self.error:
@@ -461,6 +463,20 @@ async def test_recording_failure_does_not_stop_the_call_or_repeat_forever(world)
     assert {r["state"] for r in detail["recordings"]} == {"failed"}  # 残っていないと分かるようにする
 
 
+async def test_unreachable_storage_does_not_hold_up_the_call(world, monkeypatch):
+    monkeypatch.setattr(recorder, "PREPARE_SECONDS", 0.1)
+    world.storage.unreachable = True
+    async with asyncio.timeout(5):
+        _, _, broadcast = await talk(world, keep_recording=True)
+        await world.sweep()
+    assert world.livekit.translators
+    assert world.livekit.egress == {}
+    world.storage.unreachable = False
+    world.app.state.recorder._retry_at.clear()
+    await world.sweep()
+    assert len(world.livekit.egress[broadcast]) == 1  # つながったら、そこから録る
+
+
 @pytest.mark.parametrize("world", [{"storage": None}], indirect=True)
 async def test_recording_needs_a_place_to_store(world):
     assert (await world.client.get("/v1/info")).json()["recording_available"] is False
@@ -468,6 +484,37 @@ async def test_recording_needs_a_place_to_store(world):
     r = await worker.post("/v1/broadcasts", language="ja", keep_recording=True)
     assert (r.status_code, r.json()["detail"]) == (409, "recording_unavailable")
     assert (await worker.post("/v1/broadcasts", language="ja", keep_captions=True)).status_code == 201
+
+
+@pytest.mark.parametrize("world", [{"livekit_url": "wss://demo.livekit.cloud"}], indirect=True)
+async def test_livekit_cloud_never_records(world):
+    """録画中の一時ファイルが、国外の録画サーバーに置かれるのを防ぐ。"""
+    assert (await world.client.get("/v1/info")).json()["recording_available"] is False
+    worker, supporter = await world.user("作業者"), await world.user("Supporter")
+    r = await worker.post("/v1/broadcasts", language="ja", keep_recording=True)
+    assert (r.status_code, r.json()["detail"]) == (409, "recording_unavailable")
+
+    # 録画を残す設定の配信が、接続先を切り替える前から残っていても始めない
+    broadcast = await worker.broadcast()
+    await world.sql("UPDATE broadcasts SET keep_recording = true WHERE id = %s", broadcast)
+    await supporter.join(broadcast)
+    await supporter.connect(broadcast, "PA_2")
+    await world.sweep()
+    assert world.livekit.egress == {}
+    with pytest.raises(RuntimeError):
+        await LiveKitGateway.start_recording(world.livekit, broadcast, worker.id, True)
+
+
+@pytest.mark.parametrize("url, cloud", [
+    ("wss://demo.livekit.cloud", True),
+    ("wss://demo.japan.production.livekit.cloud", True),
+    ("https://DEMO.LiveKit.Cloud:443/", True),
+    ("wss://assist.japaneast.cloudapp.azure.com", False),
+    ("wss://livekit.cloud.example.com", False),
+    ("ws://livekit:7880", False)])
+def test_livekit_cloud_is_recognized(url, cloud):
+    for name in ("livekit_url", "livekit_api_url"):
+        assert dataclasses.replace(CONFIG, **{name: url}).can_record is not cloud
 
 
 async def test_captions_are_updated_and_shown_to_participants(world):

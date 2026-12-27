@@ -1,6 +1,6 @@
 # 遠隔作業支援 + リアルタイム双方向翻訳アプリ 構成検討書
 
-調査日: 2026-12-26（第9版） / 状態: 1対1の試作アプリとサーバーを作成済み。録画・字幕の履歴とログインも実装した。翻訳PoC、実機、本物のEntraとLiveKit Cloudでの確認はこれから
+調査日: 2026-12-26（第10版: 2026-12-27） / 状態: 1対1の試作アプリとサーバーを作成済み。録画・字幕の履歴とログインも実装した。翻訳PoC、実機、本物のEntra・LiveKit Cloud・Azureでの確認はこれから
 
 ## 1. 結論
 
@@ -18,11 +18,11 @@
 |---|---|
 | 対象言語 | Gemini 4 Live Translateの対応言語（70以上）の範囲。**最初に試すのは日本語・英語・中国語** |
 | 音声の国外処理 | 可 |
-| 音声の国外保存 | 不可。ただし**Googleの一時的な監視ログは許容** → 6章 |
+| 音声の国外保存 | 不可。**LiveKitの録画サーバーに置かれる一時ファイルも不可**。Googleの一時的な監視ログだけは許容 → 6章 |
 | 専門用語 | 標準の用語集機能に加え、代替の仕組みを並行して用意 → 5章。現場の用語は未定のため、PoCは仮の用語集で行う |
 | アプリの構成 | **配信者（作業者）と支援者は同じアプリを使う**。「配信する」「配信を見る」をボタンで選ぶ → 3章 |
 | 配信あたりの人数 | **初期は配信者1人と支援者1人**。後から複数の支援者に対応する → 3章 |
-| LiveKitの運用 | **初期はLiveKit Cloud** → 6章 |
+| LiveKitの運用 | **初期はLiveKit Cloud（録画なし）。録画を使うときは、Azure東日本に自前で構築** → 6章 |
 | 録画と字幕の履歴 | **残すかと保存期間を、録画と字幕で別々に設定できる** → 6章 |
 | ログイン | **Entra External ID**。外部の顧客も使う可能性がある → 3章 |
 | iPhone版 | Macとアカウントが用意できてから。当面はAndroidで進める |
@@ -226,8 +226,8 @@ Chimeは$0.0017/分[^chime]、Agoraは第三者サイトの掲載価格で計算
 | Gemini: キャッシュ | 最大24時間。一部はディスクに保存[^gem-zdr] | プロジェクト設定で無効化 |
 | Gemini: セッション再開機能 | オフ。有効にすると最大24時間保存[^gem-zdr] | 使わない。LiveKitの部品も使っていないことを確認済み[^lk-src] |
 | **LiveKit Cloud: エージェント監視機能** | 録音・字幕・ログを**米国かEU**に30日保存[^lk-obs] | プロジェクト設定で無効化。エージェントのコードでも常に止める |
-| LiveKit Cloud: 録画の予備保存 | LiveKitに依頼しない限り使われない。有効だと、失敗時に7日保存[^lk-backup] | 依頼しない。使われた場合は失敗として扱い、記録に警告を出す |
-| LiveKit Cloud: 録画中の一時ファイル | 録画サーバーに、録画が終わるまで置かれる。場所は日本とは限らない | 可否を確認する → 11章 |
+| LiveKit Cloud: 録画中の一時ファイルと予備保存 | 一時ファイルは、録画が終わるまで録画サーバーに置かれる。場所は日本とは限らない。予備保存は、有効だと失敗時に7日残る[^lk-backup] | **Cloudでは録画しない。** 接続先がCloudなら、録画を始められないようにサーバーで止める |
+| 自前構築のLiveKit: 録画中の一時ファイル | 録画サーバーのディスクに置かれ、保存先に送ると消える | Azure東日本に置く。予備の保存先は設定しない |
 | 録画・字幕・履歴・用語集 | − | Azure Blob / PostgreSQL（東日本）。複製先も西日本に限定 |
 | アプリのログ | 字幕が混入しうる | 本文をログに出さない。ログ基盤も東日本に置く |
 
@@ -248,7 +248,8 @@ Chimeは$0.0017/分[^chime]、Agoraは第三者サイトの掲載価格で計算
 - 録画する配信は、入る前の一覧と通話中の画面で、支援者にも分かるようにしました。
 - 見られるのは通話の参加者だけ、期間の変更と削除は配信者だけです。
 - 翻訳をオフにしている間と、同じ言語どうしの会話は、字幕が作られないため残りません。
-- **LiveKit Cloudで録画する場合、録画中の一時ファイルはLiveKitの録画サーバーに置かれます。** 終わるとAzureに送られますが、その場所が日本とは限りません。これを認められない場合は、録画サーバーを含めてLiveKitをAzure東日本に自前で構築します。
+- **録画できるのは、LiveKitを自前で動かしているときだけです。** Cloudにつないでいる間は、アプリで録画を選べず、保存先を設定してもサーバーが録画を始めません。
+- 録画の開始には数秒かかることがあり、その前に終わったごく短い通話は、録画が残りません。
 - 参加の記録（誰が、いつ）は、録画と字幕を残さない場合もデータベースに残ります。
 - データベースのバックアップにも、削除した字幕が保持期間の間だけ残ります。
 
@@ -256,11 +257,18 @@ Chimeは$0.0017/分[^chime]、Agoraは第三者サイトの掲載価格で計算
 
 | | LiveKit Cloud | Azure東日本に自前構築 |
 |---|---|---|
-| 国内保存 | 上記の設定で対応 | **経路も含めて自社管理** |
-| 運用負荷 | ほぼなし | VM/AKS、UDP、証明書、監視が必要 |
-| 使う時期 | PoC〜初期リリース | 顧客の監査で第三者の経由が認められない場合 |
+| 録画 | **使わない**（一時ファイルが国外に置かれうるため） | 使える。一時ファイルも東日本 |
+| 映像・音声の経路 | 国外の中継サーバーを通る可能性がある | 東日本の自社サーバー |
+| 運用負荷 | ほぼなし | 更新、監視、障害対応が必要 |
+| 回線の制限への強さ | 443番だけを通すネットワークにも対応 | 初期の構成では未対応。必要ならTURNを加える |
+| 固定費 | $50/月 | 仮想マシン 約$181/月[^az-vm]。使わない間は止められる |
+| 使う時期 | 通話と翻訳の試験 | 録画を使い始めるとき |
 
-アプリのコードはどちらでもほぼ同じなので、Cloudで始めて必要になったら移せます。
+自前構築の設定と手順は [setup-azure-livekit.md](setup-azure-livekit.md) にあります。仮想マシン1台に、LiveKit、録画サーバー（4コア・4GB以上が推奨[^lk-egress]）、
+両者の連絡に使うRedis、証明書を自動取得するCaddyを置きます。リージョンは日本以外を選べません。
+
+アプリはどちらでも同じものを使え、サーバーの設定を変えるだけで移れます。録画サーバーだけを自前にしてLiveKit Cloudと組み合わせる方法は、
+公式の構成にないため採りません。
 
 ## 7. スマートグラスなど外部デバイスへの備え
 
@@ -321,6 +329,7 @@ flowchart LR
 | **数秒の遅延** | 訳は同時には届かない | 「止まれ」等の緊急指示は、翻訳を通さない定型ボタン（警告音 + 多言語表示）にする |
 | **iOSの背景動作** | アプリを背景に回すと、原則カメラが止まる | 配信中は前面表示を維持し、中断を支援者に表示 |
 | **60分の接続上限** | 長時間の作業では途中で再接続が必要 | LiveKitの部品が自動で再接続する。切替時の訳の欠落をPoCで確認 |
+| **自前構築のLiveKitの停止** | 仮想マシンが1台のため、故障や更新の間は通話できない | 試験運用まではこの構成とし、本格運用の前に複数台にするかを決める |
 | **部品がベータ版** | LiveKitの翻訳部品は仕様が変わりうる | バージョン固定。自社コードから直接触る範囲を薄く保つ |
 
 ## 9. 費用の目安
@@ -331,7 +340,7 @@ flowchart LR
 |---|---|---|
 | 翻訳（Gemini） | $0.0368 × 2方向 × 6,000分 | 最大 約$440 |
 | LiveKit Cloud（Shipプラン） | 基本$50。エージェントもCloudに置く場合は +$70 | $50〜120 |
-| 録画（すべての通話を録画した場合） | $0.02 × 6,000分。600分まではプランに含む[^lk-region] | 約$108 + Azureの保存料 |
+| 録画を使う場合: Azureの仮想マシン | $0.248/時 × 730時間[^az-vm]。LiveKit Cloudの代わりになる | 約$181 + ディスク、通信量、録画の保存料 |
 | 用語の認識強化（任意、層2） | $0.0064 × 2方向 × 6,000分 | 約$77 |
 | Azureバックエンド | 構成次第のため未算出 | − |
 
@@ -356,6 +365,7 @@ flowchart LR
 **現在の状況:**
 
 - **段階1:** 比較プログラムを [`poc/translation`](../poc/translation/README.md) に用意済み。Geminiへの実接続は未実施。
+- **LiveKitの自前構築:** Azureの定義ファイルと手順を用意済み。同じ設定をPCの中で動かし、通話、録画、保存、再生、削除を確認した。Azureへの作成は未実施。
 - **段階2:** 試作のアプリとサーバーを作成済み（動かし方は [README](../README.md)）。テスト用の翻訳を使い、ブラウザ2台での通話、
   再接続、エージェント停止からの復帰、録画と字幕の保存・再生・削除を確認した。Android版はビルドでき、エミュレーターで配信した映像がブラウザの支援者に届き、録画にも残った。
   **iPhone版のビルド（Macが必要）、実機での動作、回り込み、Bluetooth、背景動作は未確認。**
@@ -366,7 +376,7 @@ flowchart LR
 
 ## 11. 決めていただきたいこと
 
-1. **LiveKit Cloudの録画で、一時ファイルが国外に置かれうることを認めるか**（6章。認めない場合は自前構築）
+1. **録画をいつから使うか**（使い始める前に、LiveKitをAzure東日本へ移す → 6章）
 2. アプリの正式な名前とID（現在は仮の「遠隔支援」と `com.example.remote_assist`。IDはストア公開後に変更できない）
 3. 録画するかどうかを、配信者ではなく会社の管理者が決める必要があるか（現在は配信者が決める）
 4. 同時通話数と月間利用時間
@@ -380,7 +390,7 @@ flowchart LR
 - 実際のGeminiの応答で、字幕の原文と訳文が正しく対応するか（擬似サーバーでは確認済み）
 - Gemini 4 Live Translateが用語集をどの程度守るか。効果を示す情報は、第三者による小規模な試験1件のみ
 - 本物のEntra External IDでのサインインと、LiveKit Cloudへの実接続（同じ条件の模擬環境では確認済み）
-- LiveKit Cloudの録画サーバーの場所と、1回の録画の時間の上限
+- 自前構築の構成の、Azure上での動作。1台で同時に通話・録画できる数、長時間の録画
 - 監視ログの正確な保存期間と保存場所
 - Geminiの出力料金が無音中にもかかるか
 - Azure上で動かすエージェントに、LiveKit Cloudのエージェント料金がかからないこと
@@ -405,6 +415,8 @@ flowchart LR
 [^oai-cook]: [Build Live Translation Apps with gpt-realtime-translate (OpenAI Cookbook)](https://developers.openai.com/cookbook/examples/voice_solutions/realtime_translation_guide)
 [^lk-obs]: [Agent insights (LiveKit)](https://docs.livekit.io/testing/observability/insights/)、[Checklist for regional deployments (LiveKit)](https://livekit.com/blog/checklist-for-regional-deployments)
 [^lk-backup]: [Backup Egress Recordings (LiveKit)](https://kb.livekit.io/articles/6816370598-backup-egress-recordings)
+[^lk-egress]: [Self-hosting Egress (LiveKit)](https://docs.livekit.io/transport/self-hosting/egress/)
+[^az-vm]: 東日本のStandard_D4s_v5（Linux、従量課金）。第三者の料金表による: [Azure VM Pricing – Japan East](https://www.azurespeed.com/AzureVmPricing/Regions/japaneast)、[Standard_D4s_v5](https://www.azurespeed.com/AzureVmPricing/Standard_D4s_v5)
 [^entra]: [Workforce and external tenant configurations](https://learn.microsoft.com/en-us/entra/external-id/tenant-configurations)、[Identity providers for external tenants](https://learn.microsoft.com/en-us/entra/external-id/customers/concept-authentication-methods-customers)
 [^entra-price]: [External ID pricing](https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing)
 [^lk-region]: [LiveKit Pricing](https://livekit.com/pricing)、[Regions and endpoints](https://docs.livekit.io/deploy/admin/regions/endpoints/)

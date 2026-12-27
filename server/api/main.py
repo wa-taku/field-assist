@@ -193,11 +193,13 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                storage: Storage | None = None, entra: EntraVerifier | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        if config.storage and not config.can_record:
+            log.warning("recording is off: LiveKit Cloud may keep temporary files outside Japan")
         pool = await open_pool(config.database_url)
         blobs = storage or (Storage(config.storage) if config.storage else None)
         gateway = livekit or LiveKitGateway(config)
         store = Store(config, pool)
-        recorder = Recorder(store, gateway, blobs)
+        recorder = Recorder(store, gateway, blobs, config.can_record)
         app.state.config, app.state.store, app.state.livekit = config, store, gateway
         app.state.storage, app.state.recorder = blobs, recorder
         app.state.organizations = Organizations(pool)
@@ -251,7 +253,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             login = Login(type="entra", discovery_url=e.discovery_url, client_id=e.app_client_id,
                           scopes=["openid", "profile", "offline_access",
                                   f"api://{e.api_client_id}/{auth.SCOPE}"])
-        return ServerInfo(login=login, recording_available=request.app.state.storage is not None)
+        return ServerInfo(login=login, recording_available=config.can_record)
 
     if config.access_code:
         @app.post("/v1/sessions")
@@ -293,7 +295,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
     @app.post("/v1/broadcasts", status_code=201)
     async def start_broadcast(request: Request, body: Start, user: CurrentUser) -> Connection:
         store, gateway = request.app.state.store, request.app.state.livekit
-        if body.keep_recording and request.app.state.storage is None:
+        if body.keep_recording and not config.can_record:
             raise HTTPException(409, "recording_unavailable")
         retention = Retention(body.keep_recording, body.recording_days,
                               body.keep_captions, body.captions_days)

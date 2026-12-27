@@ -92,6 +92,8 @@ class LiveKitGateway:
 
     async def start_recording(self, room: str, broadcaster_id: str, portrait: bool) -> RecordingInfo:
         """配信者の映像と全員の声を、1つのMP4に録る。左が原音、右が翻訳音声。"""
+        if not self._config.can_record:
+            raise RuntimeError("このLiveKitでは録画できません")
         width, height = (720, 1280) if portrait else (1280, 720)
         now = datetime.datetime.now(datetime.UTC)
         output = egress.Output(file=egress.FileOutput(
@@ -134,9 +136,8 @@ def _recording(info: egress.EgressInfo) -> RecordingInfo:
     state, error = _RECORDING_STATES.get(info.status, "failed"), info.error
     file = info.file_results[0] if info.file_results else egress.FileInfo()
     if info.backup_storage_used:
-        # LiveKit Cloudの予備の保存先は国外にあるため、保存できたものとして扱わない
-        state, error = "failed", ("the file went to LiveKit's backup storage; delete it there "
-                                  "and turn the backup feature off")
+        # 決めた保存先に届いていないため、保存できたものとして扱わない
+        state, error = "failed", "the file went to the backup storage; delete it there"
     outputs = info.egress.outputs
     return RecordingInfo(
         id=info.egress_id, state=state, error=error,

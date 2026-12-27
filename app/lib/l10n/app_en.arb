@@ -88,7 +88,7 @@
   "recordSectionHint": "Used for your next broadcast. You can also change these before you start.",
   "keepRecording": "Keep a recording",
   "keepRecordingHint": "Saves the video and the conversation. The other person also sees that it is being recorded.",
-  "recordingUnavailable": "This server has no storage set up for recordings.",
+  "recordingUnavailable": "Recording is not available on this server.",
   "keepCaptions": "Keep captions",
   "keepCaptionsHint": "Saves the original text and the translation. Speech is not saved while translation is off.",
   "recordingPeriod": "Keep recordings for",

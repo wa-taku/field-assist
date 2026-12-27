@@ -9,6 +9,7 @@
 | `app/` | スマートフォンアプリ（Flutter）。配信者と支援者で共通 |
 | `server/api/` | 配信、録画と字幕の履歴、サインインを扱うAPI |
 | `server/agent/` | 音声を翻訳するエージェント |
+| `server/livekit/` | LiveKitと録画サーバーを、Azure東日本で動かすための設定 |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
 ## サーバーを動かす
@@ -42,7 +43,7 @@
 
 ### LiveKit Cloudにつなぐ
 
-最初の設定では、LiveKitもPCの中で動きます。Cloudを使うときは次のようにします。
+最初の設定では、LiveKitもPCの中で動きます。Cloudを使うときは次のようにします。**Cloudでは録画できません**（字幕の履歴は使えます）。
 
 1. [LiveKit Cloud](https://cloud.livekit.io/) でプロジェクトを作ります。
 2. プロジェクトの設定で、**エージェントの監視機能（Agent observability）を無効にします。** 有効のままだと、録音や字幕が国外に保存されることがあります（エージェントのコードでも止めています）。
@@ -52,16 +53,16 @@ Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2�
 
 ### 録画を使う
 
-録画の保存先を設定すると、アプリの設定に「録画を残す」が出ます。字幕の履歴は、保存先がなくても使えます。
+録画と、録画中の一時ファイルを国外に置かないため、録画できるのは**LiveKitを自分で動かしているときだけ**です。LiveKit Cloudにつないでいる間は、保存先を設定しても録画しません。
 
-| 保存先 | 使える場面 | 設定 |
+| LiveKitを動かす場所 | 録画の保存先 | 設定 |
 |---|---|---|
-| Azure Blob Storage | LiveKit Cloudと本番 | 録画専用のストレージアカウントを**東日本**に作り、`.env` に名前とアクセスキーを入れる |
-| このPCの中 | LiveKitもPCで動かす試用 | `.env.example` の「録画の保存先」のBに従う。録画サーバーのイメージは約4GB |
+| Azure東日本（本番） | Azure Blob Storage（東日本） | [docs/setup-azure-livekit.md](docs/setup-azure-livekit.md) の手順で、まとめて作る |
+| このPC（試用） | このPCの中 | `.env.example` の「録画の保存先」のBに従う。録画サーバーのイメージは約4GB |
+| LiveKit Cloud | − | 録画できない |
 
 - LiveKitが録画を書き込むには、ストレージのアクセスキーが必要です。ほかのデータと同じアカウントを使わないでください。
-- Azureの「BLOBの論理的な削除」が有効だと、アプリで消した録画も、設定した日数だけAzureに残ります。すぐに消したい場合は無効にします。
-- LiveKitに予備の保存（Backup egress）を依頼しないでください。保存に失敗した録画が、LiveKit側に7日間残ります。
+- Azureの「BLOBの論理的な削除」が有効だと、アプリで消した録画も、設定した日数だけAzureに残ります。上の手順では無効にして作ります。
 
 ## アプリを動かす
 
@@ -106,7 +107,7 @@ TEST_DATABASE_URL=postgresql://... python -m pytest
 この構成は、手元で試すためのものです。インターネットに公開するには、少なくとも次が必要です。
 
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
-- **通信の暗号化**：HTTPSとWSSで接続できるようにします。
+- **通信の暗号化**：APIにHTTPSで接続できるようにします。LiveKitは、Cloudでも上の手順のAzureでも暗号化されます。
 - **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。
 - **アプリのID**：仮の `com.example.remote_assist` を、正式なものに変えます。
 - **アカウントの削除**：App StoreとGoogle Playは、アカウントを作れるアプリに、アプリ内での削除の機能を求めます。まだありません。

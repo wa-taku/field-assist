@@ -95,7 +95,7 @@
   "recordSectionHint": "次に始める配信に使われます。始める前の画面でも変えられます。",
   "keepRecording": "録画を残す",
   "keepRecordingHint": "映像と会話の音声を保存します。相手にも録画中と表示されます。",
-  "recordingUnavailable": "このサーバーには、録画の保存先が設定されていません。",
+  "recordingUnavailable": "このサーバーでは、録画を使えません。",
   "keepCaptions": "字幕を残す",
   "keepCaptionsHint": "原文と訳を保存します。翻訳していない間の会話は残りません。",
   "recordingPeriod": "録画の保存期間",

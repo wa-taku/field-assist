@@ -1,7 +1,7 @@
 # 手元のPCでサーバー一式を動かす。インターネットに公開する構成ではない
 #
 # COMPOSE_PROFILES（.env で指定）
-#   空                LiveKit Cloudにつなぐ。LIVEKIT_URL などの指定が必要
+#   空                外のLiveKit（LiveKit Cloudか自社のAzure）につなぐ。LIVEKIT_URL などの指定が必要
 #   local             LiveKitもこのPCで動かす
 #   local,recording   加えて、録画をこのPCの中に保存する
 x-server: &server
@@ -52,7 +52,7 @@ services:
       AZURE_BLOB_PUBLIC_ENDPOINT: ${AZURE_BLOB_PUBLIC_ENDPOINT:-}
       MAX_SUPPORTERS: ${MAX_SUPPORTERS:-1}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
-      # LiveKit Cloudからの通知はこのPCに届かないため、短い間隔で様子を見に行く
+      # 外のLiveKitからの通知はこのPCに届かないため、短い間隔で様子を見に行く
       SWEEP_SECONDS: 2
 
   agent:
@@ -72,7 +72,7 @@ services:
       TRANSLATION_ENGINE: ${TRANSLATION_ENGINE:-fake}
       GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
 
-  # ---- ここから下は、LiveKit Cloudを使うときには動かない ----
+  # ---- ここから下は、外のLiveKitを使うときには動かない ----
 
   livekit:
     profiles: [local]
