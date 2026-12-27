@@ -14,16 +14,19 @@ from livekit.agents.beta.translation import (
 )
 from livekit.agents.voice.room_io import AudioInputOptions, AudioOutputOptions
 
-from . import captions
+from . import captions, hearing
 from .archive import CaptionArchive
 from .captions import CaptionBuilder
 from .glossary import Glossary
+from .hearing import HearingCheck
+from .models import OUTPUT_PAUSE
 
 log = logging.getLogger("interpreter")
 
 LANGUAGES = ("ja", "en", "zh")
 RETRY_SECONDS = (2, 5, 10, 30)
 LISTEN_CHECK_SECONDS = 2
+MISSED_CHECK_SECONDS = 1
 VOICE_TOPIC = "voice"  # 翻訳音声の再生の開始と終了を知らせる
 
 
@@ -64,6 +67,7 @@ class Interpreter:
         self._leave, self._archive = leave, archive
         self._enabled = True
         self._sessions: dict[Pair, TranslationSession] = {}
+        self._checks: dict[Pair, tuple[CaptionBuilder, HearingCheck]] = {}
         self._failures: dict[Pair, int] = {}
         self._waiting: set[Pair] = set()  # 失敗後、再試行を待っている組
         self._changed = asyncio.Event()
@@ -81,6 +85,7 @@ class Interpreter:
         self._changed.set()
         self._spawn(self._run())
         self._spawn(self._keep_listening())
+        self._spawn(self._report_missed())
 
     async def aclose(self) -> None:
         self._closing = True
@@ -146,6 +151,20 @@ class Interpreter:
                 silent[sid].set_subscribed(True)
             missing = set(silent)
 
+    async def _report_missed(self) -> None:
+        """聞き取れなかった発言と、訳が出なかった発言を、話した人に知らせる。"""
+        while True:
+            await asyncio.sleep(MISSED_CHECK_SECONDS)
+            for pair in list(self._checks.keys() & self._sessions.keys()):
+                builder, check = self._checks[pair]
+                if n := builder.check_missed():
+                    log.warning("no translation: %s -> %s (%d)", pair.source, pair.target, n)
+                if seconds := check.take_unheard():
+                    log.warning("speech was not transcribed: %s -> %s (%.1fs)",
+                                pair.source, pair.target, seconds)
+                    self._send(hearing.TOPIC, json.dumps(
+                        {"v": 1, "speaker": pair.speaker, "language": pair.target}))
+
     async def _set_translation(self, data: rtc.RpcInvocationData) -> str:
         if data.payload not in ("on", "off"):
             raise rtc.RpcError(1400, "payload must be on or off")
@@ -168,6 +187,7 @@ class Interpreter:
                     # つなぎ直しの後は、古いトラックがすでにサーバーから消えていることがある
                     log.debug("the track is already gone: %s", publication.sid)
         self._waiting &= wanted
+        self._checks = {p: c for p, c in self._checks.items() if p in wanted}
         self._failures = {p: n for p, n in self._failures.items() if p in wanted}
         for pair in wanted - self._sessions.keys() - self._waiting:
             try:
@@ -178,12 +198,19 @@ class Interpreter:
 
     async def _start(self, pair: Pair) -> None:
         self._session_count += 1
+        now = asyncio.get_running_loop().time
         builder = CaptionBuilder(
             key=f"{self._room.local_participant.sid}-{self._session_count}", speaker=pair.speaker,
             source_language=pair.source, language=pair.target, glossary=self._glossary,
-            send=self._send_caption, now=asyncio.get_running_loop().time)
-        session = TranslationSession(
-            model=self._create_model(pair.source, pair.target, self._glossary))
+            send=self._send_caption, now=now)
+        check = HearingCheck(now)
+        model = self._create_model(pair.source, pair.target, self._glossary)
+        model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
+        session = TranslationSession(model=model, output_segment_timeout=OUTPUT_PAUSE)
+
+        def on_heard(event) -> None:
+            check.on_transcript()
+            builder.on_source(event.transcript, event.is_final)
 
         def on_translated(event) -> None:
             self._failures.pop(pair, None)  # 訳が出たので、次に失敗しても短い間隔から再試行する
@@ -195,10 +222,10 @@ class Interpreter:
                 self._retry_later(pair)
                 self._changed.set()
 
-        session.on("user_input_transcribed", lambda e: builder.on_source(e.transcript, e.is_final))
+        session.on("user_input_transcribed", on_heard)
         session.on("translation_transcribed", on_translated)
         session.on("close", on_close)
-        self._sessions[pair] = session
+        self._sessions[pair], self._checks[pair] = session, (builder, check)
         try:
             await session.start(room=self._room, room_options=TranslationRoomOptions(
                 track=pair.track_sid,

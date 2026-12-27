@@ -5,12 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:remote_assist/call/audio_policy.dart';
 import 'package:remote_assist/call/caption.dart';
 import 'package:remote_assist/core/api_client.dart';
 import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
+import 'package:remote_assist/screens/call_screen.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
 import 'package:remote_assist/screens/history_detail_screen.dart';
 import 'package:remote_assist/screens/history_screen.dart';
@@ -299,6 +301,37 @@ void main() {
     expect(find.text('字幕'), findsOneWidget);
   });
 
+  testWidgets('訳を待っているのか、訳せなかったのかが字幕で分かる', (tester) async {
+    Future<void> show({required bool missed, required bool mine}) => tester.pumpWidget(
+      app(
+        Scaffold(
+          body: CaptionTile(
+            mine: mine,
+            caption: Caption(
+              id: '1',
+              speaker: 'w',
+              sourceLanguage: 'en',
+              language: 'ja',
+              source: 'Stop it',
+              translation: '',
+              translationFinal: false,
+              missed: missed,
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final mine in [true, false]) {
+      await show(missed: false, mine: mine);
+      await tester.pumpAndSettle();
+      expect(find.text('訳しています…'), findsOneWidget);
+      expect(find.text('Stop it'), findsOneWidget);
+      await show(missed: true, mine: mine);
+      await tester.pumpAndSettle();
+      expect(find.text('訳せませんでした'), findsOneWidget);
+    }
+  });
+
   testWidgets('履歴で字幕を読み、期間を変え、削除できる', (tester) async {
     tester.view
       ..physicalSize = const Size(600, 1600)
@@ -365,6 +398,16 @@ void main() {
           translationFinal: true,
           terms: [Term('配電盤', 'distribution board'), Term('遮断器', 'circuit breaker')],
         );
+        const missed = Caption(
+          id: '2',
+          speaker: 'w',
+          sourceLanguage: 'ja',
+          language: 'en',
+          source: 'えーと',
+          translation: '',
+          translationFinal: false,
+          missed: true,
+        );
         for (final screen in [
           HomeScreen(settings: s),
           SettingsScreen(settings: s),
@@ -384,6 +427,17 @@ void main() {
               children: const [
                 CaptionTile(caption: caption, mine: false),
                 CaptionTile(caption: caption, mine: true),
+                CaptionTile(caption: missed, mine: false),
+                CaptionTile(caption: missed, mine: true),
+              ],
+            ),
+          ),
+          Scaffold(
+            body: ListView(
+              children: [
+                for (final mic in MicState.values)
+                  for (final (heard, again) in const [(false, false), (true, false), (false, true)])
+                    MicStatus(mic: mic, heard: heard, again: again),
               ],
             ),
           ),

@@ -103,6 +103,33 @@ docker compose logs agent | grep -oE "(caused by|RuntimeError:).{0,200}" | tail 
 docker compose logs agent | Select-String "(caused by|RuntimeError:).{0,200}" | ForEach-Object { $_.Matches[0].Value } | Select-Object -Last 3
 ```
 
+### 一部の発言だけ訳されないとき
+
+画面の下の表示で、いま話して伝わるかが分かります。
+
+| 表示 | 意味 |
+|---|---|
+| 話すと翻訳されます | マイクは入っている |
+| 声が届いています | 声がサーバーまで届いている。話しているのに出なければ、マイクの選択と権限を確認する |
+| 訳を再生中。話すにはマイクを押してください | 訳の音をマイクが拾わないように、マイクを止めている。**この間の声は届かない。** 押すと訳の音が消え、話せる |
+| 伝わりませんでした。もう一度話してください | 声は届いたが、Geminiから文字か訳が返らなかった |
+
+PCのブラウザは、初めの設定では再生中もマイクを止めません。相手の話が二重に訳されて返るときは、イヤホンを使うか、設定の「訳の再生中はマイクを止める」をオンにしてください。
+
+Geminiが返さなかった発言は、ログにも残ります（話した内容は残りません）。通話の後、`server` フォルダで実行してください。
+
+```sh
+# Mac / Linux
+docker compose logs agent | grep -oE "(speech was not transcribed|no translation): [^\"]*"
+```
+
+```powershell
+# Windows（PowerShell。動作は未確認）
+docker compose logs agent | Select-String '(speech was not transcribed|no translation): [^"]*' | ForEach-Object { $_.Matches[0].Value }
+```
+
+`speech was not transcribed` は聞き取られなかった発言、`no translation` は聞き取られたのに訳が出なかった発言です。文の一部だけが抜けたときは、どちらにも出ません。
+
 それ以外の不具合では、`docker compose logs --tail 100 api agent livekit` の内容が手がかりになります。ログにはプロジェクトIDが含まれることがあります。`.env` と認証ファイルの中身は、チャットやメールで送らないでください。
 
 ## 4. 離れた場所で試す

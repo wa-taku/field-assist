@@ -68,7 +68,8 @@ class Settings extends ChangeNotifier {
   bool get pushToTalk => _prefs.getBool('push_to_talk') ?? false;
 
   /// スピーカーで聞いているとき、翻訳音声の再生中はマイクを止める。
-  bool get holdMicWhilePlaying => _prefs.getBool('hold_mic') ?? true;
+  /// ブラウザは自分が出した音をマイクから取り除けるので、最初は止めない。
+  bool get holdMicWhilePlaying => _prefs.getBool('hold_mic') ?? !kIsWeb;
 
   /// 外部の小型ディスプレイに送る文字を、画面上で確認する。
   bool get showCompactPreview => _prefs.getBool('compact_preview') ?? false;

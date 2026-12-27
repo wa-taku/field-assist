@@ -60,7 +60,7 @@ class PhoneSpeaker implements AudioOutput {
   }
 
   void _update(List<MediaDevice> devices) {
-    final headset = devices.any((d) => d.kind == 'audiooutput' && isHeadset(d));
+    final headset = playsOnHeadset(devices);
     if (headset == _headset) return;
     _headset = headset;
     _changes.add(null);
@@ -73,13 +73,26 @@ class PhoneSpeaker implements AudioOutput {
   }
 }
 
-/// OSが伝える名前から、イヤホンやヘッドセットかを判断する。
+/// いまの再生先がイヤホンやヘッドセットか。
+bool playsOnHeadset(List<MediaDevice> devices) {
+  final outputs = devices.where((d) => d.kind == 'audiooutput');
+  // ブラウザは、つながっている機器をすべて挙げ、使っているものを「default」で示す
+  final current = outputs.where((d) => d.deviceId == 'default');
+  return (current.isEmpty ? outputs : current).any(isHeadset);
+}
+
+/// OSが伝える名前から、イヤホンやヘッドセットかを判断する。名前は、OSの表示言語で伝えられる。
 ///
 /// 車載機器や外付けスピーカーも「Bluetooth」と表示されることがある。
-bool isHeadset(MediaDevice device) => RegExp(
-  r'head(phone|set)|ear(bud|phone)|airpods|bluetooth',
-  caseSensitive: false,
-).hasMatch('${device.deviceId} ${device.groupId} ${device.label}');
+bool isHeadset(MediaDevice device) {
+  // 「スピーカー/ヘッドホン」という名前では、どちらから鳴っているか分からない
+  if (RegExp(r'speaker|スピーカー|扬声器|揚聲器', caseSensitive: false).hasMatch(device.label)) return false;
+  return RegExp(
+    r'head(phone|set)|ear(bud|phone)|airpods|bluetooth|'
+    r'ヘッド(ホン|フォン|セット)|イヤ(ホン|フォン)|耳机|耳機|耳麦',
+    caseSensitive: false,
+  ).hasMatch('${device.deviceId} ${device.groupId} ${device.label}');
+}
 
 /// カメラとマイクの使用許可を求める。
 ///

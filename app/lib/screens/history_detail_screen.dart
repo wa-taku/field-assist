@@ -176,10 +176,13 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
             itemCount: log.items.length,
             itemBuilder: (_, i) {
               final caption = log.items[i], mine = caption.speaker == me;
-              return CaptionTile(
-                caption: caption,
-                mine: mine,
-                speakerName: mine ? null : names[caption.speaker],
+              return Align(
+                alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                child: CaptionTile(
+                  caption: caption,
+                  mine: mine,
+                  speakerName: mine ? null : names[caption.speaker],
+                ),
               );
             },
           ),

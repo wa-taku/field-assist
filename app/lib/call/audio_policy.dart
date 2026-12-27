@@ -73,10 +73,14 @@ MicState micState({
   required bool translationPlaying,
   required bool speakerReachesMic,
   required bool holdWhilePlaying,
+  required bool talkingOver,
 }) {
   if (muted) return MicState.muted;
   // 押している間は、本人が話すと決めたので止めない（再生のほうを消す）
   if (pushToTalk) return pressed ? MicState.open : MicState.waitingForPress;
-  if (holdWhilePlaying && speakerReachesMic && translationPlaying) return MicState.held;
+  // 話している途中で相手の訳が流れ始めたときは、止めない。止めると、発言が途中で消えてしまう
+  if (holdWhilePlaying && speakerReachesMic && translationPlaying && !talkingOver) {
+    return MicState.held;
+  }
   return MicState.open;
 }

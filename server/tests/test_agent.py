@@ -14,6 +14,7 @@ from agent import google_federation, interpreter
 from agent.archive import CaptionArchive
 from agent.captions import Caption, CaptionBuilder, encode
 from agent.glossary import Glossary
+from agent.hearing import HearingCheck
 from agent.interpreter import Pair, Person, required_pairs
 from agent.main import GLOSSARY
 from agent.models import GlossaryTranslationModel, _GlossarySession
@@ -63,8 +64,8 @@ def test_translation_is_attached_to_its_source():
     b.on_source("配電盤", False)
     b.on_source("配電盤を開けて", True)
     b.on_translation("Open", False)
-    b.on_source("次です", True)  # 訳が終わる前に次の話が始まる
     b.on_translation("Open the distribution board", True)
+    b.on_source("次です", True)
     b.on_translation("Next", True)
     last = {c["id"]: c for c in sent}
     assert (last["k-1"]["source"], last["k-1"]["translation"]) == (
@@ -72,6 +73,80 @@ def test_translation_is_attached_to_its_source():
     assert (last["k-2"]["source"], last["k-2"]["translation"]) == ("次です", "Next")
     assert last["k-1"]["terms"] == [{"source": "配電盤", "target": "distribution board"}]
     assert (last["k-1"]["speaker"], last["k-1"]["language"]) == ("u1", "en")
+
+
+def test_speech_before_the_translation_catches_up_stays_in_one_caption():
+    """原文は2つ、訳は1つに区切られても、その後の訳が別の原文に付かない。"""
+    b, sent, clock = builder()
+    b.on_source("配電盤を開けて", True)
+    b.on_source("それから圧力計を見て", True)
+    clock[0] = 1
+    b.on_translation("Open the distribution board and check the pressure gauge", True)
+    clock[0] = 4
+    b.on_source("次です", True)
+    b.on_translation("Next", True)
+    last = {c["id"]: c for c in sent}
+    assert last["k-1"]["source"] == "配電盤を開けて それから圧力計を見て"
+    assert last["k-1"]["translation"] == "Open the distribution board and check the pressure gauge"
+    assert (last["k-2"]["source"], last["k-2"]["translation"]) == ("次です", "Next")
+
+
+def test_extra_translation_is_added_to_the_same_caption():
+    b, sent, _ = builder()
+    b.on_source("開けてから見て", True)
+    b.on_translation("Open it", True)
+    b.on_translation("then look", True)
+    assert {c["id"] for c in sent} == {"k-1"}
+    assert sent[-1]["translation"] == "Open it then look"
+
+
+def test_long_speech_is_split():
+    b, sent, _ = builder()
+    for _ in range(3):
+        b.on_source("あ" * 60, True)
+    b.on_translation("a", True)
+    b.on_translation("b", True)
+    b.on_translation("c", True)
+    last = {c["id"]: c for c in sent}
+    assert [last[k]["translation"] for k in ("k-1", "k-2")] == ["a b", "c"]
+
+
+def test_missing_translation_is_reported_once():
+    b, sent, clock = builder()
+    b.on_source("止めて", False)
+    clock[0] = 10
+    assert b.check_missed() == 0  # まだ話している
+    b.on_source("止めて", True)
+    clock[0] = 15
+    assert b.check_missed() == 0
+    clock[0] = 16
+    assert (b.check_missed(), b.check_missed()) == (1, 0)
+    assert sent[-1]["missed"] is True
+    b.on_translation("Stop", True)  # 遅れて届いたら、取り消す
+    assert (sent[-1]["id"], sent[-1]["missed"], sent[-1]["translation"]) == ("k-1", False, "Stop")
+
+
+def hearing(*sounds, transcript_at=None):
+    """0.1秒ごとの音の大きさを順に渡す。"""
+    clock = [0.0]
+    check = HearingCheck(lambda: clock[0])
+    for seconds, level in sounds:
+        for _ in range(round(seconds * 10)):
+            clock[0] += 0.1
+            check.on_audio(0.1, level)
+            if transcript_at and abs(clock[0] - transcript_at) < 0.01:
+                check.on_transcript()
+    return check.take_unheard()
+
+
+def test_speech_without_a_transcript_is_reported():
+    voice, quiet = 0.1, 0.001
+    assert hearing((1, quiet), (0.8, voice), (5, quiet)) == pytest.approx(0.8)
+    assert hearing((1, quiet), (0.8, voice), (2, quiet)) == 0  # まだ待っている
+    assert hearing((1, quiet), (0.8, voice), (5, quiet), transcript_at=1.5) == 0
+    assert hearing((1, quiet), (0.8, voice), (5, quiet), transcript_at=4) == 0
+    assert hearing((1, quiet), (0.2, voice), (5, quiet)) == 0  # 短い物音
+    assert hearing((1, quiet), (8, 0.01)) == 0  # 小さな騒音
 
 
 def test_untranslated_source_does_not_shift_later_captions():

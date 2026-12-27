@@ -85,7 +85,10 @@ class CallController extends ChangeNotifier {
   static const _recordingPatience = Duration(seconds: 20);
 
   /// 再生の終わりの通知より、実際の音はわずかに遅れて止まる。
-  static const _playbackTail = Duration(milliseconds: 400);
+  static const _playbackTail = Duration(milliseconds: 200);
+
+  /// 発言が伝わらなかったことを知らせておく時間。
+  static const _noticeTime = Duration(seconds: 6);
 
   final ApiClient api;
   final String me;
@@ -116,6 +119,13 @@ class CallController extends ChangeNotifier {
   /// 翻訳音声が再生中の話し手。
   final Set<String> _playing = {};
   final Map<String, Timer> _tails = {};
+
+  /// 話している途中で、相手の訳が流れ始めた。
+  bool _talkingOver = false;
+
+  /// 話すために、相手の訳の音を消している。
+  bool _interrupted = false;
+  Timer? _notice;
   Timer? _recordingCheck;
 
   /// 受信を頼んで、まだ届いていないトラック。
@@ -188,7 +198,14 @@ class CallController extends ChangeNotifier {
     translationPlaying: _playing.isNotEmpty,
     speakerReachesMic: devices.speaker.reachesMicrophone,
     holdWhilePlaying: holdMicWhilePlaying,
+    talkingOver: _talkingOver || _interrupted,
   );
+
+  /// 自分の声が届いているか。
+  bool get isHeard => mic == MicState.open && (_room?.localParticipant?.isSpeaking ?? false);
+
+  /// 直前の発言が伝わらなかったので、もう一度話してもらう。
+  bool get shouldSpeakAgain => _notice != null;
 
   // ---- 操作 ----
 
@@ -235,6 +252,13 @@ class CallController extends ChangeNotifier {
     _refresh();
     // 相手の画面にも、マイクを止めていることが伝わる
     await (_muted ? publication?.mute(stopOnMute: false) : publication?.unmute(stopOnMute: false));
+    _refresh();
+  }
+
+  /// 相手の訳の再生を消して、話せるようにする。訳は字幕で読める。
+  void interrupt() {
+    if (_playing.isEmpty) return;
+    _interrupted = true;
     _refresh();
   }
 
@@ -419,6 +443,7 @@ class CallController extends ChangeNotifier {
     _events = null;
     _stopAllTails();
     _recordingCheck?.cancel();
+    _notice?.cancel();
     if (reason == EndReason.hungUp) _reportEnd();
     await _closeRoom(room, events);
     await _closeDevices();
@@ -457,6 +482,12 @@ class CallController extends ChangeNotifier {
         final caption = Caption.parse(event.data);
         if (caption == null || !captions.add(caption)) return;
         _showOnDisplays(caption);
+        if (caption.speaker == me) _setNotice(caption.missed);
+        _notify();
+      case 'unheard':
+        final unheard = jsonDecode(utf8.decode(event.data)) as Map<String, dynamic>;
+        if (unheard['speaker'] != me) return;
+        _setNotice(true);
         _notify();
       case 'voice':
         final voice = jsonDecode(utf8.decode(event.data)) as Map<String, dynamic>;
@@ -477,9 +508,20 @@ class CallController extends ChangeNotifier {
     }
   }
 
+  void _setNotice(bool shown) {
+    _notice?.cancel();
+    _notice = shown
+        ? Timer(_noticeTime, () {
+            _notice = null;
+            _notify();
+          })
+        : null;
+  }
+
   void _setPlaying(String speaker, bool playing) {
     _tails.remove(speaker)?.cancel();
     if (playing) {
+      if (_playing.isEmpty) _talkingOver = _room?.localParticipant?.isSpeaking ?? false;
       _playing.add(speaker);
       _refresh();
     } else {
@@ -562,10 +604,11 @@ class CallController extends ChangeNotifier {
   }
 
   void _applyMic(Room room) {
+    if (_playing.isEmpty) _talkingOver = _interrupted = false;
     // 音を無音にするだけで、送信は続ける。相手の画面の表示は変わらず、翻訳も発言の終わりを検知できる
     _microphone?.mediaStreamTrack.enabled = mic == MicState.open;
     // 話している間は、スピーカーの音をマイクに入れない
-    final quiet = pushToTalk && _pressed && devices.speaker.reachesMicrophone;
+    final quiet = _interrupted || (pushToTalk && _pressed && devices.speaker.reachesMicrophone);
     for (final participant in room.remoteParticipants.values) {
       for (final publication in participant.audioTrackPublications) {
         publication.track?.mediaStreamTrack.enabled = !quiet && _playable.contains(publication.sid);

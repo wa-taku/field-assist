@@ -192,6 +192,20 @@ Chimeは$0.0017/分[^chime]、Agoraは第三者サイトの掲載価格で計算
 **品質は未知数です。** Googleの評価は12言語ペアの平均で、東南アジアの言語は「インドネシア語→英語」だけ、日本語は「英語→日本語」だけです[^gem-eval]。
 まず日本語・英語・中国語で方式を比べます。**日本語とタイ語・ミャンマー語などの組み合わせは評価されていない**ため、提供する前に言語ごとに確かめます。
 
+### 発言が抜ける問題
+
+試験で、支援者（PC）の発言が配信者側に訳されないことがありました。原因になりうるものは、アプリとGeminiの両方にあります。
+
+| 原因 | どちらの問題か | 対応 |
+|---|---|---|
+| 訳をスピーカーで再生している間と、その後の約0.5秒、マイクを止めていた。すぐ返した返事の出だしが消える | アプリ | 再生後に止める時間を0.1〜0.3秒に短縮。PCのブラウザでは初めから止めない。再生中もボタンで割り込める |
+| 話している途中で相手の訳が流れ始めると、そこから先が消える | アプリ | 話している間は止めない |
+| 原文と訳を1文ずつ対応させていたため、区切りの数が違うと、訳が別の原文に付く | アプリ | 訳が追いつくまでに話した分を、1つの字幕にまとめる |
+| 1〜2秒の間を置いた後の、最初の言葉が抜ける・聞き違えられる、という報告がある[^gem-drop] | Gemini（開発者の報告。Googleの回答は見つからず） | 直せない。文字か訳がまったく返らなければ、話した人に「もう一度」と知らせる |
+| 同じ出だしの文を続けると、音声だけが前の訳になる、という報告がある[^gem-replay] | Gemini（同上） | 直せない。字幕の訳は正しいとされる |
+
+Geminiの抜けが実際の作業で目立つ場合は、発言の区切りをこちらで決めて1つずつ送る方法を試します。非公式の実装例はありますが[^gem-segment]、訳が出るのは遅くなります。
+
 ### 専門用語への対応
 
 > **第2版からの訂正:** 「用語集を渡せない」と書いていましたが、誤りでした。Gemini 4 Live Translateは、接続開始時の指示文で
@@ -391,7 +405,9 @@ flowchart LR
 
 この環境からは各社の公式ドキュメントを直接開けず、料金・リージョン・対応言語・データ保存の条件は検索結果の抜粋で確認しました。次の点は確認できていません。
 
-- 実際のGeminiの応答で、字幕の原文と訳文が正しく対応するか（擬似サーバーでは確認済み）
+- 実際のGeminiの応答で、字幕の原文と訳文が正しく対応するか（擬似サーバーでは確認済み。翻訳が動くことは、本物のGeminiで確認済み）
+- 発言が抜ける割合と、その原因の内訳。Geminiの抜けは、本物でしか確かめられない
+- 端末のスピーカーで話しながら訳を聞いたとき、訳の音がマイクに入らないか（特にPCのブラウザ）
 - Gemini 4 Live Translateが用語集をどの程度守るか。効果を示す情報は、第三者による小規模な試験1件のみ
 - 本物のEntra External IDでのサインインと、LiveKit Cloudへの実接続（同じ条件の模擬環境では確認済み）
 - Azure Container Appsでの動作。特に、翻訳エージェントとLiveKitの間のUDP通信の安定性と、鍵ファイルを使わないGeminiへの接続（擬似的なやり取りでは確認済み）
@@ -427,6 +443,9 @@ flowchart LR
 [^entra-price]: [External ID pricing](https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing)
 [^lk-region]: [LiveKit Pricing](https://livekit.com/pricing)、[Regions and endpoints](https://docs.livekit.io/deploy/admin/regions/endpoints/)
 [^gem-guide]: [Live translation with Gemini Live API (Google AI Studio)](https://aistudio.google.com/docs/live-api/live-translate)
+[^gem-drop]: [間の後の最初の言葉が抜けるという報告（開発者フォーラム）](https://discuss.ai.google.dev/t/bug-gemini-4-live-translate-drops-or-misrecognizes-first-words-after-pauses-regression-from-3-5/215384)
+[^gem-replay]: [同じ出だしの文で前の訳の音声が出るという報告（開発者フォーラム）](https://discuss.ai.google.dev/t/bug-gemini-4-live-translate-audio-replays-previous-turn-mumbles-on-repeated-sentence-prefixes-outputtranscription-is-right/212159)
+[^gem-segment]: [発言を区切って送る非公式の実装例](https://github.com/noumenallabs/translated-call/pull/4)
 [^gem-forum]: [Gemini 3.5 Live Translateの指示文と否定の逆転に関する報告（開発者フォーラム）](https://discuss.ai.google.dev/t/gemini-3-5-live-translate-preview-systeminstruction-is-accepted-and-silently-ignored-plus-polarity-reversals-on-long-sentences/179912)
 [^gem-stt]: [Gemini Transcribe Live 1](https://aistudio.google.com/docs/models/gemini-transcribe-live-1)、[Live transcription guide](https://ai.google.dev/gemini-api/docs/live-api/live-transcribe)
 [^gem-tts]: [Gemini 3.8 Flash TTS](https://aistudio.google.com/docs/models/gemini-3.8-flash-tts)

@@ -4,6 +4,7 @@ import asyncio
 import math
 import os
 from array import array
+from collections.abc import Callable
 
 from google.genai import types
 from livekit import rtc
@@ -16,6 +17,7 @@ from livekit.agents.beta.translation import (
     TranslationModel,
     TranslationModelSession,
 )
+from livekit.agents.llm import FixedGate
 from livekit.agents.utils import aio
 from livekit.plugins.google.beta.gemini_translation import (
     GeminiTranslationModel,
@@ -26,6 +28,11 @@ from .glossary import Glossary
 
 LANGUAGE_CODES = {"ja": "ja", "en": "en", "zh": "zh-Hans"}
 
+# 訳の音声がこの秒数だけ途切れたら、再生が終わったとみなす。Geminiは終わりをほとんど知らせない。
+# スピーカーで聞く人のマイクは、この間も止まっている。長いと、返事の出だしが消える
+OUTPUT_PAUSE = 0.3
+_SILENCE = 0.001  # 訳の合間に流れる小さな雑音を、訳の続きとみなさないための大きさ
+
 
 class _GlossarySession(GeminiTranslationSession):
     def _build_connect_config(self) -> types.LiveConnectConfig:
@@ -34,14 +41,22 @@ class _GlossarySession(GeminiTranslationSession):
         config.system_instruction = self._model.instruction
         return config
 
+    def push_audio(self, frame: rtc.AudioFrame) -> None:
+        self._model.on_audio(frame)
+        super().push_audio(frame)
+
 
 class GlossaryTranslationModel(GeminiTranslationModel):
     def __init__(self, *, instruction: str | None, **kwargs) -> None:
         super().__init__(**kwargs)
         self.instruction = instruction
+        self.on_audio: Callable[[rtc.AudioFrame], None] = lambda _: None
 
     def session(self) -> GeminiTranslationSession:
         return _GlossarySession(self)
+
+    def audio_gate(self) -> FixedGate:
+        return FixedGate(_SILENCE, min_silence_duration=OUTPUT_PAUSE)
 
 
 # ---- 擬似モデル ----
@@ -71,6 +86,7 @@ class FakeTranslationModel(TranslationModel):
                                                  output_transcription=True,
                                                  output_segmentation=True),
             target_language=target_language, source_language=source_language)
+        self.on_audio: Callable[[rtc.AudioFrame], None] = lambda _: None
 
     def session(self) -> "_FakeSession":
         return _FakeSession(self)
@@ -92,6 +108,7 @@ class _FakeSession(TranslationModelSession):
         return self._audio
 
     def push_audio(self, frame: rtc.AudioFrame) -> None:
+        self.translation_model.on_audio(frame)
         samples = array("h", frame.data.tobytes())
         if not samples:
             return

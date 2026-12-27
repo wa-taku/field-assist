@@ -351,7 +351,7 @@ class _CallBody extends StatelessWidget {
           children: [
             Expanded(child: video),
             SizedBox(
-              width: (constraints.maxWidth * 0.4).clamp(320, 420),
+              width: (constraints.maxWidth * 0.36).clamp(320, 520),
               child: Column(children: [header, captions, controls]),
             ),
           ],
@@ -417,7 +417,14 @@ class _Header extends StatelessWidget {
                 ),
               ),
               if (peer != null && peer.isMuted)
-                Icon(Icons.mic_off, size: 20, semanticLabel: strings.micOff),
+                Icon(Icons.mic_off, size: 20, semanticLabel: strings.micOff)
+              else if (peer != null && peer.isSpeaking)
+                Icon(
+                  Icons.graphic_eq,
+                  size: 20,
+                  color: theme.colorScheme.primary,
+                  semanticLabel: strings.peerSpeaking,
+                ),
               if (call.talkingSince case final since?) _Elapsed(since: since),
             ],
           ),
@@ -627,6 +634,7 @@ class _Controls extends StatelessWidget {
       child: Column(
         spacing: 10,
         children: [
+          if (canTranslate) MicStatus(mic: mic, heard: call.isHeard, again: call.shouldSpeakAgain),
           if (call.pushToTalk) _TalkButton(call: call),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -635,7 +643,7 @@ class _Controls extends StatelessWidget {
                 _RoundButton(
                   icon: switch (mic) {
                     MicState.muted => Icons.mic_off,
-                    MicState.held => Icons.hearing,
+                    MicState.held => Icons.mic_none,
                     _ => Icons.mic,
                   },
                   label: switch (mic) {
@@ -647,7 +655,7 @@ class _Controls extends StatelessWidget {
                       ? scheme.primary
                       : scheme.surfaceContainerHighest,
                   foreground: mic == MicState.open ? scheme.onPrimary : scheme.onSurface,
-                  onTap: call.toggleMute,
+                  onTap: mic == MicState.held ? call.interrupt : call.toggleMute,
                 ),
               if (canTranslate)
                 _RoundButton(
@@ -674,6 +682,41 @@ class _Controls extends StatelessWidget {
                 onTap: onHangUp,
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// いま話したら相手に伝わるか。画面を見れば、話してよいかがいつでも分かるようにする。
+class MicStatus extends StatelessWidget {
+  const MicStatus({super.key, required this.mic, required this.heard, required this.again});
+
+  final MicState mic;
+  final bool heard;
+  final bool again;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
+    final (icon, text, color) = switch (mic) {
+      _ when again && !heard => (Icons.replay, strings.speakAgain, liveColorOn(theme.brightness)),
+      MicState.held => (Icons.volume_up, strings.micHeldHint, scheme.onSurface),
+      MicState.muted => (Icons.mic_off, strings.micMutedHint, scheme.onSurfaceVariant),
+      MicState.waitingForPress => (Icons.mic_none, strings.pressToSpeak, scheme.onSurfaceVariant),
+      MicState.open when heard => (Icons.graphic_eq, strings.voiceHeard, scheme.primary),
+      MicState.open => (Icons.mic_none, strings.readyToSpeak, scheme.onSurfaceVariant),
+    };
+    return Semantics(
+      liveRegion: again,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 8,
+        children: [
+          Icon(icon, size: 20, color: color),
+          Flexible(
+            child: Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: color)),
           ),
         ],
       ),

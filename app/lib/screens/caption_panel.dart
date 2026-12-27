@@ -35,11 +35,15 @@ class CaptionPanel extends StatelessWidget {
       itemBuilder: (context, i) {
         final caption = items[items.length - 1 - i];
         final mine = caption.speaker == call.me;
-        return CaptionTile(
-          caption: caption,
-          mine: mine,
-          // 1対1では誰の発言か明らかなので、3人以上のときだけ名前を出す
-          speakerName: !mine && call.peers.length > 1 ? call.nameOf(caption.speaker) : null,
+        // 幅は文の長さに合わせ、左右に寄せて、どちらの発言かを見分けられるようにする
+        return Align(
+          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+          child: CaptionTile(
+            caption: caption,
+            mine: mine,
+            // 1対1では誰の発言か明らかなので、3人以上のときだけ名前を出す
+            speakerName: !mine && call.peers.length > 1 ? call.nameOf(caption.speaker) : null,
+          ),
         );
       },
     );
@@ -55,39 +59,57 @@ class CaptionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), scheme = theme.colorScheme;
+    final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
+    final align = mine ? TextAlign.end : TextAlign.start;
     // 自分が読む言語の文を大きく出す。相手の発言なら訳、自分の発言なら聞き取られた原文
-    final (main, mainLanguage, sub, subLanguage) = mine
-        ? (caption.source, caption.sourceLanguage, caption.translation, caption.language)
-        : (caption.translation, caption.language, caption.source, caption.sourceLanguage);
-    final mainStyle = mine
-        ? theme.textTheme.bodyLarge
-        : theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600, height: 1.35);
-    return Padding(
-      padding: EdgeInsets.only(bottom: 14, left: mine ? 48 : 0, right: mine ? 0 : 24),
+    final translation = caption.translation.isEmpty
+        ? Text(
+            caption.missed ? strings.notTranslated : strings.translating,
+            textAlign: align,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: caption.missed ? liveColorOn(theme.brightness) : scheme.onSurfaceVariant,
+            ),
+          )
+        : Text(
+            caption.translation,
+            textAlign: align,
+            style:
+                (mine
+                        ? theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)
+                        : theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            height: 1.35,
+                          ))
+                    ?.copyWith(locale: textLocale(caption.language)),
+          );
+    final source = caption.source.isEmpty
+        ? null
+        : Text(
+            caption.source,
+            textAlign: align,
+            style:
+                (mine
+                        ? theme.textTheme.bodyLarge
+                        : theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))
+                    ?.copyWith(locale: textLocale(caption.sourceLanguage)),
+          );
+    return Container(
+      margin: EdgeInsets.only(bottom: 10, left: mine ? 48 : 0, right: mine ? 0 : 24),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: BoxDecoration(
+        color: mine ? scheme.primaryContainer.withValues(alpha: 0.35) : scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(14),
+      ),
       child: Column(
         crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        spacing: 2,
+        spacing: 3,
         children: [
           if (mine || speakerName != null)
             Text(
-              mine ? Strings.of(context).you : speakerName!,
+              mine ? strings.you : speakerName!,
               style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
-          Text(
-            main.isEmpty ? '…' : main,
-            textAlign: mine ? TextAlign.end : TextAlign.start,
-            style: mainStyle?.copyWith(locale: textLocale(mainLanguage)),
-          ),
-          if (sub.isNotEmpty)
-            Text(
-              sub,
-              textAlign: mine ? TextAlign.end : TextAlign.start,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                locale: textLocale(subLanguage),
-              ),
-            ),
+          if (mine) ...[?source, translation] else ...[translation, ?source],
           if (caption.terms.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),

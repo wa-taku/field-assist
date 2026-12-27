@@ -32,7 +32,8 @@ class CaptionArchive:
 
     def add(self, caption: Caption) -> None:
         body = asdict(caption)
-        del body["source_final"], body["translation_final"]
+        for name in ("source_final", "translation_final", "missed"):  # 通話中の表示だけに使う
+            del body[name]
         body["spoken_at"] = self._spoken_at.setdefault(caption.id, time.time())
         self._changed[caption.id] = body
 

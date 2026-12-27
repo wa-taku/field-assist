@@ -18,6 +18,7 @@ class Caption {
     required this.source,
     required this.translation,
     required this.translationFinal,
+    this.missed = false,
     this.terms = const [],
   });
 
@@ -39,6 +40,9 @@ class Caption {
     source: json['source'] as String,
     translation: json['translation'] as String,
     translationFinal: json['translation_final'] as bool? ?? true, // 保存された字幕は確定している
+    missed:
+        json['missed'] as bool? ??
+        (!json.containsKey('translation_final') && json['translation'] == ''),
     terms: [
       for (final t in (json['terms'] as List<dynamic>).cast<Map<String, dynamic>>())
         Term(t['source'] as String, t['target'] as String),
@@ -52,6 +56,9 @@ class Caption {
   final String source;
   final String translation;
   final bool translationFinal;
+
+  /// 待っても訳が出なかった。
+  final bool missed;
   final List<Term> terms;
 }
 

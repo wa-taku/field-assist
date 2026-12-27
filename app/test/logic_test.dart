@@ -53,6 +53,7 @@ void main() {
       bool playing = true,
       bool speaker = true,
       bool hold = true,
+      bool talkingOver = false,
     }) => micState(
       muted: muted,
       pushToTalk: pushToTalk,
@@ -60,9 +61,14 @@ void main() {
       translationPlaying: playing,
       speakerReachesMic: speaker,
       holdWhilePlaying: hold,
+      talkingOver: talkingOver,
     );
 
     test('スピーカーで訳を再生している間は止める', () => expect(state(), MicState.held));
+    test('話している途中なら、訳が流れ始めても止めない', () {
+      expect(state(talkingOver: true), MicState.open);
+      expect(state(talkingOver: true, muted: true), MicState.muted);
+    });
     test('再生が終われば話せる', () => expect(state(playing: false), MicState.open));
     test('イヤホンなら止めない', () => expect(state(speaker: false), MicState.open));
     test('設定で切れる', () => expect(state(hold: false), MicState.open));
@@ -88,6 +94,23 @@ void main() {
       expect(parsed.terms.single.target, 'distribution board');
       expect(Caption.parse(utf8.encode('{"v":2}')), isNull);
       expect(Caption.parse([0xff, 0x00]), isNull);
+    });
+
+    test('訳が出なかったことを読み取る', () {
+      Caption read(Map<String, Object> extra) => Caption.fromJson({
+        'id': 'a',
+        'speaker': 'w',
+        'source_language': 'ja',
+        'language': 'en',
+        'source': 'えーと',
+        'translation': '',
+        'terms': <Object>[],
+        ...extra,
+      });
+      expect(read({'translation_final': false, 'missed': true}).missed, isTrue);
+      expect(read({'translation_final': false}).missed, isFalse); // まだ待っている
+      expect(read({}).missed, isTrue); // 保存された字幕に、訳がない
+      expect(read({'translation': 'Well'}).missed, isFalse);
     });
 
     test('更新は同じ行に反映し、他人向けの訳は出さない', () {
@@ -133,6 +156,15 @@ void main() {
     expect(isHeadset(device('speaker', 'Speakerphone')), isFalse);
     expect(isHeadset(device('earpiece', 'Earpiece')), isFalse);
     expect(isHeadset(device('Built-In Speaker', 'Speaker', 'Speaker')), isFalse);
+    expect(isHeadset(device('a1', 'ヘッドホン (WH-1000XM5)')), isTrue);
+    expect(isHeadset(device('a1', '耳机 (Realtek(R) Audio)')), isTrue);
+    expect(isHeadset(device('a1', 'スピーカー/ヘッドホン (Realtek(R) Audio)')), isFalse);
+
+    // ブラウザでは、つながっていても使っていないイヤホンは数えない
+    final headphones = device('a1', 'ヘッドホン (WH-1000XM5)');
+    expect(playsOnHeadset([device('default', '既定 - スピーカー (USB)'), headphones]), isFalse);
+    expect(playsOnHeadset([device('default', '既定 - ヘッドホン (WH-1000XM5)'), headphones]), isTrue);
+    expect(playsOnHeadset([device('speaker', 'Speakerphone'), device('wired-headset')]), isTrue);
   });
 
   group('API', () {
