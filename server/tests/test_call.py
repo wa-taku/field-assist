@@ -251,10 +251,14 @@ def loud(samples):
     return float(np.abs(samples).mean()) > 0.01
 
 
-async def test_recording_and_captions_are_kept():
+async def needs_recording():
     async with httpx.AsyncClient(base_url=API, trust_env=False) as http:
         if not (await http.get("/v1/info")).json()["recording_available"]:
             pytest.skip("録画の保存先がありません")
+
+
+async def test_recording_and_captions_are_kept():
+    await needs_recording()
     options = dict(portrait=True, keep_recording=True, recording_days=7, keep_captions=True)
     async with call(**options) as (worker, supporter):
         await worker.show_camera()
@@ -301,6 +305,7 @@ async def test_recording_and_captions_are_kept():
 
 
 async def test_recording_continues_after_the_broadcaster_reconnects():
+    await needs_recording()
     async with call(keep_recording=True) as (worker, supporter):
         if not supporter.room.is_recording:
             await until(lambda: supporter.room.is_recording, 30)

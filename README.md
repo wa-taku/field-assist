@@ -14,6 +14,8 @@
 
 ## サーバーを動かす
 
+初めて試すときは、[通話と翻訳の試し方](docs/trial.md) の順に進めると、必要な準備だけで済みます。
+
 [Docker Desktop](https://www.docker.com/products/docker-desktop/) を入れたPCで実行します。
 
 1. `server/.env.example` をコピーして `server/.env` を作り、コメントに従って値を入れます。スマートフォンから試すときは、`HOST_IP` をPCのIPアドレスにします。
@@ -27,7 +29,7 @@
 
 ### 本物の翻訳に切り替える
 
-1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) を入れ、`gcloud auth application-default login` でログインします。
+1. [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) を入れ、`gcloud auth application-default login` でログインします。プロジェクトで一度だけ、`gcloud services enable aiplatform.googleapis.com` も実行します。
 2. `.env` の `TRANSLATION_ENGINE` を `gemini` に、`GOOGLE_CLOUD_PROJECT` をプロジェクトIDにします。
 3. 設定を重ねて起動します。
 
@@ -49,7 +51,7 @@
 2. プロジェクトの設定で、**エージェントの監視機能（Agent observability）を無効にします。** 有効のままだと、録音や字幕が国外に保存されることがあります（エージェントのコードでも止めています）。
 3. `.env` の `COMPOSE_PROFILES`、`HOST_IP`、`LIVEKIT_API_SECRET` を消し、Cloudの `LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET` を入れて起動し直します。
 
-Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2秒ごとに様子を見に行くので、そのまま動きます。
+Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2秒ごとに様子を見に行くので、そのまま動きます。ただし、APIはPCの中にあるので、アプリを使えるのは同じWi-Fiの中だけです。
 
 ### 録画を使う
 
