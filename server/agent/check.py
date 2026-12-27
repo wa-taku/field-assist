@@ -18,7 +18,7 @@ from livekit import rtc
 from livekit.agents.beta.translation import OutputSpeechStopped
 
 from . import hearing
-from .captions import Caption, CaptionBuilder
+from .captions import Caption, CaptionBuilder, tidy
 from .glossary import Glossary
 from .hearing import HearingCheck
 from .main import GLOSSARY
@@ -196,7 +196,7 @@ async def measure(source: str, target: str, voices: dict[str, np.ndarray],
         check.on_transcript()
         builder.on_source(event.text, event.is_final)
         if event.text.startswith(previous):
-            result.heard.append((now(), event.text[len(previous):]))
+            result.heard.append((now(), tidy(event.text[len(previous):], source)))
         previous = "" if event.is_final else event.text
 
     translation = ""

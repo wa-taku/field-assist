@@ -39,7 +39,7 @@ Apache License 2.0は、LiveKitの名前やロゴを使う権利を与えてい�
 
 | 対象 | 数 | 内訳 |
 |---|---|---|
-| サーバーのPython部品 | 96 | Apache、MIT、BSDなど。例外は、上のpsycopg（3個）とLiveKitの音声モデル、MPL 2.0のcertifi（変更せずに使うので問題になりにくい） |
+| サーバーのPython部品 | 97 | Apache、MIT、BSDなど。例外は、上のpsycopg（3個）とLiveKitの音声モデル、MPL 2.0のcertifi（変更せずに使うので問題になりにくい） |
 | アプリのFlutter部品 | 110 | MIT、BSD、Apache。MPL 2.0の2つはLinux用で、スマートフォンのアプリには入らない |
 | アプリのAndroid固有の部品 | 116 | Apache、BSD |
 | コンテナ | 7 | LiveKit、録画サーバー、Valkey、PostgreSQL、Caddy、Azurite、Python |

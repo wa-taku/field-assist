@@ -12,7 +12,7 @@ from livekit import rtc
 
 from agent import check, google_federation, interpreter
 from agent.archive import CaptionArchive
-from agent.captions import Caption, CaptionBuilder, encode
+from agent.captions import Caption, CaptionBuilder, encode, tidy
 from agent.glossary import Glossary
 from agent.hearing import HearingCheck
 from agent.interpreter import Pair, Person, required_pairs
@@ -60,55 +60,95 @@ def builder():
 
 
 def test_translation_is_attached_to_its_source():
-    b, sent, _ = builder()
+    b, sent, clock = builder()
     b.on_source("配電盤", False)
-    b.on_source("配電盤を開けて", True)
+    b.on_source("配電盤を開けて。", True)
     b.on_translation("Open", False)
-    b.on_translation("Open the distribution board", True)
-    b.on_source("次です", True)
-    b.on_translation("Next", True)
+    b.on_translation("Open the distribution board.", True)
+    clock[0] = 1
+    b.on_source("次です。", True)
+    b.on_translation("Next.", True)
     last = {c["id"]: c for c in sent}
     assert (last["k-1"]["source"], last["k-1"]["translation"]) == (
-        "配電盤を開けて", "Open the distribution board")
-    assert (last["k-2"]["source"], last["k-2"]["translation"]) == ("次です", "Next")
+        "配電盤を開けて。", "Open the distribution board.")
+    assert (last["k-2"]["source"], last["k-2"]["translation"]) == ("次です。", "Next.")
     assert last["k-1"]["terms"] == [{"source": "配電盤", "target": "distribution board"}]
     assert (last["k-1"]["speaker"], last["k-1"]["language"]) == ("u1", "en")
 
 
 def test_speech_before_the_translation_catches_up_stays_in_one_caption():
-    """原文は2つ、訳は1つに区切られても、その後の訳が別の原文に付かない。"""
+    """原文は2文、訳は1文になっても、その後の訳が別の原文に付かない。"""
     b, sent, clock = builder()
-    b.on_source("配電盤を開けて", True)
-    b.on_source("それから圧力計を見て", True)
+    b.on_source("配電盤を開けて。", True)
+    b.on_source("それから圧力計を見て。", True)
     clock[0] = 1
     b.on_translation("Open the distribution board and check the pressure gauge", True)
     clock[0] = 4
     b.on_source("次です", True)
     b.on_translation("Next", True)
     last = {c["id"]: c for c in sent}
-    assert last["k-1"]["source"] == "配電盤を開けて それから圧力計を見て"
+    assert last["k-1"]["source"] == "配電盤を開けて。それから圧力計を見て。"
     assert last["k-1"]["translation"] == "Open the distribution board and check the pressure gauge"
     assert (last["k-2"]["source"], last["k-2"]["translation"]) == ("次です", "Next")
 
 
 def test_extra_translation_is_added_to_the_same_caption():
     b, sent, _ = builder()
-    b.on_source("開けてから見て", True)
-    b.on_translation("Open it", True)
-    b.on_translation("then look", True)
+    b.on_source("開けてから見て。", True)
+    b.on_translation("Open it.", True)
+    b.on_translation("Then look.", True)
     assert {c["id"] for c in sent} == {"k-1"}
-    assert sent[-1]["translation"] == "Open it then look"
+    assert sent[-1]["translation"] == "Open it. Then look."
 
 
 def test_long_speech_is_split():
     b, sent, _ = builder()
     for _ in range(3):
-        b.on_source("あ" * 60, True)
-    b.on_translation("a", True)
-    b.on_translation("b", True)
-    b.on_translation("c", True)
+        b.on_source("あ" * 30 + "。", True)
+    b.on_translation("a. b.", True)
+    b.on_translation("c.", True)
     last = {c["id"]: c for c in sent}
-    assert [last[k]["translation"] for k in ("k-1", "k-2")] == ["a b", "c"]
+    assert [last[k]["translation"] for k in ("k-1", "k-2")] == ["a. b.", "c."]
+
+
+def test_captions_are_split_at_the_end_of_sentences():
+    """実際のGeminiの区切り。続けて話すと、文の途中で切れ、次の文の出だしが前の文に付く。"""
+    b, sent, clock = builder()
+    heard = [(4, "これ から 点検 を 始めます 。バルブ"), (6, "を 開け てください 。"),
+             (15, "はい 。"), (20, "圧力は 0"), (20.2, "圧力は 0."), (20.4, "圧力は 0.35メガパスカルです 。"),
+             (30, "ボルト を 3 番 から 締め て ください 。 終わっ たら"), (32, "教え て ください 。")]
+    said = [(6.1, "From now on, we will begin the inspection."), (8, "Please open the valve."),
+            (16, "Yes."), (22, "The pressure is 0.35 megapascals."),
+            (33, "Tighten the bolts starting from number 3. When you're"), (35, "done, let me know.")]
+    events = sorted([(at, b.on_source, t) for at, t in heard]
+                    + [(at, b.on_translation, t) for at, t in said], key=lambda e: e[0])
+    for at, push, text in events:
+        clock[0] = at
+        push(text, not text.startswith("圧力は 0") or text.endswith("。"))
+    assert [(c["source"], c["translation"]) for c in {c["id"]: c for c in sent}.values()] == [
+        ("これから点検を始めます。バルブを開けてください。",
+         "From now on, we will begin the inspection. Please open the valve."),
+        ("はい。", "Yes."), ("圧力は0.35メガパスカルです。", "The pressure is 0.35 megapascals."),
+        ("ボルトを3番から締めてください。終わったら教えてください。",
+         "Tighten the bolts starting from number 3. When you're done, let me know.")]
+
+
+def test_unfinished_words_do_not_join_after_a_pause():
+    b, sent, clock = builder()
+    b.on_source("好的，", True)
+    b.on_translation("はい、", True)
+    clock[0] = 4
+    b.on_source("明白了。", True)
+    b.on_translation("分かりました。", True)
+    assert [c["source"] for c in {c["id"]: c for c in sent}.values()] == ["好的，", "明白了。"]
+
+
+def test_text_is_tidied_for_reading():
+    assert tidy("圧力 は 0.35 メガパスカル です 。", "ja") == "圧力は0.35メガパスカルです。"
+    assert tidy("Modbus TCP の 設定", "ja") == "Modbus TCPの設定"
+    assert tidy("請打開閥 門。 擰緊螺栓", "zh") == "请打开阀门。拧紧螺栓"
+    assert tidy("電源を 開く", "zh") == "電源を開く"  # 日本語で話したときは、そのまま
+    assert tidy("Please open the valve.", "en") == "Please open the valve."
 
 
 def test_missing_translation_is_reported_once():

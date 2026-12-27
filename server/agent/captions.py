@@ -1,22 +1,88 @@
 """原文と訳文を1つの字幕にまとめる。
 
-Geminiは原文と訳文を別々に送り、どの訳がどの原文のものかは示さない。区切りの数も一致しないため、
+Geminiは原文と訳文を別々に送り、どの訳がどの原文のものかは示さない。文の数も一致するとは限らないため、
 訳が追いつくまでに続けて話した分は、1つの字幕にまとめる。1文ずつ対応させると、1つずれただけで
 その後の訳がすべて別の原文に付いてしまう。
+
+LiveKitの部品は、文字が1秒届かないところで区切る。続けて話すと、文の途中で切れ、次の文の出だしが
+前の文に付くので、文末の記号で区切り直す。
 """
 
 import json
+import math
+import re
 import unicodedata
+from functools import cache
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+
+import opencc
 
 from .glossary import Glossary
 
 TOPIC = "caption"
 MISSED_SECONDS = 6.0  # 話し終えてからこの時間、訳が出なければ「訳せなかった」と知らせる
 LATE_SECONDS = 15.0  # 「訳せなかった」と知らせた後でも、この時間までに届いた訳は、その発言に付ける
-SETTLED_SECONDS = 2.0  # 訳が止まってからこの時間がたてば、区切りの数が合わなくても訳し終えたとみなす
-LONG_WIDTH = 200  # 話し続けているときに、次の字幕へ移る長さ（半角の文字数）
+QUIET_SECONDS = 1.0  # 文の数が合っても、この時間は訳の続きを待つ。1文が2文に訳されることがある
+SETTLED_SECONDS = 2.0  # 訳が止まってからこの時間がたてば、文の数が合わなくても訳し終えたとみなす
+JOIN_SECONDS = 2.5  # 文末の記号がないまま途切れても、この時間までに届いた文字は同じ文の続きとみなす
+LONG_WIDTH = 100  # 話し続けているときに、次の字幕へ移る長さ（半角の文字数）
+
+# 文末。小数点（0.35）と、「No. 3」のような略語は除く
+_END = re.compile(r"""[。！？!?។။।]+["'”’」』）)]*|(?<!\d)(?<!\bNo)(?<!\bMr)(?<!\bMs)(?<!\bDr)\.(?=\s|$)"""
+                  r"""|(?<=\d)\.(?=\s+\D)""")
+_CJK = r"\u3000-\u30ff\u3400-\u9fff\uff01-\uff60"
+_GAP = re.compile(rf"(?<=[{_CJK}])\s+|\s+(?=[{_CJK}])")
+
+
+@cache
+def _to_simplified() -> opencc.OpenCC:
+    return opencc.OpenCC("t2s")
+
+
+def tidy(text: str, language: str) -> str:
+    """Geminiの文字起こしを、読みやすい形に揃える。
+
+    日本語と中国語には、単語の間に空白が入る。中国語は、同じ設定でも繁体字で届くことがある。
+    """
+    text = _GAP.sub("", " ".join(text.split()))
+    if language == "zh" and not re.search(r"[\u3040-\u30ff]", text):  # 日本語の漢字は変えない
+        text = _to_simplified().convert(text)
+    return text
+
+
+class _Sentences:
+    """途中まで届いた文字を、文に分ける。"""
+
+    def __init__(self) -> None:
+        self._text = ""  # いまの区切りで、これまでに届いた文字
+        self._used = 0  # そのうち、文に分け終えた長さ
+        self._held = ""  # 文末の記号がないまま、前の区切りで途切れた文
+        self._open = False  # 文の途中か
+        self._at = -math.inf
+
+    def push(self, text: str, final: bool, now: float) -> list[tuple[str, bool, bool]]:
+        """変わった文を、（文の全文、新しい文か、話し終えたか）で返す。"""
+        text = text.strip()
+        if text and not self._text and now - self._at >= JOIN_SECONDS:
+            self._held, self._open = "", False
+        if text:
+            self._text, self._at = text, now
+        changed, rest = [], self._text[self._used:]
+        while end := _END.search(rest):
+            changed.append((f"{self._held} {rest[:end.end()]}", not self._open, True))
+            self._used += end.end()
+            self._held, self._open, rest = "", False, rest[end.end():]
+        if rest.strip():
+            changed.append((f"{self._held} {rest}", not self._open, final))
+            self._open = True
+        if final:
+            if rest.strip():
+                self._held = f"{self._held} {rest}"
+                if rest.rstrip().endswith("."):  # 「number 3.」のように、数字で終わる文
+                    self._held, self._open = "", False
+            self._text, self._used = "", 0
+        return changed
 
 
 @dataclass
@@ -55,11 +121,10 @@ class _Turn:
 
     def done(self, now: float) -> bool:
         """次に話したことを、別の字幕にしてよいか。"""
-        c = self.caption
-        if not c.translation:
+        if not self.caption.translation:
             return now - self.heard_at >= MISSED_SECONDS
-        return c.translation_final and (len(self.translations) >= len(self.sources)
-                                        or now - self.translated_at >= SETTLED_SECONDS)
+        enough = len(self.translations) >= len(self.sources)
+        return now - self.translated_at >= (QUIET_SECONDS if enough else SETTLED_SECONDS)
 
 
 def _width(text: str) -> int:
@@ -75,8 +140,9 @@ class CaptionBuilder:
         self._glossary, self._send, self._now = glossary, send, now
         self._count = 0
         self._turns: list[_Turn] = []  # 訳がまだ届くかもしれない発言。最後が最新
-        self._hearing: _Turn | None = None
-        self._speaking: _Turn | None = None
+        self._heard, self._said = _Sentences(), _Sentences()
+        self._hearing: _Turn | None = None  # いまの原文が入る字幕
+        self._speaking: _Turn | None = None  # いまの訳文が入る字幕
 
     def _open(self) -> _Turn:
         self._count += 1
@@ -86,51 +152,42 @@ class CaptionBuilder:
         return turn
 
     def on_source(self, text: str, final: bool) -> None:
-        now, text = self._now(), text.strip()
-        turn = self._hearing
-        if turn is None:
-            if not text:
-                return
-            turn = self._turns[-1] if self._turns else None
-            if turn is None or turn.done(now):
-                self._turns.clear()  # 前の発言には、もう訳を付けない
-                turn = self._open()
-            elif _width(turn.caption.source) >= LONG_WIDTH:
-                turn = self._open()
-            turn.sources.append("")
-            self._hearing = turn
-        if text:
-            turn.sources[-1] = text
-        turn.heard_at = now
-        caption = turn.caption
-        caption.source = " ".join(filter(None, turn.sources))
-        caption.source_final = final
-        caption.terms = self._glossary.find(caption.source, self._source_language, self._language)
-        if final:
-            self._hearing = None
-        self._send(caption)
+        now = self._now()
+        for sentence, new, ended in self._heard.push(text, final, now):
+            if new or self._hearing is None:
+                turn = self._turns[-1] if self._turns else None
+                if turn is None or turn.done(now):
+                    self._turns.clear()  # 前の発言には、もう訳を付けない
+                    turn = self._open()
+                elif _width(turn.caption.source) >= LONG_WIDTH:
+                    turn = self._open()
+                turn.sources.append("")
+                self._hearing = turn
+            turn = self._hearing
+            turn.sources[-1], turn.heard_at = sentence, now
+            caption = turn.caption
+            caption.source = tidy(" ".join(turn.sources), self._source_language)
+            caption.source_final = ended
+            caption.terms = self._glossary.find(caption.source, self._source_language,
+                                                self._language)
+            self._send(caption)
 
     def on_translation(self, text: str, final: bool) -> None:
-        now, text = self._now(), text.strip()
-        turn = self._speaking
-        if turn is None:
-            if not text:
-                return
-            turn = next((t for t in self._turns if t.owes(now)), None)
-            if turn is None and self._turns and self._turns[-1].recent(now):
-                turn = self._turns[-1]
-            turn = turn or self._open()
-            turn.translations.append("")
-            self._speaking = turn
-        if text:
-            turn.translations[-1] = text
-        turn.translated_at = now
-        caption = turn.caption
-        caption.translation = " ".join(filter(None, turn.translations))
-        caption.translation_final, caption.missed = final, False
-        if final:
-            self._speaking = None
-        self._send(caption)
+        now = self._now()
+        for sentence, new, ended in self._said.push(text, final, now):
+            if new or self._speaking is None:
+                turn = next((t for t in self._turns if t.owes(now)), None)
+                if turn is None and self._turns and self._turns[-1].recent(now):
+                    turn = self._turns[-1]
+                turn = turn or self._open()
+                turn.translations.append("")
+                self._speaking = turn
+            turn = self._speaking
+            turn.translations[-1], turn.translated_at = sentence, now
+            caption = turn.caption
+            caption.translation = tidy(" ".join(turn.translations), self._language)
+            caption.translation_final, caption.missed = ended, False
+            self._send(caption)
 
     def check_missed(self) -> int:
         """待っても訳が出ない発言に印を付け、その数を返す。ときどき呼ぶ。"""

@@ -3,6 +3,7 @@
   "terms": [
     {"id": "distribution_board", "ja": "配電盤", "en": "distribution board", "zh": "配电柜"},
     {"id": "circuit_breaker", "ja": "遮断器", "en": "circuit breaker", "zh": "断路器"},
+    {"id": "pressure", "ja": "圧力", "en": "pressure", "zh": "压力"},
     {"id": "pressure_gauge", "ja": "圧力計", "en": "pressure gauge", "zh": "压力表"},
     {"id": "safety_valve", "ja": "安全弁", "en": "safety valve", "zh": "安全阀"},
     {"id": "check_valve", "ja": "逆止弁", "en": "check valve", "zh": "止回阀"},
