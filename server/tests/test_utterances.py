@@ -471,6 +471,19 @@ def test_picked_up_translation_is_told_apart_from_other_speech():
     ("点検開始。", "ja", "zh", "ja", False),
     ("请打开阀门。", "en", "zh", None, True),
     ("0.35", "en", "ja", None, False),
+    ("เปิดวาล์วด้วยครับ", "ja", "th", None, True),
+    ("เปิด valve ด้วยครับ", "th", "en", None, False),
+    ("Откройте клапан.", "ja", "ru", None, True),
+    ("밸브를 열어 주세요.", "ko", "ja", "ja", False),
+    ("Vui lòng mở van.", "vi", "en", None, False),  # 同じ文字の言語どうしは、判定がなければ訳を流す
+    ("Vui lòng mở van.", "vi", "en", "vi", False),
+    ("Please open the valve.", "vi", "en", "en-US", True),
 ])
 def test_language_of_the_whole_utterance(text, source, target, detected, expected):
     assert spoken_in_target(text, source, target, detected) is expected
+
+
+def test_a_wrong_guess_between_languages_of_the_same_script_does_not_stop_the_translation():
+    spoken = lambda translation: spoken_in_target("Please call me Ken.", "en", "vi", "vi", translation)
+    assert not spoken("Vui lòng gọi")  # 訳が原文と違うので、英語から訳している
+    assert spoken("") and spoken("Please call") and spoken("Please call me Ken.")

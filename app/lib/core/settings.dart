@@ -5,10 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
+import 'languages.dart';
 import 'session.dart';
-
-/// 通話で使える言語。増やすときは、サーバーの設定と用語集も合わせて増やす。
-const languages = {'ja': '日本語', 'en': 'English', 'zh': '中文'};
 
 /// サーバーを動かしている場所。URLは場所ごとに覚えるので、入れ直さずに切り替えられる。
 enum ServerPlace { cloud, local }
@@ -64,6 +62,7 @@ class Settings extends ChangeNotifier {
   bool _choosingServer = false;
   int _attempts = 0;
   List<Scene> _scenes = const [];
+  Set<String>? _languages;
 
   /// いまの接続先。
   ServerPlace get server =>
@@ -86,11 +85,19 @@ class Settings extends ChangeNotifier {
 
   /// 自分が話し、聞く言語。最初はスマートフォンの言語に合わせる。
   String get language {
-    final saved = _prefs.getString('language');
-    if (saved != null) return saved;
-    final device = PlatformDispatcher.instance.locale.languageCode;
-    return languages.containsKey(device) ? device : 'en';
+    final chosen = _prefs.getString('language') ?? languageFor(PlatformDispatcher.instance.locale);
+    return selectableLanguages.contains(chosen) ? chosen : 'en';
   }
+
+  /// 接続先のサーバーで使える言語。つなぐまでは、すべて選べる。
+  Iterable<String> get selectableLanguages =>
+      languages.keys.where((code) => _languages?.contains(code) ?? true);
+
+  /// 最近選んだ言語。先頭が、いまの言語。
+  List<String> get recentLanguages => {
+    language,
+    ...?_prefs.getStringList('recent_languages'),
+  }.where(selectableLanguages.contains).take(5).toList();
 
   /// ボタンを押している間だけ話す。
   bool get pushToTalk => _prefs.getBool('push_to_talk') ?? false;
@@ -155,6 +162,7 @@ class Settings extends ChangeNotifier {
     _choosingServer = false;
     _recordingAvailable = info.recordingAvailable;
     _scenes = info.scenes;
+    _languages = info.languages;
     return info;
   }
 
@@ -166,6 +174,7 @@ class Settings extends ChangeNotifier {
       final info = await api.info();
       _recordingAvailable = info.recordingAvailable;
       _scenes = info.scenes;
+      _languages = info.languages;
       notifyListeners();
     } on ApiException catch (error) {
       debugPrint('could not get the server info: $error');
@@ -235,7 +244,13 @@ class Settings extends ChangeNotifier {
   Future<void> setCaptionsDays(int? days) => _set(() => _prefs.setInt('captions_days', days ?? 0));
   Future<void> setScene(String? value) =>
       _set(() => value == null ? _prefs.remove('scene') : _prefs.setString('scene', value));
-  Future<void> setLanguage(String value) => _set(() => _prefs.setString('language', value));
+  Future<void> setLanguage(String value) => _set(() async {
+    await _prefs.setStringList('recent_languages', [
+      value,
+      ...recentLanguages.where((code) => code != value),
+    ]);
+    return _prefs.setString('language', value);
+  });
   Future<void> setPushToTalk(bool value) => _set(() => _prefs.setBool('push_to_talk', value));
   Future<void> setHoldMicWhilePlaying(bool value) => _set(() => _prefs.setBool('hold_mic', value));
   Future<void> setShowCompactPreview(bool value) =>

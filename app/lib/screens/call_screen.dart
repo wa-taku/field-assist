@@ -10,6 +10,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../call/audio_policy.dart';
 import '../call/call_controller.dart';
 import '../core/api_client.dart';
+import '../core/languages.dart';
 import '../core/settings.dart';
 import '../devices/devices.dart';
 import '../devices/phone.dart';
@@ -411,8 +412,8 @@ class _Header extends StatelessWidget {
       TranslationStatus.sameLanguage => (strings.sameLanguage, false),
       TranslationStatus.preparing => (strings.translationPreparing, false),
       TranslationStatus.on => (
-        '${strings.translationOn}  ${languages[call.language]} ⇄ '
-            '${call.peers.map((p) => languages[p.attributes['language']] ?? '').toSet().join(' / ')}',
+        '${strings.translationOn}  ${languageName(call.language)} ⇄ '
+            '${call.peers.map((p) => languageName(p.attributes['language'])).toSet().join(' / ')}',
         true,
       ),
       TranslationStatus.off => (strings.translationOff, false),

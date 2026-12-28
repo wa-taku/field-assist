@@ -11,7 +11,7 @@ from livekit import rtc
 from livekit.agents.beta.translation import TranslationRoomOptions, TranslationSession
 from livekit.agents.voice.room_io import AudioInputOptions, AudioOutputOptions
 
-from . import captions, hearing
+from . import captions, hearing, languages
 from .archive import CaptionArchive
 from .captions import CaptionBuilder, UtteranceCaptions
 from .glossary import Glossary
@@ -21,7 +21,6 @@ from .utterances import OUTPUT_PAUSE, UtteranceModel
 
 log = logging.getLogger("interpreter")
 
-LANGUAGES = ("ja", "en", "zh")
 RETRY_SECONDS = (2, 5, 10, 30)
 LISTEN_CHECK_SECONDS = 2
 MISSED_CHECK_SECONDS = 1
@@ -49,7 +48,8 @@ def required_pairs(people: list[Person]) -> set[Pair]:
     return {
         Pair(p.identity, p.microphone, p.language, other.language)
         for p in people if p.microphone
-        for other in people if other.identity != p.identity and other.language != p.language}
+        for other in people if other.identity != p.identity
+        and languages.base(other.language) != languages.base(p.language)}
 
 
 def track_name(pair: Pair) -> str:
@@ -127,7 +127,7 @@ class Interpreter:
         people = []
         for p in self._room.remote_participants.values():
             language = p.attributes.get("language")
-            if p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD or language not in LANGUAGES:
+            if p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD or language not in languages.NAMES:
                 continue
             mic = next((t.sid for t in p.track_publications.values()
                         if t.source == rtc.TrackSource.SOURCE_MICROPHONE), None)

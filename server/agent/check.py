@@ -1,11 +1,13 @@
-"""本物のGeminiの訳を測る。使い方は docs/trial.md の「聞き落としを測る」から「訳し方を比べる」まで。
+"""本物のGeminiの訳を測る。使い方は docs/trial.md の「聞き落としを測る」から「ほかの言語を試す」まで。
 
 合成した声を、アプリと同じ翻訳処理に流す。実際の人の声は使わない。
 """
 
 import asyncio
 import io
+import json
 import logging
+import math
 import os
 import re
 import statistics
@@ -28,7 +30,7 @@ from livekit.agents.beta.translation import (
     TranslationModelSession,
 )
 
-from . import VERSION, hearing
+from . import VERSION, hearing, languages
 from .captions import Caption, CaptionBuilder, UtteranceCaptions, tidy
 from .glossary import GLOSSARY, Glossary, load_scenes
 from .hearing import HearingCheck
@@ -92,6 +94,10 @@ SIMILAR = {
         ("右のバルブを開けてください。", ("right", "open")), ("右のバルブを閉めてください。", ("right", "clos|shut")),
         ("来週の火曜日はいかがですか。", ("Tuesday",))],
 }
+# ほかの言語へ訳し、その声をもう一度日本語へ訳す。数値、否定、「だけ」、順番を混ぜている
+ROUND_TRIP = ["これから点検を始めます。", "圧力は0.35メガパスカルです。", "まだ電源を入れないでください。",
+              "右側のバルブだけ閉めてください。", "ボルトを3番から順に締めてください。"]
+FIRST_LANGUAGES = ("vi", "th", "id", "fil", "my", "km")  # 言語を指定しないときに調べる
 SPLIT_NAMES = {"live": "話しながら訳す", "whole": "話し終えてから訳す"}
 DIRECTIONS = [("ja", "en"), ("en", "ja"), ("zh", "ja")]
 ROUNDS = 2
@@ -239,6 +245,22 @@ class Voice:
             return " ".join((response.text or "").split()) or None
 
         return await self._ask(self._listen_models, request) or "（文字にできませんでした）"
+
+    async def same_meaning(self, pairs: list[tuple[str, str]]) -> list[bool | None]:
+        """2つの文の意味が同じか。答えが得られなければNone。"""
+        async def request(model: str) -> list[bool] | None:
+            response = await self._client.aio.models.generate_content(
+                model=model, contents=json.dumps(pairs, ensure_ascii=False),
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json", response_schema=list[bool],
+                    system_instruction="Each item is a pair: an instruction or report said at a "
+                    "work site, and its translation. For each pair, answer true only if a worker "
+                    "would do exactly the same thing. Numbers, units, left/right, order, negation, "
+                    'and words such as "yet" and "only" must be kept. Ignore politeness.'))
+            answers = json.loads(response.text or "null")
+            return answers if answers and len(answers) == len(pairs) else None
+
+        return (await self._ask(self._listen_models, request) if pairs else None) or [None] * len(pairs)
 
     async def say_all(self, texts: Iterable[str]) -> dict[str, np.ndarray]:
         texts = list(dict.fromkeys(texts))
@@ -559,14 +581,65 @@ async def check_splits(voice: Voice) -> None:
     print(_hide("\n".join([*out, "\n===== 復唱しないか =====", _echoed(echo), str(CONNECTIONS)])))
 
 
+async def round_trip(voice: Voice, language: str, voices: dict[str, np.ndarray],
+                     glossary: Glossary) -> str:
+    """日本語をほかの言語へ訳し、その声を日本語へ訳し戻す。その言語の文を用意しなくても調べられる。"""
+    there = await measure("ja", language, [(4 if i == 0 else 6, t) for i, t in enumerate(ROUND_TRIP)],
+                          voices, glossary)
+    said = [_said_for(there, i) for i in range(len(ROUND_TRIP))]
+    sounds = {text: sound for i, text in enumerate(said)
+              if _letters(text) and (sound := _sound_for(there, i)).size}
+    spoken = list(sounds)
+    back = (await measure(language, "ja", [(4 if i == 0 else 6, t) for i, t in enumerate(spoken)],
+                          sounds, glossary) if spoken else Result())
+    returned = [_said_for(back, spoken.index(t)) if t in sounds else "" for t in said]
+    pairs = list(zip(ROUND_TRIP, said, returned))
+    going, coming = await asyncio.gather(voice.same_meaning([(a, b) for a, b, _ in pairs]),
+                                         voice.same_meaning([(b, c) for _, b, c in pairs]))
+    mark = lambda text, right: "×" if not text or right is False else "○" if right else "？"
+    out = [f"\n===== {languages.NAMES[language]}（{language}） ====="]
+    for (text, there_text, back_text), a, b in zip(pairs, going, coming):
+        out += [f"  {text}", f"    {mark(there_text, a)} {there_text or '（訳なし）'}",
+                f"    {mark(back_text, b)} {back_text or '（訳なし）'}"]
+    for name, r, right in ((f"日本語 → {language}", there, going), (f"{language} → 日本語", back, coming)):
+        times = delays(r)
+        out.append(f"  {name}: 意味が合った数 {sum(map(bool, right))}/{len(ROUND_TRIP)}"
+                   + (f"、訳が聞こえるまで {statistics.median(times):.1f}秒" if times else "")
+                   + (f"、エラー: {r.error[:200]}" if r.error else ""))
+    return "\n".join(out)
+
+
+async def check_languages(voice: Voice, codes: list[str]) -> None:
+    voices, glossary = await voice.say_all(ROUND_TRIP), Glossary.load(GLOSSARY)
+    print(f"{len(codes)}言語を調べています（約{math.ceil(len(codes) / AT_ONCE) * 2}分）…", flush=True)
+
+    async def run(code: str) -> None:
+        print(_hide(await round_trip(voice, code, voices, glossary)), flush=True)
+
+    await in_turn([run(code) for code in codes])
+    print("\n○×は、別のGeminiのモデルが付けた目安です。提供する前に、その言語が分かる人に確かめてもらってください"
+          f"{CONNECTIONS}")
+
+
+def _chosen_languages(asked: list[str]) -> list[str]:
+    if unknown := [c for c in asked if c not in (*languages.CODES, "all") or c == "ja"]:
+        sys.exit(f"{'、'.join(unknown)} は調べられません。日本語以外の言語を、次から選んでください: "
+                 + " ".join(c for c in languages.CODES if c != "ja"))
+    if "all" in asked:
+        return [c for c in languages.CODES if c != "ja"]
+    return list(dict.fromkeys(asked)) or list(FIRST_LANGUAGES)
+
+
 def _spaced(expected: list[tuple[str, tuple[str, ...]]], gap: float) -> list[tuple[float, str]]:
     # 最初の接続には時間がかかるので、長めに待つ
     return [(4 if i == 0 else gap, text) for i, (text, _) in enumerate(expected)]
 
 
 async def main() -> None:
-    if (what := " ".join(sys.argv[1:])) not in ("", "scene", "split"):
-        sys.exit(f"「{what}」という測定はありません。何も付けないか、scene か split を付けてください")
+    what = " ".join(sys.argv[1:])
+    codes = _chosen_languages(sys.argv[2:]) if sys.argv[1:2] == ["lang"] else []
+    if not codes and what not in ("", "scene", "split"):
+        sys.exit(f"「{what}」という測定はありません。何も付けないか、scene、split、lang のどれかを付けてください")
     print(f"翻訳エージェントの版: {VERSION}")
     if engine_name() != "gemini":
         sys.exit(".env の TRANSLATION_ENGINE を gemini にしてください")
@@ -574,6 +647,8 @@ async def main() -> None:
     voice = Voice(genai.Client(vertexai=True, project=os.environ["GOOGLE_CLOUD_PROJECT"],
                                location="global"))
     print("声を合成しています…", flush=True)
+    if codes:
+        return await check_languages(voice, codes)
     if sys.argv[1:] == ["scene"]:
         return await check_scenes(voice)
     if sys.argv[1:] == ["split"]:

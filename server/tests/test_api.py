@@ -542,6 +542,7 @@ async def test_translator_learns_what_the_call_is_about(world):
     info = (await world.client.get("/v1/info")).json()
     scene = info["scenes"][0]
     assert set(scene) == {"id", "names"} and set(scene["names"]) == {"ja", "en", "zh"}
+    assert {"ja", "en", "zh", "zh-Hant", "th", "vi", "pt-BR"} <= set(info["languages"])
 
     async def context(broadcast, room=None, aud="context"):
         token = jwt.encode({"sub": room or broadcast, "aud": aud, "exp": 4_000_000_000}, "s" * 32)

@@ -6,6 +6,7 @@ on:
     branches-ignore: [main]
     paths:
       - server/**
+      - app/lib/core/languages.dart  # 言語の一覧がサーバーとそろっているかを確かめる
       - ci/test-server.sh
       - .github/workflows/server.yml
   workflow_call:

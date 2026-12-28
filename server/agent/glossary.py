@@ -26,6 +26,19 @@ def contains(text: str, phrase: str) -> bool:
         re.search(rf"(?<![a-z]){body}(?:s|es)?(?![a-z])", text, re.ASCII))
 
 
+def _rule(term: dict, src: str, tgt: str) -> str:
+    """用語の訳し方の指示。片方の言語でしか登録していない用語は、英語の訳で意味を伝える。"""
+    said, wanted, meaning = term.get(src), term.get(tgt), term.get("en")
+    if said and wanted:
+        return (f'Keep "{said}" untranslated.' if said == wanted
+                else f'Always translate "{said}" as "{wanted}".')
+    if said and meaning:
+        return f'"{said}" means "{meaning}" in English. Translate that meaning.'
+    if wanted and meaning:
+        return f'For the technical term "{meaning}" (in English), always say "{wanted}".'
+    return ""
+
+
 def load_scenes(path: str | Path) -> list[dict]:
     """配信を始める前に選べる、作業の場面。"""
     return json.loads(Path(path).read_text("utf-8"))["scenes"]
@@ -64,10 +77,7 @@ class Glossary:
         if src == "ja":  # 動詞が最後に来るので、早く訳し始めると、依頼が報告に、「外す」が「付ける」になる
             lines.append("Japanese puts the verb at the end: wait for it before choosing the verb. "
                          "Translate requests (…てください) as requests, never as statements.")
-        lines += [
-            f'Keep "{t[src]}" untranslated.' if t[src] == t[tgt]
-            else f'Always translate "{t[src]}" as "{t[tgt]}".'
-            for t in self._terms if t.get(src) and t.get(tgt)]
+        lines += [line for t in self._terms if (line := _rule(t, src, tgt))]
         return "\n".join(lines)
 
     def find(self, text: str, src: str, tgt: str) -> list[dict]:

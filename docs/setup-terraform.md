@@ -2,7 +2,7 @@
 
 モバイル回線や別の拠点から使えるように、サーバーをAzureに置く手順です。最初の準備を1回だけ手で行い、その後は[CI/CD](ci-cd.md)が反映します。先に、同じWi-Fiの中で[通話と翻訳](trial.md)を確かめてから進めてください。
 
-> 2026年12月28日に、3章までを実際のAzureで行い、LiveKit Cloudとテスト用の翻訳で通話できました。**4章（Gemini）と6章（録画）は、実際のAzureではまだ試していません。**
+> 2026年12月28日に、4章までを実際のAzureで行い、LiveKit CloudとGeminiで、訳が出ることを確かめました。**6章（録画）は、実際のAzureではまだ試していません。**
 
 ## 構成
 
@@ -226,7 +226,44 @@ terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtu
     --query 'value[0].message' --output tsv
   ```
 
-## 7. 知っておくこと
+## 7. 課金をなくす
+
+しばらく使わないときに、費用がかかるものだけを消します。**字幕の履歴と参加の記録は消え、元に戻せません。** Key Vaultの値、GitHubとGoogle Cloudの許可、stateは残すので、最初の準備をやり直さずに再開できます。残したものの費用は、月に数円ほどの見込みです。
+
+1. GitHubの「Actions」→「Azureへの反映」→「…」→「Disable workflow」を押します。**止めておかないと、次に `main` が変わったときに作り直され、費用がかかります。**
+2. Azure Cloud Shellで、消すものの名前を確かめます。
+
+   ```sh
+   GROUP=remote-assist
+   DATABASE=$(az postgres flexible-server list --resource-group $GROUP --query '[0].name' --output tsv)
+   REGISTRY=$(az acr list --resource-group $GROUP --query '[0].name' --output tsv)
+   echo "データベース: $DATABASE / レジストリ: $REGISTRY"
+   ```
+
+3. 消します。環境（`env delete`）は、10分以上かかることがあります。
+
+   ```sh
+   az containerapp delete --resource-group $GROUP --name agent --yes
+   az containerapp delete --resource-group $GROUP --name api --yes
+   az containerapp env delete --resource-group $GROUP --name assist --yes
+   az postgres flexible-server delete --resource-group $GROUP --name $DATABASE --yes
+   az network private-dns link vnet delete --resource-group $GROUP --zone-name assist.private.postgres.database.azure.com --name assist --yes
+   az network private-dns zone delete --resource-group $GROUP --name assist.private.postgres.database.azure.com --yes
+   az acr delete --resource-group $GROUP --name $REGISTRY --yes
+   ```
+
+4. 残ったものを確かめます。Key Vault、マネージドID 3つ、仮想ネットワーク、Log Analyticsだけになり、最後に `false` と出れば終わりです。
+
+   ```sh
+   az resource list --resource-group $GROUP --query '[].{name:name,type:type}' --output table
+   az group exists --name remote-assist-containers
+   ```
+
+**再開するとき**：`main` の最新版で[4章](#4-本物の翻訳に切り替える)の1と3を行います（レジストリと、それを読む権限の2つが作られます）。「Azureへの反映」を「Enable workflow」で戻し、「計画だけ」のチェックを外して動かします。**接続先のURLは変わる**ので、アプリに入れ直します。サインインのコードは変わりません。この再開の手順は、まだ試していません。
+
+**すべて消すとき**：`az group delete --name remote-assist` と `az group delete --name remote-assist-state` を実行します。履歴と録画も消えます。Google Cloud側の許可（`translator` のサービスアカウントと、`azure` のWorkload Identityプール）と、Entra IDの `remote-assist-google` は、それぞれの画面で消します。再開には、最初の準備からやり直しが必要です。
+
+## 8. 知っておくこと
 
 - **様子を見る**：`az containerapp logs show --resource-group remote-assist --name agent --tail 50`。APIを見るときは `--name api` にします。ログには会話の内容を出さず、30日で消えます。
 - **消した字幕は、データベースのバックアップに7日間残ります。** バックアップも東日本に置かれます。
@@ -235,4 +272,3 @@ terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtu
 - **stateを読める人を限ってください。** 自動で作るパスワードは入りませんが、録画の保存先とログのキーは入ります。いま読めるのは、`state.sh` を動かした人とCI/CDだけです。
 - **Terraformで作ったものを、Azureの画面で直さないでください。** 次の反映で元に戻ります。
 - **コードを替えるとき**：`az keyvault secret set` で `access-code` に20文字以上の新しい値を入れます。サーバーには30分以内に伝わる見込みです。急ぐときは、APIを起動し直します。
-- **すべて消すとき**：`az group delete --name remote-assist` と `az group delete --name remote-assist-state` を実行します。**履歴と録画も消えます。** Google Cloud側の許可（`translator` のサービスアカウントと、`azure` のWorkload Identityプール）と、Entra IDの `remote-assist-google` は、それぞれの画面で消します。

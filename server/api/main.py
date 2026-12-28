@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, StringConstraints
 
+from agent import languages
 from agent.glossary import GLOSSARY, load_scenes
 
 from . import auth
@@ -24,7 +25,7 @@ from .store import Full, NotFound, Retention, Store, open_pool
 
 log = logging.getLogger("api")
 
-Language = Literal["ja", "en", "zh"]
+Language = Literal[languages.CODES]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
 Days = Annotated[int, Field(ge=1, le=3650)] | None  # Noneなら自動では消さない
 CurrentUser = Annotated[User, Depends(auth.current_user)]
@@ -45,13 +46,14 @@ class Scene(BaseModel):
     """作業の場面。名前は、アプリの表示言語ごとに用意する。"""
 
     id: str
-    names: dict[Language, str]
+    names: dict[str, str]
 
 
 class ServerInfo(BaseModel):
     login: Login
     recording_available: bool
     scenes: list[Scene]
+    languages: tuple[Language, ...] = languages.CODES  # 話す言語として選べるもの
 
 
 class SignIn(BaseModel):

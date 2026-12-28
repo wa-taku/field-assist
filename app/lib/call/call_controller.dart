@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import '../core/api_client.dart';
+import '../core/languages.dart';
 import '../devices/compact_text.dart';
 import '../devices/devices.dart';
 import 'audio_policy.dart';
@@ -164,7 +165,7 @@ class CallController extends ChangeNotifier {
 
   TranslationStatus get translation {
     if (peers.isEmpty) return TranslationStatus.none;
-    if (peers.every((p) => p.attributes['language'] == language)) {
+    if (peers.every((p) => sameSpeech(p.attributes['language'], language))) {
       return TranslationStatus.sameLanguage;
     }
     if (!_translate) return TranslationStatus.off;
