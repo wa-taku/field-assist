@@ -3,8 +3,8 @@
 
 # ---- LiveKit Cloud（Settings → API keys の値。シークレットはKey Vaultへ） ----
 livekit_cloud = {
-  url     = "wss://example.livekit.cloud"
-  api_key = "（APIキー）"
+  url     = "wss://remote-assist-test-cvcsnnc9.livekit.cloud"
+  api_key = "APIPtd7wUKQAGpQ"
 }
 
 # ---- 翻訳 ----
