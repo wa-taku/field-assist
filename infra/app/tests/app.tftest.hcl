@@ -147,6 +147,24 @@ run "entra" {
   }
 }
 
+run "browser" {
+  variables {
+    allowed_origins = ["http://localhost:8080", "https://app.example.co.jp"]
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "ALLOWED_ORIGINS"]) == "http://localhost:8080,https://app.example.co.jp"
+    error_message = "ブラウザの許可がAPIに渡っていません"
+  }
+}
+
+run "rejects_any_origin" {
+  command = plan
+  variables {
+    allowed_origins = ["*"]
+  }
+  expect_failures = [var.allowed_origins]
+}
+
 run "own_livekit_server" {
   variables {
     livekit_server = {

@@ -70,6 +70,17 @@ variable "translation_engine" {
   }
 }
 
+variable "allowed_origins" {
+  description = "APIを使えるブラウザ版の置き場所。スマートフォンのアプリには関係しない"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for o in var.allowed_origins : can(regex("^(https://[^/*]+|http://localhost:[0-9]+)$", o))])
+    error_message = "https://（ホスト名） か http://localhost:（ポート） の形で、最後に / を付けずに入れてください。"
+  }
+}
+
 variable "running" {
   description = "falseにすると、APIも翻訳エージェントも止まる"
   type        = bool
