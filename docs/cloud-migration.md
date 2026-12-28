@@ -5,7 +5,7 @@
 ## 1. 結論
 
 - **サーバーのプログラムは、クラウドでも手元でも同じものを使います。** 違うのは設定ファイルだけです。
-- **APIと翻訳サーバーは、Azure Container Appsに置きます。** [Terraformのコード](setup-terraform.md)と[CI/CD](ci-cd.md)はできています。Azureにはまだ何も作っていません。
+- **APIと翻訳サーバーは、Azure Container Appsに置きます。** [Terraformのコード](setup-terraform.md)と[CI/CD](ci-cd.md)で、東日本に作りました。いまは試験の段階です。
 - **映像と音声の中継は、試験の間はLiveKit Cloud、録画を始めるときに自社のAzureに替えます。**
 - **規模を決めるのは、Geminiの同時接続の上限です。** いまの20本では、同時に3組までです。サーバーを増やすより先に、引き上げを申請します。
 
@@ -110,7 +110,8 @@ flutter build apk --release --dart-define=CLOUD_API_URL=https://（APIのURL）
 - **確かめた**：APIを2つ同時に動かし、接続を交互に振り分けても、通話のテストに通りました（録画のテストは除く）。1つの通話に翻訳サーバーが余分に呼ばれることもありませんでした。
 - **確かめた**：翻訳サーバー2台で通話を分け合えました。どちらも満員のときに始めた通話は、「翻訳を準備中」のまま待ち、1組が終わると約3秒で翻訳が始まりました。その間も、映像と音声の通話はできます。
 - **確かめた**：Terraformのコードの検査と、クラウドに触れないテスト。GitHub Actionsで、本番と同じイメージの通話のテスト。
-- **まだ**：Terraformでの実際の作成、CI/CDからAzureへの反映、実際のAzureでの動作、AzureからGeminiへの接続、LiveKit Cloudへの接続。上の確認は、どれもテスト用の翻訳によるものです。
+- **実際のAzureで確かめた**：Terraformでの作成、GitHub Actionsからの反映、LiveKit Cloudを通した、モバイル回線のAndroidとPCのブラウザの通話（1組）。
+- **まだ**：AzureからGeminiへの接続、実際のAzureでの複数の通話。上の確認は、どれもテスト用の翻訳によるものです。
 - LiveKit Cloudの料金と地域、PostgreSQLの保証、Appleの条件は、検索結果の抜粋で確認しました。契約の前に、公式ページで確かめてください。
 
 [^lk-price]: [LiveKit: Pricing](https://livekit.com/pricing)、[LiveKit Pricing Explained](https://www.dograh.com/hub/blogs/livekit-pricing)

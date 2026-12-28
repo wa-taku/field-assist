@@ -492,7 +492,7 @@ flowchart LR
 **現在の状況:**
 
 - **段階1:** 比較プログラムを [`poc/translation`](../poc/translation/README.md) に用意済み。Geminiへの実接続は未実施。
-- **APIと翻訳エージェントのAzureへの配置:** [Terraform](setup-terraform.md)と[CI/CD](ci-cd.md)を用意済み。同じCPU・メモリの上限のコンテナで通話を確認した。Azureへの作成は未実施。
+- **APIと翻訳エージェントのAzureへの配置:** [Terraform](setup-terraform.md)と[CI/CD](ci-cd.md)を用意済み。2026年12月28日に東日本に作成し、LiveKit Cloudとテスト用の翻訳で、モバイル回線のAndroidとPCのブラウザの間で通話できた。
 - **クラウドへの移行:** 置き場所、台数、進め方を [cloud-migration.md](cloud-migration.md) にまとめた。サーバーは手元のPCとAzureの両方で動き、アプリの設定で切り替えられる。
 - **LiveKitの自前構築:** Azureの定義ファイルと手順を用意済み。同じ設定をPCの中で動かし、通話、録画、保存、再生、削除を確認した。Azureへの作成は未実施。
 - **段階2:** 試作のアプリとサーバーを作成済み（動かし方は [README](../README.md)）。テスト用の翻訳を使い、ブラウザ2台での通話、

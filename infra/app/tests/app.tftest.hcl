@@ -85,6 +85,9 @@ variables {
 }
 
 run "livekit_cloud" {
+  variables {
+    translation_engine = "fake"
+  }
   assert {
     condition = { for s in azurerm_container_app.api.secret : s.name => s.key_vault_secret_id } == {
       access-code        = "https://assist-abcd1234.vault.azure.net/secrets/access-code"
@@ -108,7 +111,7 @@ run "livekit_cloud" {
   }
   assert {
     condition     = one([for e in azurerm_container_app.agent.template[0].container[0].env : e.value if e.name == "TRANSLATION_ENGINE"]) == "fake"
-    error_message = "最初は、テスト用の翻訳で動かします"
+    error_message = "指定した翻訳の種類が渡っていません"
   }
 }
 

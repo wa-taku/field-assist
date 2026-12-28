@@ -2,7 +2,7 @@
 
 `main` に入れた変更を、テストに通ったものだけAzureに反映します。GitHub ActionsとAzure Pipelinesの両方を用意しました。どちらも同じスクリプト（[`ci/`](../ci/)）を呼ぶので、することは同じです。
 
-> GitHub Actionsのテストは、実際に動かして確かめました。**Azureへの反映と、Azure Pipelinesは、まだ動かしていません。** Azure Pipelinesのファイルは、書式の検査だけを済ませています。
+> GitHub Actionsは、テストからAzureへの反映まで、実際に動かして確かめました。**Azure Pipelinesは、まだ動かしていません。** ファイルの書式の検査だけを済ませています。
 
 ## どちらを使うか
 
