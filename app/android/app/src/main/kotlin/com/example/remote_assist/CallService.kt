@@ -17,7 +17,8 @@ import android.util.Log
 /**
  * 通話中だけ動かす。画面を消したり、ほかのアプリを開いたりしても、カメラとマイクを使い続けられる。
  *
- * これがないと、Androidはアプリが見えなくなった時点でカメラとマイクを止める。動いている間は、通知を出し続ける決まり。
+ * これがないと、アプリが見えなくなってしばらくすると、Androidがカメラを止め、マイクを無音にする。
+ * 動いている間は、通知を出し続ける決まり。
  */
 class CallService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
