@@ -13,7 +13,8 @@ import pytest
 from aiohttp import web
 from livekit import rtc
 
-from agent import check, glossary, google_federation, interpreter, languages, models, utterances
+from agent import (check, glossary, google_federation, interpreter, languages, listening, models,
+                   utterances)
 from agent.archive import CaptionArchive, fetch_context
 from agent.captions import Caption, CaptionBuilder, already_in, encode, same_words, tidy
 from agent.glossary import Glossary
@@ -436,7 +437,7 @@ async def test_archive_sends_the_latest_captions_and_retries(monkeypatch):
 
 async def test_lost_subscription_is_requested_again(monkeypatch):
     """つなぎ直しの最中に、音声を受け取る要求が捨てられても、訳が出ないままにならない。"""
-    monkeypatch.setattr(interpreter, "LISTEN_CHECK_SECONDS", 0.01)
+    monkeypatch.setattr(listening, "CHECK_SECONDS", 0.01)
     requests = []
 
     def track(sid, source, subscribed):
@@ -451,8 +452,7 @@ async def test_lost_subscription_is_requested_again(monkeypatch):
         kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
         track_publications={t.sid: t for t in tracks})
     room = SimpleNamespace(remote_participants={"u": person})
-    watching = asyncio.create_task(
-        interpreter.Interpreter(room, Glossary([]), "fake", None, None)._keep_listening())
+    watching = asyncio.create_task(listening.keep_subscribed(room, interpreter._is_microphone))
     while not requests:
         await asyncio.sleep(0.01)
     lost.subscribed = True

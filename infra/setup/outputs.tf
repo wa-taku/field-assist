@@ -29,6 +29,7 @@ output "app" {
       client_id = azurerm_user_assigned_identity.server.client_id
     }
     livekit_identity_id = azurerm_user_assigned_identity.livekit.id
+    can_start_jobs      = azurerm_role_assignment.server_jobs.id != "" # 録画係を起動する権限を付けた後だけtrue
 
     google = var.google_project == null ? null : {
       project         = var.google_project

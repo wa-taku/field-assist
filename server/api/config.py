@@ -1,6 +1,5 @@
 import os
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -41,6 +40,10 @@ class Config:
     access_code: str | None = None  # 開発用
     session_secret: str = ""        # 開発用のログインで使う
     storage: StorageConfig | None = None  # 録画の保存先
+    # 録画係を動かすContainer AppsのジョブのIDと、それを起動するためのID（マネージドID）。
+    # なければ、常に動いている録画係に任せる
+    recorder_job: str | None = None
+    identity_client_id: str = ""
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
     allowed_origins: tuple[str, ...] = ()
     agent_name: str = "translator"
@@ -51,18 +54,8 @@ class Config:
     purge_seconds: float = 300     # 期限の過ぎた録画と字幕を消す間隔
 
     @property
-    def uses_livekit_cloud(self) -> bool:
-        hosts = [urlsplit(u).hostname or "" for u in (self.livekit_url, self.livekit_api_url)]
-        return any(h == "livekit.cloud" or h.endswith(".livekit.cloud") for h in hosts)
-
-    @property
     def can_record(self) -> bool:
-        """新しく録画を始めてよいか。
-
-        LiveKit Cloudでは録画しない。録画中の一時ファイルが、国外の録画サーバーに置かれうるため。
-        保存先が設定されていれば、これまでの録画の再生と削除は続ける。
-        """
-        return self.storage is not None and not self.uses_livekit_cloud
+        return self.storage is not None
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -87,6 +80,8 @@ class Config:
                 endpoint=get("AZURE_BLOB_ENDPOINT") or None,
                 public_endpoint=get("AZURE_BLOB_PUBLIC_ENDPOINT") or None,
             ) if get("AZURE_STORAGE_ACCOUNT") else None,
+            recorder_job=get("RECORDER_JOB") or None,
+            identity_client_id=need("AZURE_CLIENT_ID") if get("RECORDER_JOB") else "",
             max_supporters=int(get("MAX_SUPPORTERS") or 1),
             allowed_origins=tuple(
                 o.strip() for o in get("ALLOWED_ORIGINS").split(",") if o.strip()),

@@ -57,9 +57,9 @@ CREATE TABLE IF NOT EXISTS participants (
 ALTER TABLE participants ADD COLUMN IF NOT EXISTS joined_at timestamptz;
 CREATE INDEX IF NOT EXISTS participants_by_user ON participants (user_id);
 
--- 支援者が入り直すと、1つの配信に複数の録画ができる
+-- 録画係が落ちたり、支援者が長く抜けたりすると、1つの配信に複数の録画ができる
 CREATE TABLE IF NOT EXISTS recordings (
-    id           text PRIMARY KEY,   -- LiveKitの録画ID
+    id           text PRIMARY KEY,
     broadcast_id text NOT NULL REFERENCES broadcasts (id) ON DELETE CASCADE,
     path         text NOT NULL,
     state        text NOT NULL CHECK (state IN ('recording', 'stopping', 'saved', 'failed')),
@@ -68,6 +68,11 @@ CREATE TABLE IF NOT EXISTS recordings (
     bytes        bigint
 );
 CREATE INDEX IF NOT EXISTS recordings_by_broadcast ON recordings (broadcast_id);
+
+-- 録画係が引き受けた時刻と、最後に様子を知らせてきた時刻。引き受けるまではNULL
+ALTER TABLE recordings
+    ADD COLUMN IF NOT EXISTS claimed_at timestamptz,
+    ADD COLUMN IF NOT EXISTS seen_at    timestamptz;
 
 CREATE TABLE IF NOT EXISTS captions (
     broadcast_id    text NOT NULL REFERENCES broadcasts (id) ON DELETE CASCADE,

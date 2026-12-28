@@ -6,21 +6,24 @@ import dataclasses
 import hashlib
 import json
 import os
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import jwt
 import psycopg
 import pytest
+from aiohttp import test_utils, web
 from cryptography.hazmat.primitives.asymmetric import rsa
 from livekit import api as lkapi
 
-from api import recorder
+from agent.archive import authorization
+from api import jobs, recorder
 from api.auth import EntraVerifier
 from api.config import Config, EntraConfig, StorageConfig
 from api.livekit_gateway import LiveKitGateway
 from api.main import create_app, sweep
 from api.storage import Storage
-from api.store import RecordingInfo
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL がありません")
@@ -40,8 +43,6 @@ class FakeLiveKit(LiveKitGateway):
         self.translators: list[str] = []
         self.keep_captions = None
         self.dispatch_error = False
-        self.egress: dict[str, list[RecordingInfo]] = {}
-        self.recording_error = False
 
     async def create_room(self, room):
         self.present[room] = {}
@@ -61,25 +62,6 @@ class FakeLiveKit(LiveKitGateway):
     async def participants(self, room):
         return self.present[room]
 
-    async def recordings(self, room):
-        return self.egress.get(room, [])
-
-    async def start_recording(self, room, broadcaster_id, portrait):
-        if self.recording_error:
-            raise RuntimeError("no egress")
-        items = self.egress.setdefault(room, [])
-        items.append(RecordingInfo(f"EG_{room[-4:]}_{len(items)}", "recording",
-                                   f"{room}/{len(items)}.mp4"))
-        return items[-1]
-
-    async def stop_recording(self, id):
-        self.set_recording(id, "stopping")
-
-    def set_recording(self, id, state, **more):
-        for items in self.egress.values():
-            items[:] = [dataclasses.replace(r, state=state, **more) if r.id == id else r
-                        for r in items]
-
 
 class FakeStorage(Storage):
     """通信だけを置き換える。再生用のURLの署名は本物を使う。"""
@@ -98,9 +80,38 @@ class FakeStorage(Storage):
         self.deleted.append(prefix)
 
 
+class FakeJob:
+    def __init__(self):
+        self.started = 0
+
+    async def start(self):
+        self.started += 1
+
+
 class World:
     def __init__(self, app, livekit, client, storage):
         self.app, self.livekit, self.client, self.storage = app, livekit, client, storage
+
+    async def worker(self, path, secret="s" * 32, aud="recorder", **body):
+        """録画係からの要求。"""
+        return await self.client.post(f"/v1/internal/recordings/{path}", json=body, headers=(
+            authorization(secret, "recorder", aud)))
+
+    async def claim(self):
+        r = await self.worker("claim")
+        assert r.status_code in (200, 204), r.text
+        return r.json() if r.status_code == 200 else None
+
+    async def report(self, work, state="recording", seconds=65.0, size=1000):
+        r = await self.worker(work["id"], state=state, seconds=seconds, bytes=size)
+        assert r.status_code == 200, r.text
+        await self.app.state.recorder.idle()
+        return r.json()["go_on"]
+
+    async def recordings(self, broadcast):
+        rows = await (await self.sql("SELECT state FROM recordings WHERE broadcast_id = %s "
+                                     "ORDER BY started_at", broadcast)).fetchall()
+        return [state for state, in rows]
 
     async def sweep(self):
         state = self.app.state
@@ -382,11 +393,11 @@ async def talk(world, **options):
     return worker, a, broadcast
 
 
-async def finish(world, worker, broadcast):
+async def finish(world, worker, broadcast, work=None):
     await worker.post(f"/v1/broadcasts/{broadcast}/end")
     await world.app.state.recorder.idle()
-    for r in world.livekit.egress.get(broadcast, []):
-        world.livekit.set_recording(r.id, "saved", seconds=65.0, bytes=1000)
+    if work:
+        await world.report(work, "saved")
     await world.sweep()
 
 
@@ -396,21 +407,24 @@ async def test_nothing_is_kept_by_default(world):
     assert (await save_captions(world, broadcast, caption())).status_code == 204
     await world.sweep()
     await finish(world, worker, broadcast)
-    assert world.livekit.egress == {}
+    assert await world.recordings(broadcast) == []
     assert await worker.history() == await a.history() == []
     assert (await (await world.sql("SELECT count(*) FROM captions")).fetchone())[0] == 0
 
 
 async def test_recording_starts_when_both_are_there_and_can_be_played(world):
     worker, a, other = [await world.user(n) for n in ("作業者", "A", "B")]
-    broadcast = await worker.broadcast(keep_recording=True, recording_days=30)
+    broadcast = await worker.broadcast(keep_recording=True, recording_days=30, portrait=True)
     await world.sweep()
-    assert world.livekit.egress == {}  # 支援者を待っている間は録画しない
+    assert await world.claim() is None  # 支援者を待っている間は録画しない
     assert (await a.list())[0]["keep_recording"] is True  # 入る前に、録画されると分かる
     await a.join(broadcast)
     await a.connect(broadcast, "PA_2")
     await world.sweep()
-    assert [r.state for r in world.livekit.egress[broadcast]] == ["recording"]
+    work = await world.claim()
+    assert (work["broadcaster_id"], work["portrait"]) == (worker.id, True)
+    assert await world.claim() is None  # 同じ録画を、2つの録画係に渡さない
+    assert await world.report(work) is True
 
     await worker.post(f"/v1/broadcasts/{broadcast}/end")
     await world.app.state.recorder.idle()
@@ -419,48 +433,97 @@ async def test_recording_starts_when_both_are_there_and_can_be_played(world):
     detail = (await a.request("GET", f"/v1/history/{broadcast}")).json()
     assert [(r["state"], r["url"]) for r in detail["recordings"]] == [("processing", None)]
 
-    await finish(world, worker, broadcast)
+    assert await world.report(work) is False  # 通話が終わったので、仕上げさせる
+    await finish(world, worker, broadcast, work)
     detail = (await worker.request("GET", f"/v1/history/{broadcast}")).json()
     [recording] = detail["recordings"]
     assert (recording["state"], recording["seconds"]) == ("saved", 65.0)
     assert recording["url"].startswith(
-        f"https://assist.blob.core.windows.net/recordings/{broadcast}/0.mp4?")
+        f"https://assist.blob.core.windows.net/recordings/{broadcast}/")
     assert "sp=r&" in recording["url"] + "&"  # 読み取りだけができる
+    assert recording["url"].split("?")[0] == work["upload_url"].split("?")[0]
     assert [p["name"] for p in detail["people"]] == ["作業者", "A"]
 
     assert await other.history() == []  # 参加していない人には見せない
     assert (await other.request("GET", f"/v1/history/{broadcast}")).status_code == 404
 
 
+async def test_the_recorder_gets_only_what_it_needs(world):
+    worker, a, broadcast = await talk(world, keep_recording=True)
+    user_token = (await a.join(broadcast)).json()["token"]
+    r = await world.client.post("/v1/internal/recordings/claim",
+                                headers={"authorization": f"Bearer {user_token}"})
+    assert r.status_code == 401  # 参加者のトークンでは引き受けられない
+    assert (await world.worker("claim", secret="t" * 32)).status_code == 401
+    assert (await world.worker("claim", aud="captions")).status_code == 401
+    work = await world.claim()
+    token = claims(work)
+    assert (token.video.room, token.identity) == (broadcast, work["id"])
+    assert (token.video.hidden, token.video.recorder) == (True, True)
+    assert not (token.video.can_publish or token.video.can_publish_data)
+    assert not (token.video.room_admin or token.video.room_record)
+    query = parse_qs(urlsplit(work["upload_url"]).query)
+    assert (query["sr"], query["sp"], query["spr"]) == (["b"], ["cwd"], ["https"])  # この1つだけ
+
+
 @pytest.mark.parametrize("world", [{"reconnect_seconds": 1}], indirect=True)
 async def test_recording_survives_a_short_break_and_stops_after_a_long_one(world):
     worker, a, broadcast = await talk(world, keep_recording=True)
+    work = await world.claim()
     await world.notify("participant_left", broadcast, a.id, "PA_2")
-    assert [r.state for r in world.livekit.egress[broadcast]] == ["recording"]
+    assert await world.report(work) is True
     await asyncio.sleep(1.1)
     await world.sweep()
-    assert [r.state for r in world.livekit.egress[broadcast]] == ["stopping"]
-    world.livekit.set_recording(world.livekit.egress[broadcast][0].id, "saved")
+    assert await world.report(work) is False
+    await world.report(work, "saved")
     world.app.state.recorder._retry_at.clear()
     await a.join(broadcast)
     await a.connect(broadcast, "PA_3")
-    assert [r.state for r in world.livekit.egress[broadcast]] == ["saved", "recording"]
+    assert (await world.claim())["id"] != work["id"]
+    assert await world.recordings(broadcast) == ["saved", "recording"]
+
+
+async def test_another_recorder_takes_over_when_one_is_gone(world):
+    worker, a, broadcast = await talk(world, keep_recording=True)
+    lost, kept = await world.claim(), world.app.state.recorder
+    await world.report(lost)
+    await world.sql("UPDATE recordings SET seen_at = now() - interval '1 minute'")
+    kept._retry_at.clear()
+    await world.sweep()
+    assert await world.recordings(broadcast) == ["recording"]  # APIの起動の直後は、判断を待つ
+    kept._since -= recorder.LOST_SECONDS + 1
+    await world.sweep()
+    work = await world.claim()
+    assert work["id"] != lost["id"]
+    assert await world.recordings(broadcast) == ["saved", "recording"]  # 送った所までは残る
+    assert await world.report(lost, "recording", 70.0, 2000) is False  # 無事だったら、終わらせる
+    await world.report(lost, "saved", 71.0, 2100)
+    await finish(world, worker, broadcast, work)
+    detail = (await a.request("GET", f"/v1/history/{broadcast}")).json()
+    assert [(r["state"], r["seconds"]) for r in detail["recordings"]] == [
+        ("saved", 71.0), ("saved", 65.0)]
 
 
 async def test_recording_failure_does_not_stop_the_call_or_repeat_forever(world):
-    world.livekit.recording_error = True
     worker, a, broadcast = await talk(world, keep_recording=True)
-    assert broadcast not in world.livekit.egress
-    world.livekit.recording_error = False
     for _ in range(6):
+        if work := await world.claim():
+            await world.report(work, "failed", 0, 0)
+        assert await world.claim() is None  # 失敗しても、すぐには繰り返さない
         world.app.state.recorder._retry_at.clear()
         await world.sweep()
-        for r in world.livekit.egress.get(broadcast, []):
-            world.livekit.set_recording(r.id, "failed", error="bad key")
-    assert len(world.livekit.egress[broadcast]) == 3
+    assert await world.recordings(broadcast) == ["failed"] * 3
     await finish(world, worker, broadcast)
     detail = (await a.request("GET", f"/v1/history/{broadcast}")).json()
     assert {r["state"] for r in detail["recordings"]} == {"failed"}  # 残っていないと分かるようにする
+
+
+async def test_nobody_records(world):
+    worker, a, broadcast = await talk(world, keep_recording=True)
+    await finish(world, worker, broadcast)
+    assert await world.claim() is None
+    detail = (await a.request("GET", f"/v1/history/{broadcast}")).json()
+    assert [r["state"] for r in detail["recordings"]] == ["failed"]
 
 
 async def test_unreachable_storage_does_not_hold_up_the_call(world, monkeypatch):
@@ -470,11 +533,59 @@ async def test_unreachable_storage_does_not_hold_up_the_call(world, monkeypatch)
         _, _, broadcast = await talk(world, keep_recording=True)
         await world.sweep()
     assert world.livekit.translators
-    assert world.livekit.egress == {}
+    assert await world.recordings(broadcast) == []
     world.storage.unreachable = False
     world.app.state.recorder._retry_at.clear()
     await world.sweep()
-    assert len(world.livekit.egress[broadcast]) == 1  # つながったら、そこから録る
+    assert await world.claim()  # つながったら、そこから録る
+
+
+async def test_recorder_job_is_started_early_and_again_if_nobody_answers(world, monkeypatch):
+    job = world.app.state.recorder._job = FakeJob()
+    monkeypatch.setattr(recorder, "CLAIM_SECONDS", 0)
+    worker, a = await world.user("作業者"), await world.user("A")
+    await worker.broadcast()
+    await world.app.state.recorder.idle()
+    assert job.started == 0  # 録画しない配信では、動かさない
+    broadcast = await worker.broadcast(keep_recording=True)
+    assert job.started == 1  # 支援者が入る前に、起動しておく
+    await a.join(broadcast)
+    await a.connect(broadcast, "PA_2")
+    await world.sweep()
+    assert job.started == 1  # 起動の途中かもしれないので、待つ
+    world.app.state.recorder._launch_at.clear()
+    await world.sweep()
+    await world.sweep()
+    assert job.started == 2
+    assert await world.claim()
+    world.app.state.recorder._launch_at.clear()
+    await world.sweep()
+    assert job.started == 2
+
+
+async def test_recorder_job_is_started_with_the_managed_identity(monkeypatch):
+    seen = []
+
+    async def token(request):
+        seen.append((dict(request.query), request.headers["X-IDENTITY-HEADER"]))
+        return web.json_response({"access_token": "t-1"})
+
+    async def start(request):
+        seen.append((request.path, request.query["api-version"], request.headers["authorization"]))
+        return web.json_response({"name": "recorder-abc"}, status=202)
+
+    app = web.Application()
+    app.router.add_get("/token", token)
+    app.router.add_post("/{path:.+}", start)
+    async with test_utils.TestServer(app) as server:
+        url = str(server.make_url("")).rstrip("/")
+        monkeypatch.setattr(jobs, "MANAGEMENT", url)
+        monkeypatch.setenv("IDENTITY_ENDPOINT", f"{url}/token")
+        monkeypatch.setenv("IDENTITY_HEADER", "h-1")
+        await jobs.RecorderJob("/subscriptions/s/jobs/recorder", "client-1").start()
+    assert seen == [
+        ({"api-version": "2019-08-01", "resource": f"{url}/", "client_id": "client-1"}, "h-1"),
+        ("/subscriptions/s/jobs/recorder/start", jobs.VERSION, "Bearer t-1")]
 
 
 @pytest.mark.parametrize("world", [{"storage": None}], indirect=True)
@@ -487,34 +598,14 @@ async def test_recording_needs_a_place_to_store(world):
 
 
 @pytest.mark.parametrize("world", [{"livekit_url": "wss://demo.livekit.cloud"}], indirect=True)
-async def test_livekit_cloud_never_records(world):
-    """録画中の一時ファイルが、国外の録画サーバーに置かれるのを防ぐ。"""
-    assert (await world.client.get("/v1/info")).json()["recording_available"] is False
-    worker, supporter = await world.user("作業者"), await world.user("Supporter")
-    r = await worker.post("/v1/broadcasts", language="ja", keep_recording=True)
-    assert (r.status_code, r.json()["detail"]) == (409, "recording_unavailable")
-
-    # 録画を残す設定の配信が、接続先を切り替える前から残っていても始めない
-    broadcast = await worker.broadcast()
-    await world.sql("UPDATE broadcasts SET keep_recording = true WHERE id = %s", broadcast)
-    await supporter.join(broadcast)
-    await supporter.connect(broadcast, "PA_2")
-    await world.sweep()
-    assert world.livekit.egress == {}
-    with pytest.raises(RuntimeError):
-        await LiveKitGateway.start_recording(world.livekit, broadcast, worker.id, True)
-
-
-@pytest.mark.parametrize("url, cloud", [
-    ("wss://demo.livekit.cloud", True),
-    ("wss://demo.japan.production.livekit.cloud", True),
-    ("https://DEMO.LiveKit.Cloud:443/", True),
-    ("wss://assist.japaneast.cloudapp.azure.com", False),
-    ("wss://livekit.cloud.example.com", False),
-    ("ws://livekit:7880", False)])
-def test_livekit_cloud_is_recognized(url, cloud):
-    for name in ("livekit_url", "livekit_api_url"):
-        assert dataclasses.replace(CONFIG, **{name: url}).can_record is not cloud
+async def test_livekit_cloud_can_be_recorded_without_its_recording_feature(world):
+    """LiveKitの録画機能は、録画中の一時ファイルを国外に置きうるので使わない。"""
+    assert (await world.client.get("/v1/info")).json()["recording_available"] is True
+    await talk(world, keep_recording=True)
+    assert await world.claim()
+    used = "".join(p.read_text("utf-8") for d in ("api", "recorder", "agent")
+                   for p in Path(d).glob("*.py"))
+    assert "egress" not in used.lower()
 
 
 async def test_captions_are_updated_and_shown_to_participants(world):

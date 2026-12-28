@@ -64,6 +64,7 @@ override_data {
           client_id = "55555555-5555-5555-5555-555555555555"
         }
         livekit_identity_id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.ManagedIdentity/userAssignedIdentities/livekit"
+        can_start_jobs      = true
         google = {
           project         = "example"
           service_account = "translator@example.iam.gserviceaccount.com"
@@ -99,11 +100,11 @@ run "livekit_cloud" {
   }
   assert {
     condition     = alltrue([for e in azurerm_container_app.api.template[0].container[0].env : !strcontains(e.name, "STORAGE")])
-    error_message = "LiveKit Cloudでは、録画の保存先を渡しません（渡すと録画できてしまうため）"
+    error_message = "録画を指定しないときに、保存先を渡しています"
   }
   assert {
-    condition     = length(module.livekit) == 0
-    error_message = "使わないVMを作ろうとしています"
+    condition     = length(module.livekit) + length(azurerm_storage_account.recordings) + length(azurerm_container_app_job.recorder) == 0
+    error_message = "使わないものを作ろうとしています"
   }
   assert {
     condition     = azurerm_postgresql_flexible_server.main.public_network_access_enabled == false
@@ -168,11 +169,72 @@ run "rejects_any_origin" {
   expect_failures = [var.allowed_origins]
 }
 
+run "needs_livekit" {
+  command = plan
+  variables {
+    livekit_cloud = null
+  }
+  expect_failures = [var.livekit_server]
+}
+
+run "recording_needs_the_permission_first" {
+  command = plan
+  variables {
+    recording          = { storage_account = "examplerecordings" }
+    translation_engine = "fake"
+  }
+  override_data {
+    target = data.terraform_remote_state.setup
+    values = {
+      outputs = {
+        app = {
+          location            = "japaneast"
+          resource_group      = "remote-assist"
+          suffix              = "abcd1234"
+          registry            = "assistabcd1234.azurecr.io"
+          key_vault_id        = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.KeyVault/vaults/assist-abcd1234"
+          key_vault_uri       = "https://assist-abcd1234.vault.azure.net/"
+          server_identity     = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.ManagedIdentity/userAssignedIdentities/assist", client_id = "a" }
+          livekit_identity_id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.ManagedIdentity/userAssignedIdentities/livekit"
+          google              = null
+        }
+      }
+    }
+  }
+  expect_failures = [azurerm_container_app_job.recorder]
+}
+
+run "recording_works_with_livekit_cloud" {
+  variables {
+    recording = { storage_account = "examplerecordings" }
+  }
+  assert {
+    condition = { for e in azurerm_container_app.api.template[0].container[0].env : e.name => e.value if contains(["AZURE_STORAGE_ACCOUNT", "RECORDER_JOB", "AZURE_CLIENT_ID"], e.name) } == {
+      AZURE_STORAGE_ACCOUNT = "examplerecordings"
+      RECORDER_JOB          = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.App/jobs/recorder"
+      AZURE_CLIENT_ID       = "55555555-5555-5555-5555-555555555555"
+    }
+    error_message = "APIが録画係を起動できません"
+  }
+  assert {
+    condition     = azurerm_storage_account.recordings[0].location == "japaneast" && azurerm_storage_account.recordings[0].account_replication_type == "LRS"
+    error_message = "録画が日本の外に置かれます"
+  }
+  assert {
+    condition     = azurerm_container_app_job.recorder[0].name == "recorder" && azurerm_container_app_job.recorder[0].template[0].container[0].image == azurerm_container_app.api.template[0].container[0].image
+    error_message = "録画係の名前か版が、APIと合っていません"
+  }
+  assert {
+    condition     = alltrue([for e in azurerm_container_app_job.recorder[0].template[0].container[0].env : !strcontains(e.name, "STORAGE")])
+    error_message = "録画係には保存先の鍵を渡しません。1つのファイルだけに書けるURLを、APIが渡します"
+  }
+}
+
 run "own_livekit_server" {
   variables {
+    recording = { storage_account = "examplerecordings" } # 録画の保存先は、作ると消せない
     livekit_server = {
       dns_label        = "example-livekit"
-      storage_account  = "examplerecordings"
       admin_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDAlmfXMELrm1AYB94exvNTYG+KZUWwqlSqp/mNi8WLhPqtXasea89ILLpUb8g5Wz42mGN1O6DQtAboPogkELzbVWsBHKfiU0yziG6zVVpYD4K/2BsKVFSoeSAtWZ4iOZrvkzrRVGEeZ+vnOL6lx+mdMxaevpCGctPY5V75ecXZKGmEdir51oSTpNWmLw+RO35e55b8BqtApX26UlKoZQetab5WxG5f1yet49vM4CjmYH+pX93Ht9IcP+vXbkqifRgyzB3Ks11rsOaa/acuUd/W1tvP1plqv95KaDv66DnAab43XTnI2G+fr6lI3I9tZ6skjsFKZPd8VIleYl9EZxyn example"
     }
   }
@@ -183,10 +245,6 @@ run "own_livekit_server" {
   assert {
     condition     = one([for s in azurerm_container_app.api.secret : s.key_vault_secret_id if s.name == "livekit-api-secret"]) == "https://assist-abcd1234.vault.azure.net/secrets/livekit-server-secret"
     error_message = "自社のLiveKitの秘密の値を使っていません"
-  }
-  assert {
-    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "AZURE_STORAGE_ACCOUNT"]) == "examplerecordings"
-    error_message = "録画の保存先が渡っていません"
   }
   assert {
     condition = [
@@ -201,12 +259,4 @@ run "own_livekit_server" {
     ]
     error_message = "VMに渡す設定が違います"
   }
-}
-
-run "needs_livekit" {
-  command = plan
-  variables {
-    livekit_cloud = null
-  }
-  expect_failures = [var.livekit_server]
 }

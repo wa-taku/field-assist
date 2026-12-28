@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VMの最初の起動で、LiveKitの秘密の値をKey Vaultから読み、LiveKitと録画サーバーを起動する
+# VMの最初の起動で、LiveKitの秘密の値をKey Vaultから読み、LiveKitを起動する
 #   start.sh （Key Vaultの中のURL）
 set -euo pipefail
 cd "$(dirname "$0")"

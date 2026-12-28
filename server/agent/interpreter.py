@@ -16,13 +16,13 @@ from .archive import CaptionArchive
 from .captions import CaptionBuilder, UtteranceCaptions
 from .glossary import Glossary
 from .hearing import HearingCheck
+from .listening import keep_subscribed
 from .pickup import PlayedVoices
 from .utterances import OUTPUT_PAUSE, UtteranceModel
 
 log = logging.getLogger("interpreter")
 
 RETRY_SECONDS = (2, 5, 10, 30)
-LISTEN_CHECK_SECONDS = 2
 MISSED_CHECK_SECONDS = 1
 OVERLAP_MARGIN = 0.5
 VOICE_TOPIC = "voice"  # 翻訳音声の再生の開始と終了を知らせる
@@ -57,6 +57,11 @@ def track_name(pair: Pair) -> str:
     return f"tr|{pair.speaker}|{pair.target}"
 
 
+def _is_microphone(person: rtc.RemoteParticipant, track: rtc.RemoteTrackPublication) -> bool:
+    return (person.kind == rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD
+            and track.source == rtc.TrackSource.SOURCE_MICROPHONE)
+
+
 class Interpreter:
     def __init__(self, room: rtc.Room, glossary: Glossary, engine: str,
                  create_model: Callable[[str, str, Glossary], UtteranceModel],
@@ -88,7 +93,7 @@ class Interpreter:
         self._room.local_participant.register_rpc_method("set_translation", self._set_translation)
         self._changed.set()
         self._spawn(self._run())
-        self._spawn(self._keep_listening())
+        self._spawn(keep_subscribed(self._room, _is_microphone))
         self._spawn(self._report_missed())
 
     async def aclose(self) -> None:
@@ -135,25 +140,6 @@ class Interpreter:
                         if t.source == rtc.TrackSource.SOURCE_MICROPHONE), None)
             people.append(Person(p.identity, language, mic))
         return people
-
-    async def _keep_listening(self) -> None:
-        """マイクの音声を受け取れているかを確かめ、受け取れていなければ要求し直す。
-
-        つなぎ直しの最中に出した要求は、LiveKitのSDKが捨ててしまい、再送しない。放っておくと、
-        「翻訳中」の表示のまま訳が出なくなる。
-        """
-        missing: set[str] = set()
-        while True:
-            await asyncio.sleep(LISTEN_CHECK_SECONDS)
-            silent = {t.sid: t for p in self._room.remote_participants.values()
-                      if p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD
-                      for t in p.track_publications.values()
-                      if t.source == rtc.TrackSource.SOURCE_MICROPHONE and not t.subscribed}
-            for sid in missing & silent.keys():  # 公開された直後は、受け取り始めるのを待つ
-                log.warning("not receiving %s; subscribing again", sid)
-                silent[sid].set_subscribed(False)  # 一度戻さないと、要求が送られない
-                silent[sid].set_subscribed(True)
-            missing = set(silent)
 
     async def _report_missed(self) -> None:
         """聞き取れなかった発言と、訳が出なかった発言を、話した人に知らせる。"""

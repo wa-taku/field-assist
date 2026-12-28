@@ -1,4 +1,4 @@
-# LiveKitと録画サーバーを動かすVMと、録画専用のストレージ。録画中の一時ファイルも、このVMの中だけに置く
+# LiveKitを動かすVM
 
 terraform {
   required_providers {
@@ -13,33 +13,6 @@ locals {
   api_key = "assist"
   host    = coalesce(var.server.domain, azurerm_public_ip.main.fqdn)
   files   = "${path.module}/../../../server/livekit"
-}
-
-# ---- 録画の保存先 ----
-
-resource "azurerm_storage_account" "recordings" {
-  name                            = var.server.storage_account
-  resource_group_name             = var.resource_group
-  location                        = var.location
-  account_tier                    = "Standard"
-  account_replication_type        = "LRS" # 同じ地域の中だけで複製する
-  min_tls_version                 = "TLS1_2"
-  allow_nested_items_to_be_public = false
-
-  # アプリで消した録画や、期限の過ぎた録画がAzureに残らないよう、削除の取り消し（soft delete）は付けない
-
-  lifecycle {
-    prevent_destroy = true # 録画を、設定の間違いで消さない
-  }
-}
-
-resource "azurerm_storage_container" "recordings" {
-  name               = "recordings"
-  storage_account_id = azurerm_storage_account.recordings.id
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
 
 # ---- ネットワーク ----
@@ -169,7 +142,7 @@ resource "azurerm_linux_virtual_machine" "main" {
   os_disk {
     caching              = "ReadWrite"
     storage_account_type = "StandardSSD_LRS"
-    disk_size_gb         = 64 # 録画の一時ファイルは、1時間あたり約1.2GB
+    disk_size_gb         = 32
   }
 
   lifecycle {

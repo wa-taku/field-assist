@@ -57,23 +57,10 @@ class Seat:
 
 
 @dataclass(frozen=True)
-class RecordingInfo:
-    """LiveKitから見た録画1本の状態。"""
-
-    id: str
-    state: str  # recording / stopping / saved / failed
-    path: str
-    seconds: float | None = None
-    bytes: int | None = None
-    error: str = ""
-
-
-@dataclass(frozen=True)
 class RecordingPlan:
-    broadcaster_id: str
-    portrait: bool
     start: bool  # 始めてよい（2人がそろっていて、まだ録画していない）
     keep: bool   # 続けてよい（短い切断では止めない）
+    unclaimed: float | None  # 頼んだ録画が、引き受けられずに待っている秒数
 
 
 async def open_pool(database_url: str) -> AsyncConnectionPool:
@@ -247,11 +234,14 @@ class Store:
 
     async def recording_plan(self, c: AsyncConnection, broadcast_id: str) -> RecordingPlan | None:
         row = await (await c.execute(
-            """SELECT b.broadcaster_id, b.portrait, b.ended_at IS NULL AS live,
+            """SELECT b.ended_at IS NULL AS live,
                       (SELECT count(*) FROM recordings r
                         WHERE r.broadcast_id = b.id AND r.state = 'failed') AS failures,
                       EXISTS (SELECT 1 FROM recordings r WHERE r.broadcast_id = b.id
                         AND r.state IN ('recording', 'stopping')) AS running,
+                      (SELECT extract(epoch FROM now() - min(r.started_at))::float
+                         FROM recordings r WHERE r.broadcast_id = b.id
+                          AND r.state = 'recording' AND r.claimed_at IS NULL) AS unclaimed,
                       EXISTS (SELECT 1 FROM participants p WHERE p.broadcast_id = b.id
                         AND p.role = 'broadcaster' AND p.state = 'joined') AS broadcaster,
                       EXISTS (SELECT 1 FROM participants p WHERE p.broadcast_id = b.id
@@ -264,36 +254,66 @@ class Store:
         if row is None:
             return None
         return RecordingPlan(
-            broadcaster_id=row["broadcaster_id"], portrait=row["portrait"],
             start=(row["live"] and row["broadcaster"] and row["supporter"]
                    and not row["running"] and row["failures"] < MAX_FAILED_RECORDINGS),
-            keep=row["live"] and (row["supporter"] or row["recent"]))
+            keep=row["live"] and (row["supporter"] or row["recent"]),
+            unclaimed=row["unclaimed"])
 
-    async def save_recordings(self, c: AsyncConnection, broadcast_id: str,
-                              recordings: list[RecordingInfo]) -> list[RecordingInfo]:
-        """状態を記録し、変化のあったものを返す。"""
-        changed = []
-        for r in recordings:
-            cur = await c.execute(
-                "INSERT INTO recordings (id, broadcast_id, path, state, seconds, bytes) "
-                "SELECT %(id)s, b.id, %(path)s, %(state)s, %(seconds)s, %(bytes)s "
-                "FROM broadcasts b WHERE b.id = %(broadcast)s "
-                "ON CONFLICT (id) DO UPDATE SET state = excluded.state, "
-                "seconds = excluded.seconds, bytes = excluded.bytes "
-                # 遅れて届いた古い状態で、終わった録画を上書きしない
-                "WHERE recordings.state IN ('recording', 'stopping') "
-                "AND recordings.state <> excluded.state",
-                {"id": r.id, "broadcast": broadcast_id, "path": r.path, "state": r.state,
-                 "seconds": r.seconds, "bytes": r.bytes})
-            if cur.rowcount:
-                changed.append(r)
-        # LiveKit側に記録がなくなった録画は、もう終わらない
+    async def request_recording(self, c: AsyncConnection, broadcast_id: str) -> None:
+        """録画を頼む。録画係が引き受けると始まる。"""
+        name = uuid.uuid4().hex
         await c.execute(
-            "UPDATE recordings SET state = 'failed' WHERE broadcast_id = %s "
-            "AND state IN ('recording', 'stopping') AND NOT id = ANY(%s) "
-            "AND started_at < now() - interval '60 seconds'",
-            (broadcast_id, [r.id for r in recordings]))
-        return changed
+            "INSERT INTO recordings (id, broadcast_id, path, state) VALUES (%s, %s, %s, 'recording')",
+            (f"rec_{name}", broadcast_id, f"{broadcast_id}/{name}.mp4"))
+
+    async def claim_recording(self) -> dict | None:
+        """まだ誰も引き受けていない録画を1つ渡す。同時に聞かれても、同じものは渡さない。"""
+        async with self._pool.connection() as c:
+            return await (await c.execute(
+                """UPDATE recordings SET claimed_at = now(), seen_at = now(), started_at = now()
+                     FROM broadcasts b
+                    WHERE recordings.id = (
+                            SELECT r.id FROM recordings r JOIN broadcasts l ON l.id = r.broadcast_id
+                             WHERE r.state = 'recording' AND r.claimed_at IS NULL
+                               AND l.ended_at IS NULL
+                             ORDER BY r.started_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
+                      AND b.id = recordings.broadcast_id
+                RETURNING recordings.id, recordings.broadcast_id, recordings.path,
+                          b.broadcaster_id, b.portrait""")).fetchone()
+
+    async def report_recording(self, id: str, state: str, seconds: float,
+                               size: int) -> tuple[str, bool]:
+        """録画係からの知らせを記録し、配信のIDと、録画を続けてよいかを返す。
+
+        落ちたとみなした録画でも、録画係が無事だったときは、最後の長さと大きさに直す。
+        """
+        async with self._pool.connection() as c:
+            row = await (await c.execute(
+                """UPDATE recordings SET seen_at = now(), seconds = %(seconds)s, bytes = %(size)s,
+                          state = CASE WHEN %(state)s = 'recording' THEN state ELSE %(state)s END
+                    WHERE id = %(id)s RETURNING broadcast_id, state""",
+                {"id": id, "state": state, "seconds": seconds, "size": size})).fetchone()
+        if row is None:
+            raise NotFound
+        return row["broadcast_id"], row["state"] == "recording"
+
+    async def stop_recordings(self, c: AsyncConnection, broadcast_id: str) -> None:
+        """録画係に、次に様子を知らせてきたときに終わらせる。引き受ける前なら、取り下げる。"""
+        await c.execute(
+            """UPDATE recordings
+                  SET state = CASE WHEN claimed_at IS NULL THEN 'failed' ELSE 'stopping' END
+                WHERE broadcast_id = %s AND state = 'recording'""", (broadcast_id,))
+
+    async def lose_recordings(self, c: AsyncConnection, broadcast_id: str,
+                              seconds: float) -> list[dict]:
+        """知らせが途絶えた録画を終わったものとし、その一覧を返す。保存先に送った分は再生できる。"""
+        return await (await c.execute(
+            """UPDATE recordings
+                  SET state = CASE WHEN coalesce(bytes, 0) > 0 THEN 'saved' ELSE 'failed' END
+                WHERE broadcast_id = %s
+                  AND (state = 'stopping' OR state = 'recording' AND claimed_at IS NOT NULL)
+                  AND coalesce(seen_at, started_at) < now() - %s * interval '1 second'
+            RETURNING id, state""", (broadcast_id, seconds))).fetchall()
 
     async def expired_recordings(self) -> list[str]:
         async with self._pool.connection() as c:
