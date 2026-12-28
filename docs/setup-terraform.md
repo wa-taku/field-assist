@@ -2,7 +2,7 @@
 
 モバイル回線や別の拠点から使えるように、サーバーをAzureに置く手順です。最初の準備を1回だけ手で行い、その後は[CI/CD](ci-cd.md)が反映します。先に、同じWi-Fiの中で[通話と翻訳](trial.md)を確かめてから進めてください。
 
-> **実際のAzureではまだ試していません。** 確かめたのは、Terraformの検査、クラウドに触れないテスト、偽のAzureを相手にした反映スクリプトの動作までです。最初の1回は、計画（`plan`）の表示を読みながら進めてください。
+> 2026年12月28日に、3章までを実際のAzureで行い、LiveKit Cloudとテスト用の翻訳で通話できました。**4章（Gemini）と6章（録画）は、実際のAzureではまだ試していません。**
 
 ## 構成
 
@@ -119,12 +119,20 @@ az keyvault secret show --vault-name "$(az keyvault list --resource-group remote
 
 1. [Google Cloud Shell](https://shell.cloud.google.com/)で `gcloud auth print-access-token` を実行し、出た値を控えます。1時間だけ使える、あなたの権限です。**チャットやメールに貼らないでください。**
 2. `infra/setup/terraform.tfvars` の `google_project` にプロジェクトIDを入れます。GitHubとCloud Shellの両方で同じように直します。GitHubに残さないと、次に動かしたときに許可が消えます。
-3. Azure Cloud Shellで手順2と同じ準備（`export` と `cd setup`、`terraform init`）をしてから、反映します。
+3. Azure Cloud Shellで手順2と同じ準備（`export` と `cd setup`、`terraform init`）をします。**次の1行だけを先に実行**し、1の値を貼り付けてEnterを押します。画面には何も出ません。
 
    ```sh
    read -rsp 'Googleの値: ' GOOGLE_OAUTH_ACCESS_TOKEN; echo; export GOOGLE_OAUTH_ACCESS_TOKEN
-   terraform apply; unset GOOGLE_OAUTH_ACCESS_TOKEN
    ```
+
+   続けて反映します。`0 to destroy` となっていることを確かめて `yes` と答えます。
+
+   ```sh
+   terraform apply
+   unset GOOGLE_OAUTH_ACCESS_TOKEN
+   ```
+
+   `SERVICE_DISABLED` や `403` と出たら、数分待って `terraform apply` をもう一度実行します。値の期限（1時間）が切れたら、1からやり直します。
 
 4. `infra/app/settings.auto.tfvars` の `translation_engine` を `"gemini"` にして、`main` に入れます。
 
