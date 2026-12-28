@@ -97,6 +97,9 @@ run "generated_secrets_are_not_in_state" {
 }
 
 run "google_is_optional" {
+  variables {
+    google_project = null
+  }
   assert {
     condition     = output.app.google == null && length(google_project_service.main) == 0
     error_message = "google_project を指定しないときに、Google Cloudを触ろうとしています"

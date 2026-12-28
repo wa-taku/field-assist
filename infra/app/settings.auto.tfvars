@@ -9,7 +9,7 @@ livekit_cloud = {
 
 # ---- 翻訳 ----
 # fake = テスト用の決まった文を返す / gemini = 本物の翻訳
-translation_engine = "fake"
+translation_engine = "gemini"
 
 # ---- 台数 ----
 running        = true # falseにすると止まる

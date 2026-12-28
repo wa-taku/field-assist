@@ -10,5 +10,5 @@ github_subject = "repo:wa-taku@107201387/remote-assist-translator@1512706680:ref
 #   subject = "（サブジェクト識別子）"
 # }
 
-# 本物の翻訳に切り替えるときに入れる
-# google_project = "（プロジェクトID）"
+# Geminiを使うGoogle Cloudのプロジェクト。消すと、次に動かしたときに許可も消える
+google_project = "remote-assist-translator"
