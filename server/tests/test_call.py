@@ -206,10 +206,11 @@ async def test_other_languages_are_translated_both_ways(ours, theirs):
 
 async def test_same_language_needs_no_translation():
     async with call("zh", "zh-Hant") as (worker, supporter):  # 文字が違うだけなら、訳さずに通じる
-        await until(lambda: supporter.state() == "idle")
+        await until(lambda: supporter.heard.keys() >= {"mic"})
         await worker.say()
-        await until(lambda: supporter.heard.get("mic", 0) > 0.5)
-        assert supporter.captions == {}
+        await until(lambda: supporter.heard["mic"] > 0.5)
+        await asyncio.sleep(3)  # 見回りが済んでも、翻訳エージェントは呼ばれない
+        assert supporter.interpreter is None and supporter.captions == {}
 
 
 async def test_translation_follows_a_supporter_who_reconnects():

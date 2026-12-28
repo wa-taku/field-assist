@@ -298,6 +298,7 @@ async def test_same_language_calls_are_not_limited(world):
     assert (await b.join(second, "ja")).status_code == 200
     local = await world.user("日本語の支援者")
     assert (await local.join(third, "ja")).status_code == 200
+    assert world.livekit.translators == [first]  # 翻訳エージェントの枠も使わない
 
 
 @pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)

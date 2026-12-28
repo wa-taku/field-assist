@@ -200,7 +200,10 @@ class RecordingOrder(BaseModel):
 
 async def call_translator(store: Store, livekit: LiveKitGateway, broadcast_id: str) -> None:
     async with store.exclusive(broadcast_id) as c:
-        await livekit.ensure_translator(broadcast_id, await store.keeps_captions(c, broadcast_id))
+        # 同じ言語どうしの通話では呼ばない。翻訳が必要な通話のために、エージェントの枠を空けておく
+        if await store.needs_translation(c, broadcast_id):
+            await livekit.ensure_translator(broadcast_id,
+                                            await store.keeps_captions(c, broadcast_id))
 
 
 async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> None:

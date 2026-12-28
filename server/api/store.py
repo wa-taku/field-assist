@@ -171,15 +171,20 @@ class Store:
             log.warning("refused a supporter: %d translated calls, limit %d", len(calls), limit)
             raise TranslationFull
 
-    async def _translated_calls(self, c: AsyncConnection) -> set[str]:
+    async def _translated_calls(self, c: AsyncConnection, only: str | None = None) -> set[str]:
         """違う言語の人が話している（翻訳を使っている）配信。"""
         rows = await (await c.execute(
             f"""SELECT p.broadcast_id, array_agg(p.language) AS languages
                   FROM participants p JOIN broadcasts b ON b.id = p.broadcast_id
                  WHERE b.ended_at IS NULL AND {_HOLDING}
-                 GROUP BY p.broadcast_id HAVING count(*) > 1""", self._params)).fetchall()
+                   AND (%(only)s::text IS NULL OR b.id = %(only)s)
+                 GROUP BY p.broadcast_id HAVING count(*) > 1""",
+            self._params | {"only": only})).fetchall()
         return {r["broadcast_id"] for r in rows
                 if len({languages.base(code) for code in r["languages"]}) > 1}
+
+    async def needs_translation(self, c: AsyncConnection, broadcast_id: str) -> bool:
+        return broadcast_id in await self._translated_calls(c, broadcast_id)
 
     @staticmethod
     async def _reserve(c: AsyncConnection, broadcast_id: str, user: User, role: str,
