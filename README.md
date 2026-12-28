@@ -81,6 +81,16 @@ flutter run
 
 録画をPCの中に保存して試すときは、Androidのビルドの前に環境変数 `ORG_GRADLE_PROJECT_allowHttp=true` を設定します。暗号化されていない接続での再生は、通常は止めているためです。
 
+### 画面を消したとき
+
+| 端末 | 音声と訳 | カメラの映像 |
+|---|---|---|
+| Android | 続く | 続く |
+| iPhone | 続く | 止まる（iPhoneの決まり）。相手には「映像が届いていません」と出て、画面を開くと戻る |
+
+- ほかのアプリを開いたときも同じです。アプリを一覧から消すと、通話は終わります。
+- Androidでは、通話の間だけ「通話中です」という通知を出します。カメラやマイクを使っていることを示すための、Androidの決まりです。
+
 ### 録画と字幕の履歴
 
 - 残すかどうかと保存期間（7日〜3年、または自動で消さない）は、アプリの設定で**録画と字幕を別々に**決めます。最初はどちらも残しません。配信を始める前の画面で、その回だけ変えることもできます。
@@ -110,5 +120,8 @@ PCで動かす構成は、手元で試すためのものです。離れた場所
 - **サインイン**：開発用の共通コードから、Microsoft Entra External IDに切り替えます。手順は [docs/setup-entra.md](docs/setup-entra.md) にあります。
 - **LiveKitの通知**：Webhookの送り先を、APIの `/v1/livekit/webhook` にします。なくても動きますが、入退室がすぐに伝わるようになります。
 - **アプリのID**：仮の `com.example.remote_assist`（iPhoneは `com.example.remoteAssist`）を、正式なものに変えます。
+- **Google Playへの申告**：画面を消しても通話を続けるため、カメラとマイクの「フォアグラウンド サービス」を使っています。Play Consoleの「アプリのコンテンツ」で、使う理由（ビデオ通話）を申告します[^fgs]。
 - **アカウントの削除**：App StoreとGoogle Playは、アカウントを作れるアプリに、アプリ内での削除の機能を求めます。まだありません。
 - **利用者への説明**：録画も字幕も残さない場合でも、「誰が、いつ、どの配信に参加したか」はデータベースに残ります。
+
+[^fgs]: [Android Developers: Foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types)（2026-12-28確認）

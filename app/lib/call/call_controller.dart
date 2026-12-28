@@ -112,6 +112,7 @@ class CallController extends ChangeNotifier {
   EndReason? _endReason;
   DateTime? _talkingSince;
   bool _muted = false;
+  bool _cameraPaused = false;
   bool _pressed = false;
   bool _translate = true;
   bool _disposed = false;
@@ -263,6 +264,21 @@ class CallController extends ChangeNotifier {
     _refresh();
   }
 
+  /// アプリが見えない間にカメラが止まる端末で、映像が届いていないことを相手に伝える。
+  ///
+  /// 伝えないと、相手には止まる直前の映像が出たままになり、いまの様子だと思わせてしまう。
+  Future<void> pauseCamera(bool paused) async {
+    if (_cameraPaused == paused) return;
+    _cameraPaused = paused;
+    await _applyCameraPause();
+  }
+
+  Future<void> _applyCameraPause() async {
+    final camera = _camera;
+    if (camera == null || camera.muted == _cameraPaused) return;
+    await (_cameraPaused ? camera.mute(stopOnMute: false) : camera.unmute(stopOnMute: false));
+  }
+
   /// 相手の訳の再生を消して、話せるようにする。訳は字幕で読める。
   void interrupt() {
     if (_playing.isEmpty) return;
@@ -352,6 +368,7 @@ class CallController extends ChangeNotifier {
       await room.localParticipant!.publishAudioTrack(_microphone!);
       if (_muted) await _microphone!.mute(stopOnMute: false);
       if (_camera != null) await room.localParticipant!.publishVideoTrack(_camera!);
+      await _applyCameraPause();
     } on Object {
       _room = null;
       _events = null;

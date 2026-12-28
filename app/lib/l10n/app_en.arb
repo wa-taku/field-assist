@@ -32,6 +32,8 @@
   "connecting": "Connecting",
   "reconnecting": "Reconnecting",
   "cameraOff": "No video",
+  "inCall": "In a call",
+  "inCallHint": "Your camera or microphone is in use. Tap to return to the call",
   "microphone": "Mic",
   "micOn": "Mic on",
   "micOff": "Mic off",

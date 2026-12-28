@@ -32,6 +32,8 @@
   "connecting": "接続しています",
   "reconnecting": "再接続しています",
   "cameraOff": "映像が届いていません",
+  "inCall": "通話中です",
+  "inCallHint": "カメラかマイクを使っています。タップすると通話の画面に戻ります",
   "microphone": "マイク",
   "micOn": "マイク オン",
   "micOff": "マイク オフ",

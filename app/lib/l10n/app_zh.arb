@@ -32,6 +32,8 @@
   "connecting": "正在连接",
   "reconnecting": "正在重新连接",
   "cameraOff": "没有画面",
+  "inCall": "正在通话",
+  "inCallHint": "正在使用摄像头或麦克风。点按可返回通话",
   "microphone": "麦克风",
   "micOn": "麦克风已开",
   "micOff": "麦克风已关",

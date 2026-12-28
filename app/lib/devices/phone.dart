@@ -96,7 +96,7 @@ bool isHeadset(MediaDevice device) {
 
 /// カメラとマイクの使用許可を求める。
 ///
-/// Bluetoothはイヤホンを使うためのもので、許可されなくても通話はできる。
+/// Bluetoothはイヤホンを使うため、通知は通話中であることを示すためのもので、許可されなくても通話はできる。
 Future<bool> requestPhonePermissions({required bool camera}) async {
   // ブラウザとiPhoneは、カメラやマイクを開くときに自分で確認を出す。iPhoneで先に求めると、
   // Xcodeから直接ビルドしたときに、確認を出さずに「許可されていない」と返ることがある
@@ -104,7 +104,10 @@ Future<bool> requestPhonePermissions({required bool camera}) async {
   final needed = [if (camera) Permission.camera, Permission.microphone];
   final results = await [
     ...needed,
-    if (defaultTargetPlatform == TargetPlatform.android) Permission.bluetoothConnect,
+    if (defaultTargetPlatform == TargetPlatform.android) ...[
+      Permission.bluetoothConnect,
+      Permission.notification,
+    ],
   ].request();
   return needed.every((p) => results[p]?.isGranted ?? false);
 }

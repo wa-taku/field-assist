@@ -12,6 +12,7 @@ import '../call/call_controller.dart';
 import '../core/api_client.dart';
 import '../core/languages.dart';
 import '../core/settings.dart';
+import '../devices/background.dart';
 import '../devices/devices.dart';
 import '../devices/phone.dart';
 import '../devices/preview_display.dart';
@@ -55,6 +56,12 @@ class _CallScreenState extends State<CallScreen> {
   );
   bool _denied = false;
 
+  final _background = BackgroundCall();
+  late final _lifecycle = AppLifecycleListener(
+    onHide: () => unawaited(_call.pauseCamera(_background.stopsCamera)),
+    onShow: () => unawaited(_call.pauseCamera(false)),
+  );
+
   /// この配信で残すもの。最初は設定に合わせ、ここでの変更は今回だけに使う。
   late Retention _retention = widget.settings.retention;
 
@@ -66,6 +73,8 @@ class _CallScreenState extends State<CallScreen> {
   void initState() {
     super.initState();
     unawaited(_keepScreenOn(true));
+    _lifecycle;
+    _call.addListener(_keepInBackground);
     unawaited(_prepare());
     // 起動したときに通信できなかった場合に備え、選べる場面を取り直す
     if (_call.isBroadcaster) unawaited(widget.settings.refreshServerInfo());
@@ -74,9 +83,29 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void dispose() {
     unawaited(_keepScreenOn(false));
+    unawaited(_background.stop());
+    _lifecycle.dispose();
     _call.dispose();
     _preview?.dispose();
     super.dispose();
+  }
+
+  /// 通話をつないでいる間は、画面を消しても続くようにする。
+  void _keepInBackground() {
+    switch (_call.phase) {
+      case CallPhase.connecting || CallPhase.waiting || CallPhase.talking || CallPhase.reconnecting:
+        final strings = Strings.of(context);
+        unawaited(
+          _background.start(
+            camera: _call.isBroadcaster,
+            title: strings.inCall,
+            text: strings.inCallHint,
+          ),
+        );
+      case CallPhase.ended:
+        unawaited(_background.stop());
+      default:
+    }
   }
 
   static Future<void> _keepScreenOn(bool on) async {
