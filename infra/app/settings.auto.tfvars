@@ -16,6 +16,10 @@ running        = true # falseにすると止まる
 api_replicas   = 1    # 2にすると、1つが落ちても使える
 agent_replicas = 1    # 1つで同時に5組まで。Geminiの同時接続の上限も引き上げる（1組につき6本）
 
+# ---- ブラウザ版 ----
+# PCのブラウザ（flutter run -d chrome --web-port 8080）から試す間だけ許可する。本番では消す
+allowed_origins = ["http://localhost:8080"]
+
 # ---- 録画を使うとき（LiveKit Cloudの代わりに、自社のVMで動かす） ----
 # livekit_server = {
 #   dns_label        = "example-livekit"

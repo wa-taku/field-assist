@@ -57,6 +57,7 @@ locals {
       ENTRA_APP_CLIENT_ID    = var.entra.app_client_id
     },
     var.livekit_server == null ? {} : { AZURE_STORAGE_ACCOUNT = var.livekit_server.storage_account },
+    length(var.allowed_origins) == 0 ? {} : { ALLOWED_ORIGINS = join(",", var.allowed_origins) },
   )
   api_secret_env = merge(
     {

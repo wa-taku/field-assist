@@ -139,6 +139,7 @@ az keyvault secret show --vault-name "$(az keyvault list --resource-group remote
 | 台数を増やす | `agent_replicas`（1つで同時に5組まで）、`api_replicas`。**Geminiの同時接続の上限が20本のままだと、増やしても同時に3組まで**（[規模と台数](cloud-migration.md#4-規模と台数)） |
 | 使わない間は止める | `running = false`。データベースも下のコマンドで止める |
 | External IDでサインインする | `entra` の4つ（[手順](setup-entra.md)） |
+| PCのブラウザから試す | `allowed_origins`。最初は、`--web-port 8080` で動かしたものだけを許可している。本番では消す |
 | 録画を使う | `livekit_server`（下の6章） |
 
 データベースは、サーバーを止めた後に止め、サーバーを動かす前に動かします。止めても[7日たつと自動で動き出します](https://learn.microsoft.com/en-us/answers/questions/2223469/shut-down-azure-postgresql-without-azure-restartin)。
