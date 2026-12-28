@@ -61,13 +61,21 @@
 
    `403` や `AuthorizationFailed` と出たら、権限が行き渡るまで数分待って、同じコマンドをもう一度実行します。続くときは `az login` をしてから試します。
 
-3. LiveKit Cloudのシークレットを、Key Vaultに入れます。打った文字は画面に出ません。
+3. LiveKit Cloudのシークレットを、Key Vaultに入れます。**次の1行だけを先に実行**し、シークレットを貼り付けてEnterを押します。打った文字は画面に出ません。続きの行とまとめて貼ると、次の行がシークレットとして読まれてしまうことがあります。
 
    ```sh
    read -rsp 'LiveKitのシークレット: ' SECRET; echo
-   az keyvault secret set --vault-name "$(terraform output -raw key_vault)" --name livekit-api-secret \
-     --value "$SECRET" --output none; unset SECRET
    ```
+
+   続けて、書き込んで確かめます。
+
+   ```sh
+   VAULT=$(az keyvault list --resource-group remote-assist --query '[0].name' --output tsv)
+   az keyvault secret set --vault-name $VAULT --name livekit-api-secret --value "$SECRET" --output none; unset SECRET
+   az keyvault secret show --vault-name $VAULT --name livekit-api-secret --query 'length(value)'
+   ```
+
+   最後に、LiveKitのシークレットの文字数が出れば完了です。`SecretNotFound` と出たら、入っていません。
 
 4. [`infra/app/settings.auto.tfvars`](../infra/app/settings.auto.tfvars) の `livekit_cloud` に、LiveKit CloudのURLとAPIキーを入れます。GitHubの画面で直し、`main` に入れます。**シークレットは書きません。**
 
@@ -83,6 +91,12 @@ PLAN_ONLY=true IMAGE_TAG=$(date +%Y%m%d%H%M) ci/deploy.sh    # 何が変わる�
 ```
 
 `TasksOperationsNotAllowed` と出たら、そのAzureの契約では、Azureの中でプログラムを作れません（無料試用だと[止められていることがあります](https://learn.microsoft.com/en-us/answers/questions/2140587/tasksoperationsnotallowed-error-using-free-azure-a)）。CI/CDで反映してください。
+
+`Unable to get value using Managed identity ... for secret livekit-api-secret` と出たら、手順2のシークレットが入っていません。入れ直した後、作りかけのAPIを消してから、もう一度反映します。データは入っていないので、消えて困るものはありません。
+
+```sh
+az containerapp delete --resource-group remote-assist --name api --yes
+```
 
 終わると、アプリの「クラウド」に入れるURLが表示されます。サインインのコードは、次で見られます。
 
