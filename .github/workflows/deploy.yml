@@ -17,9 +17,9 @@ on:
   workflow_dispatch:
     inputs:
       plan_only:
-        description: 何が変わるかを見るだけで、反映しない
+        description: 何が変わるかを見るだけで、反映しない（反映するときは、チェックを外す）
         type: boolean
-        default: false
+        default: true # 押し間違えても反映されないようにする
       allow_destroy:
         description: 作り直しや削除を含む変更も反映する
         type: boolean
