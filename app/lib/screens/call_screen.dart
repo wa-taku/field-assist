@@ -188,11 +188,13 @@ class _CallScreenState extends State<CallScreen> {
         EndReason.hungUp => strings.endedHungUp,
         EndReason.broadcastEnded => strings.endedBroadcast,
         EndReason.busy => strings.endedBusy,
+        EndReason.translationFull => strings.endedFull,
         EndReason.openedElsewhere => strings.endedElsewhere,
         EndReason.connectionLost => strings.endedLost,
         EndReason.signInRequired => strings.endedSignIn,
         EndReason.recordingUnavailable => strings.endedNoStorage,
       },
+      body: reason == EndReason.translationFull ? strings.endedFullHint : null,
       actions: [
         FilledButton(
           onPressed: () {

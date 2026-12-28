@@ -1,6 +1,7 @@
 """配信・参加者・録画・字幕の記録をPostgreSQLで管理する。"""
 
 import contextlib
+import logging
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,14 +11,22 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from agent import languages
+
 from .auth import User
 from .config import Config
+
+log = logging.getLogger("store")
 
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text("utf-8")
 
 # 席を使っている参加者。確保したまま接続しなかった席は、時間が過ぎれば空く
 _ACTIVE = """(p.state = 'joined' OR
               (p.state = 'reserved' AND p.changed_at > now() - %(reserve)s * interval '1 second'))"""
+
+# 通話を続けている参加者。通信が切れただけの人は、戻ってくるまでの間も数える（自分で出た人は数えない）
+_HOLDING = f"""({_ACTIVE} OR (p.state = 'left' AND p.livekit_sid IS NOT NULL
+              AND p.changed_at > now() - %(grace)s * interval '1 second'))"""
 
 # 録画・字幕を残す設定で、まだ期限が来ていないか。通話中と、日数がNULLのものには期限がない
 _KEPT = """(b.keep_{0} AND (b.ended_at IS NULL OR b.{0}_days IS NULL
@@ -38,6 +47,10 @@ class NotFound(Exception):
 
 class Full(Exception):
     pass
+
+
+class TranslationFull(Exception):
+    """翻訳できる通話の数が、上限に達している。"""
 
 
 @dataclass(frozen=True)
@@ -132,9 +145,41 @@ class Store:
                     self._params | {"id": broadcast_id, "user": user.id})).fetchone()
                 if others["n"] >= self._config.max_supporters:
                     raise Full
+                await self._check_translation(c, broadcast_id, row["broadcaster_id"], language)
             await self._reserve(c, broadcast_id, user, role, language)
         return Seat(role, Retention(row["keep_recording"], row["recording_days"],
                                     row["keep_captions"], row["captions_days"]))
+
+    async def _check_translation(self, c: AsyncConnection, broadcast_id: str,
+                                 broadcaster_id: str, language: str) -> None:
+        """この支援者が入ると、翻訳できる通話の数を超えるなら断る。
+
+        1組でも超えると、Geminiへの接続が足りなくなり、すでに通話している人の訳まで抜けるため。
+        """
+        limit = self._config.max_translated_calls
+        if not limit:
+            return
+        broadcaster = await (await c.execute(
+            "SELECT language FROM participants WHERE broadcast_id = %s AND user_id = %s",
+            (broadcast_id, broadcaster_id))).fetchone()
+        if languages.base(broadcaster["language"]) == languages.base(language):
+            return  # 同じ言語なら翻訳しない
+        # 別々の配信に同時に入っても、上限を超えないように、数えて席を取り終わるまで1人ずつにする
+        await c.execute("SELECT pg_advisory_xact_lock(7003)")
+        calls = await self._translated_calls(c)
+        if broadcast_id not in calls and len(calls) >= limit:
+            log.warning("refused a supporter: %d translated calls, limit %d", len(calls), limit)
+            raise TranslationFull
+
+    async def _translated_calls(self, c: AsyncConnection) -> set[str]:
+        """違う言語の人が話している（翻訳を使っている）配信。"""
+        rows = await (await c.execute(
+            f"""SELECT p.broadcast_id, array_agg(p.language) AS languages
+                  FROM participants p JOIN broadcasts b ON b.id = p.broadcast_id
+                 WHERE b.ended_at IS NULL AND {_HOLDING}
+                 GROUP BY p.broadcast_id HAVING count(*) > 1""", self._params)).fetchall()
+        return {r["broadcast_id"] for r in rows
+                if len({languages.base(code) for code in r["languages"]}) > 1}
 
     @staticmethod
     async def _reserve(c: AsyncConnection, broadcast_id: str, user: User, role: str,
@@ -149,8 +194,10 @@ class Store:
 
     async def live(self, user: User) -> list[dict]:
         """一覧に出す配信。同じ組織の、配信者が接続しているものだけを返す。"""
+        limit = self._config.max_translated_calls
         async with self._pool.connection() as c:
-            return await (await c.execute(
+            calls = await self._translated_calls(c) if limit else set()
+            rows = await (await c.execute(
                 f"""SELECT b.id, b.broadcaster_name, b.created_at, b.keep_recording, b.keep_captions,
                            me.language,
                            (SELECT count(*) FROM participants p WHERE p.broadcast_id = b.id
@@ -163,6 +210,8 @@ class Store:
                      ORDER BY b.created_at DESC LIMIT 100""",
                 self._params | {"user": user.id, "org": user.organization_id,
                                 "max": self._config.max_supporters})).fetchall()
+        return [r | {"can_translate": not limit or len(calls) < limit or r["id"] in calls}
+                for r in rows]
 
     async def end(self, broadcast_id: str, reason: str, by: str | None = None) -> bool:
         async with self._pool.connection() as c:
@@ -173,12 +222,15 @@ class Store:
                 {"id": broadcast_id, "reason": reason, "by": by})
             return cur.rowcount > 0
 
-    async def leave(self, broadcast_id: str, user_id: str) -> None:
+    async def leave(self, broadcast_id: str, user_id: str, *, by_choice: bool = False) -> None:
+        """by_choice: 自分で通話を終えた。戻ってくるのを待たず、翻訳の枠をすぐ次の人に渡す。"""
         async with self._pool.connection() as c:
             await c.execute(
-                "UPDATE participants SET state = 'left', changed_at = now() "
-                "WHERE broadcast_id = %s AND user_id = %s AND state <> 'left'",
-                (broadcast_id, user_id))
+                "UPDATE participants SET state = 'left', changed_at = now(), "
+                "livekit_sid = CASE WHEN %(by_choice)s THEN NULL ELSE livekit_sid END "
+                "WHERE broadcast_id = %(id)s AND user_id = %(user)s "
+                "AND (state <> 'left' OR %(by_choice)s)",
+                {"id": broadcast_id, "user": user_id, "by_choice": by_choice})
 
     async def connected(self, broadcast_id: str, user_id: str, sid: str) -> None:
         async with self._pool.connection() as c:

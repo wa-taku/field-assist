@@ -124,6 +124,23 @@ run "gemini" {
     condition     = one([for e in azurerm_container_app.agent.template[0].container[0].env : e.value if e.name == "GOOGLE_FEDERATION_PROVIDER"]) == "projects/1/locations/global/workloadIdentityPools/azure/providers/azure"
     error_message = "Google Cloudへの接続の設定が渡っていません"
   }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "3"
+    error_message = "Geminiが20本までなら、通話は3組までです"
+  }
+}
+
+run "more_connections_than_agents" {
+  command = plan
+  variables {
+    translation_engine = "gemini"
+    gemini_connections = 120
+    agent_replicas     = 2
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "10"
+    error_message = "翻訳エージェントで受けられる数を超えて、通話を受け付けています"
+  }
 }
 
 run "stopped" {

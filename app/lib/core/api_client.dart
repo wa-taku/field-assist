@@ -135,6 +135,7 @@ class Broadcast {
     required this.language,
     required this.startedAt,
     required this.available,
+    this.canTranslate = true,
     required this.keepRecording,
     required this.keepCaptions,
   });
@@ -146,6 +147,9 @@ class Broadcast {
 
   /// falseなら、ほかの支援者が対応中。
   final bool available;
+
+  /// falseなら、翻訳できる通話の数が上限に達している。同じ言語の人は入れる。
+  final bool canTranslate;
   final bool keepRecording;
   final bool keepCaptions;
 }
@@ -283,6 +287,7 @@ class ApiClient {
           language: b['language'] as String,
           startedAt: DateTime.parse(b['started_at'] as String),
           available: b['available'] as bool,
+          canTranslate: b['can_translate'] as bool? ?? true, // 古いサーバーは返さない
           keepRecording: b['keep_recording'] as bool,
           keepCaptions: b['keep_captions'] as bool,
         ),

@@ -22,7 +22,7 @@ from .livekit_gateway import LiveKitGateway
 from .organizations import AlreadyMember, InvalidInvite, Organizations
 from .recorder import Recorder
 from .storage import Storage
-from .store import Full, NotFound, Retention, Store, open_pool
+from .store import Full, NotFound, Retention, Store, TranslationFull, open_pool
 
 log = logging.getLogger("api")
 
@@ -113,6 +113,7 @@ class Broadcast(BaseModel):
     language: Language
     started_at: datetime.datetime
     available: bool  # falseなら「対応中」
+    can_translate: bool  # falseなら、同じ言語の人だけが入れる
     keep_recording: bool
     keep_captions: bool
 
@@ -364,6 +365,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(404, "broadcast_ended") from None
         except Full:
             raise HTTPException(409, "broadcast_busy") from None
+        except TranslationFull:
+            raise HTTPException(409, "translation_full") from None
         if seat.role == "supporter":
             try:
                 await call_translator(store, gateway, broadcast_id)
@@ -374,7 +377,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     @app.post("/v1/broadcasts/{broadcast_id}/leave", status_code=204)
     async def leave(request: Request, broadcast_id: str, user: CurrentUser) -> None:
-        await request.app.state.store.leave(broadcast_id, user.id)
+        await request.app.state.store.leave(broadcast_id, user.id, by_choice=True)
         request.app.state.recorder.poke(broadcast_id)
 
     @app.post("/v1/broadcasts/{broadcast_id}/end", status_code=204)

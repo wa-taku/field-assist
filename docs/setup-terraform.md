@@ -144,7 +144,8 @@ az keyvault secret show --vault-name "$(az keyvault list --resource-group remote
 
 | したいこと | 直すところ |
 |---|---|
-| 台数を増やす | `agent_replicas`（1つで同時に5組まで）、`api_replicas`。**Geminiの同時接続の上限が20本のままだと、増やしても同時に3組まで**（[規模と台数](cloud-migration.md#4-規模と台数)） |
+| 同時に通話できる数を増やす | Google Cloudで引き上げが認められたら、`gemini_connections` をその数に直し、`agent_replicas` も増やす（1つで5組まで）。**少ない方に合わせて受け付け、超える通話は「混み合っています」と断る**（[規模と台数](cloud-migration.md#4-規模と台数)） |
+| APIを2つ以上にする | `api_replicas`。1つが落ちても使える |
 | 使わない間は止める | `running = false`。データベースも下のコマンドで止める |
 | External IDでサインインする | `entra` の4つ（[手順](setup-entra.md)） |
 | PCのブラウザから試す | `allowed_origins`。最初は、`--web-port 8080` で動かしたものだけを許可している。本番では消す |

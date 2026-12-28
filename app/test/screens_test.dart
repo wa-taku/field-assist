@@ -14,6 +14,7 @@ import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
+import 'package:remote_assist/screens/broadcast_list_screen.dart';
 import 'package:remote_assist/screens/call_context.dart';
 import 'package:remote_assist/screens/call_screen.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
@@ -46,6 +47,7 @@ class FakeServer {
   String? organization;
   int recordingDays = 30;
   bool deleted = false;
+  List<Map<String, dynamic>> broadcasts = [];
   final requests = <String>[];
 
   late final client = MockClient((request) async {
@@ -89,6 +91,8 @@ class FakeServer {
           status = 403;
           reply = {'detail': 'invalid_invite'};
         }
+      case ('GET', '/v1/broadcasts'):
+        reply = broadcasts;
       case ('GET', '/v1/history'):
         reply = [if (!deleted) history];
       case ('GET', _):
@@ -268,6 +272,32 @@ void main() {
     );
     final source = tester.widget<Text>(find.text(caption.source));
     expect((source.textDirection, source.textAlign), (TextDirection.ltr, TextAlign.left));
+  });
+
+  testWidgets('翻訳が混み合っている間は、同じ言語の配信にだけ入れる', (tester) async {
+    Map<String, dynamic> broadcast(String name, String language, {bool? canTranslate}) => {
+      'id': name,
+      'broadcaster_name': name,
+      'language': language,
+      'started_at': '2026-12-01T01:00:00Z',
+      'available': true,
+      'can_translate': ?canTranslate,
+      'keep_recording': false,
+      'keep_captions': false,
+    };
+    final server = FakeServer()
+      ..broadcasts = [
+        broadcast('Alex', 'en', canTranslate: false),
+        broadcast('山田', 'ja', canTranslate: false),
+        broadcast('古いサーバー', 'en'),
+      ];
+    await tester.pumpWidget(app(BroadcastListScreen(settings: await settings(server: server))));
+    await tester.pumpAndSettle();
+    bool enabled(String name) =>
+        tester.widget<ListTile>(find.widgetWithText(ListTile, name)).enabled;
+    expect((enabled('Alex'), enabled('山田'), enabled('古いサーバー')), (false, true, true));
+    expect(find.text('混み合っています'), findsOneWidget);
+    expect(find.text('入室できます'), findsNWidgets(2));
   });
 
   testWidgets('開発用のログインには名前とアクセスコードが必要', (tester) async {

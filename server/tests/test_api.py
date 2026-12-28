@@ -24,6 +24,7 @@ from api.config import Config, EntraConfig, StorageConfig
 from api.livekit_gateway import LiveKitGateway
 from api.main import create_app, sweep
 from api.storage import Storage
+from api.store import Store
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL がありません")
@@ -261,6 +262,80 @@ async def test_limit_is_a_setting(world):
     supporters = [await world.user(f"S{i}") for i in range(4)]
     codes = [r.status_code for r in await asyncio.gather(*(s.join(broadcast) for s in supporters))]
     assert sorted(codes) == [200, 200, 409, 409]
+
+
+async def calls(world, count):
+    """日本語の配信と、英語の支援者の組。"""
+    pairs = []
+    for i in range(count):
+        worker, supporter = await world.user(f"作業者{i}"), await world.user(f"S{i}")
+        pairs.append((await worker.broadcast(), worker, supporter))
+    return pairs
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 2}], indirect=True)
+async def test_translated_calls_never_exceed_the_limit(world, monkeypatch):
+    count = Store._translated_calls
+
+    async def slowly(self, c):
+        """数えてから席を取るまでに、ほかの人が割り込めるだけの間を空ける。"""
+        result = await count(self, c)
+        await asyncio.sleep(0.1)
+        return result
+
+    pairs = await calls(world, 8)
+    monkeypatch.setattr(Store, "_translated_calls", slowly)
+    results = await asyncio.gather(*(s.join(b) for b, _, s in pairs))
+    assert sorted(r.status_code for r in results) == [200, 200] + [409] * 6
+    assert {r.json()["detail"] for r in results if r.status_code == 409} == {"translation_full"}
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)
+async def test_same_language_calls_are_not_limited(world):
+    (first, _, a), (second, _, b), (third, _, _) = await calls(world, 3)
+    assert (await a.join(first)).status_code == 200
+    assert (await b.join(second)).status_code == 409
+    assert (await b.join(second, "ja")).status_code == 200
+    local = await world.user("日本語の支援者")
+    assert (await local.join(third, "ja")).status_code == 200
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)
+async def test_list_tells_when_translation_is_full(world):
+    (first, worker, a), (second, _, b) = await calls(world, 2)
+    assert {x["can_translate"] for x in await b.list()} == {True}
+    await a.join(first)
+    assert {x["id"]: (x["available"], x["can_translate"]) for x in await b.list()} == {
+        first: (False, True), second: (True, False)}
+    await worker.post(f"/v1/broadcasts/{first}/end")
+    assert [(x["id"], x["can_translate"]) for x in await b.list()] == [(second, True)]
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)
+async def test_dropped_supporter_can_return_to_the_call(world):
+    (first, worker, a), (second, _, b) = await calls(world, 2)
+    await a.join(first)
+    await a.connect(first, "PA_1")
+    await world.notify("participant_left", first, a.id, "PA_1")  # 電波が切れた
+    assert (await b.join(second)).status_code == 409  # 戻ってくるまで、枠を取っておく
+    assert (await a.join(first)).status_code == 200
+    await a.connect(first, "PA_2")
+    await world.notify("participant_left", first, worker.id, "PA_worker")
+    assert (await worker.join(first, "ja")).status_code == 200  # 配信者は断られない
+    await a.post(f"/v1/broadcasts/{first}/leave")  # 自分で終えたら、すぐ次の人が使える
+    assert (await b.join(second)).status_code == 200
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1, "reconnect_seconds": 1}],
+                         indirect=True)
+async def test_translation_is_released_when_nobody_returns(world):
+    (first, _, a), (second, _, b) = await calls(world, 2)
+    await a.join(first)
+    await a.connect(first, "PA_1")
+    await world.notify("participant_left", first, a.id, "PA_1")
+    assert (await b.join(second)).status_code == 409
+    await asyncio.sleep(1.1)
+    assert (await b.join(second)).status_code == 200
 
 
 async def test_late_leave_notice_of_an_old_connection_is_ignored(world):

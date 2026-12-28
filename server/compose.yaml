@@ -53,6 +53,8 @@ services:
       AZURE_BLOB_ENDPOINT: ${AZURE_BLOB_ENDPOINT:-}
       AZURE_BLOB_PUBLIC_ENDPOINT: ${AZURE_BLOB_PUBLIC_ENDPOINT:-}
       MAX_SUPPORTERS: ${MAX_SUPPORTERS:-1}
+      # 同時に翻訳できる通話の数。Geminiの同時接続の上限（最初は20本）を、1組の6本で割った数
+      MAX_TRANSLATED_CALLS: ${MAX_TRANSLATED_CALLS:-3}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
       # 外のLiveKitからの通知はこのPCに届かないため、短い間隔で様子を見に行く
       SWEEP_SECONDS: 2

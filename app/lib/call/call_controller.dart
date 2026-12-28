@@ -33,6 +33,7 @@ enum EndReason {
   hungUp,
   broadcastEnded,
   busy,
+  translationFull,
   openedElsewhere,
   connectionLost,
   signInRequired,
@@ -441,6 +442,7 @@ class CallController extends ChangeNotifier {
   static EndReason? _reasonFor(ApiException error) => switch (error.code) {
     'broadcast_ended' => EndReason.broadcastEnded,
     'broadcast_busy' => EndReason.busy,
+    'translation_full' => EndReason.translationFull,
     'sign_in_required' => EndReason.signInRequired,
     'recording_unavailable' => EndReason.recordingUnavailable,
     _ => null,

@@ -29,6 +29,12 @@ locals {
   # 1コアで測ると、5組でCPUを7割使い、7組では上限で待たされる時間が半分を超えた
   calls_per_agent = 5
 
+  # 同時に翻訳できる通話の数。Geminiは1組で6本つなぐ。超えると全員の訳が抜けるので、APIが断る
+  translated_calls = min(
+    var.agent_replicas * local.calls_per_agent,
+    var.translation_engine == "gemini" ? floor(var.gemini_connections / 6) : 1000,
+  )
+
   # コンテナの秘密の値の名前 = Key Vaultの中の名前。中身はコンテナがKey Vaultから直接読む
   api_secrets = merge(
     {
@@ -49,6 +55,8 @@ locals {
     {
       DATABASE_URL  = "postgresql://${local.name}@${local.database_host}/${azurerm_postgresql_flexible_server_database.main.name}?sslmode=require"
       SWEEP_SECONDS = "2" # LiveKitからの通知が届かなくても動くように、短い間隔で様子を見る
+
+      MAX_TRANSLATED_CALLS = tostring(local.translated_calls)
     },
     var.entra == null ? {} : {
       ENTRA_TENANT_ID        = var.entra.tenant_id

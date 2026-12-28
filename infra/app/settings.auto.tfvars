@@ -16,6 +16,10 @@ running        = true # falseにすると止まる
 api_replicas   = 1    # 2にすると、1つが落ちても使える
 agent_replicas = 1    # 1つで同時に5組まで。Geminiの同時接続の上限も引き上げる（1組につき6本）
 
+# Geminiの同時接続の上限。Google Cloudで引き上げが認められたら、その数に直す
+# 20本なら同時に3組まで。超える通話は「混み合っています」と断り、通話中の人の訳を守る
+gemini_connections = 20
+
 # ---- ブラウザ版 ----
 # PCのブラウザ（flutter run -d chrome --web-port 8080）から試す間だけ許可する。本番では消す
 allowed_origins = ["http://localhost:8080"]

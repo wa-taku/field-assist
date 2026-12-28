@@ -110,6 +110,17 @@ variable "api_replicas" {
   }
 }
 
+variable "gemini_connections" {
+  description = "Geminiに同時につなげる数の上限。Google Cloudで認められた数に合わせる。超える通話は受け付けない"
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.gemini_connections >= 6
+    error_message = "1組の通話で6本使うので、6以上にしてください。"
+  }
+}
+
 variable "agent_replicas" {
   description = "翻訳エージェントの数。1つで5組まで通話できる。Geminiの同時接続の上限も合わせて引き上げる"
   type        = number
