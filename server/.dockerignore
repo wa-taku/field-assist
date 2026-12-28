@@ -3,4 +3,5 @@
 !glossary.json
 !api
 !agent
+!recorder
 **/__pycache__
