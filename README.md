@@ -9,9 +9,10 @@
 | `app/` | スマートフォンアプリ（Flutter）。配信者と支援者で共通 |
 | `server/api/` | 配信、録画と字幕の履歴、サインインを扱うAPI |
 | `server/agent/` | 音声を翻訳するエージェント |
+| `server/recorder/` | 録画係。通話に見えない参加者として入り、録画を保存先に送る |
 | `infra/` | Azure東日本にサーバー一式を作るTerraformのコード。手順は [docs/setup-terraform.md](docs/setup-terraform.md) |
 | `ci/`、`.github/workflows/`、`azure-pipelines.yml` | テストとAzureへの反映（CI/CD）。手順は [docs/ci-cd.md](docs/ci-cd.md) |
-| `server/livekit/` | LiveKitと録画サーバーを、自社のVMで動かすための設定。Terraformが読み込む |
+| `server/livekit/` | LiveKitを、自社のVMで動かすための設定。Terraformが読み込む |
 | `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md)、録画・LiveKitの自前構築・監視・障害対応は [docs/production.md](docs/production.md) |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
@@ -42,7 +43,7 @@
 
 ### LiveKit Cloudにつなぐ
 
-最初の設定では、LiveKitもPCの中で動きます。Cloudを使うときは次のようにします。**Cloudでは録画できません**（字幕の履歴は使えます）。
+最初の設定では、LiveKitもPCの中で動きます。Cloudを使うときは次のようにします。
 
 1. [LiveKit Cloud](https://cloud.livekit.io/) でプロジェクトを作ります。
 2. プロジェクトの設定で、**エージェントの監視機能（Agent observability）を無効にします。** 有効のままだと、録音や字幕が国外に保存されることがあります（エージェントのコードでも止めています）。
@@ -52,16 +53,16 @@ Cloudからの通知（Webhook）は手元のPCに届きませんが、APIが2�
 
 ### 録画を使う
 
-録画と、録画中の一時ファイルを国外に置かないため、録画できるのは**LiveKitを自分で動かしているときだけ**です。LiveKit Cloudにつないでいる間は、保存先を設定しても録画しません。
+通話に参加する**録画係**が録り、保存先に直接送ります。LiveKitの録画機能は使わないので、LiveKit Cloudにつないでいても、録画がLiveKitの側に残ることはありません。
 
-| LiveKitを動かす場所 | 録画の保存先 | 設定 |
+| サーバーを動かす場所 | 録画の保存先 | 設定 |
 |---|---|---|
-| Azure東日本（本番） | Azure Blob Storage（東日本） | [Terraformの手順](docs/setup-terraform.md#6-録画を使うとき)で、まとめて作る |
-| このPC（試用） | このPCの中 | `.env.example` の「録画の保存先」のBに従う。録画サーバーのイメージは約4GB |
-| LiveKit Cloud | − | 録画できない |
+| Azure東日本 | Azure Blob Storage（東日本） | [Terraformの手順](docs/setup-terraform.md#6-録画を使う) |
+| このPC（試用） | このPCの中か、Azure Blob Storage | `.env.example` の「録画の保存先」に従う |
 
-- LiveKitが録画を書き込むには、ストレージのアクセスキーが必要です。ほかのデータと同じアカウントを使わないでください。
+- 録画には、ストレージのアクセスキーが必要です。ほかのデータと同じアカウントを使わないでください。
 - Azureの「BLOBの論理的な削除」が有効だと、アプリで消した録画も、設定した日数だけAzureに残ります。上の手順では無効にして作ります。
+- **前の版のサーバーで録画を試していたとき**：`docker compose up --build --remove-orphans` で起動すると、使わなくなった録画サーバー（egress）とValkeyが消えます。
 
 ## アプリを動かす
 

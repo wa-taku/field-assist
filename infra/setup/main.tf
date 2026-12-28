@@ -51,7 +51,8 @@ resource "azurerm_role_assignment" "server_secrets" {
   principal_type       = "ServicePrincipal"
 }
 
-# 録画係のジョブを起動する権限。用意された役割は、ジョブの秘密の値まで読めるので使わない
+# 録画係のジョブを起動する権限。用意された役割は、ジョブの秘密の値を直接読めるので使わない。
+# 起動のときに中身を差し替えることはできるが、読めるのは、サーバーのIDが元から読める値だけ
 resource "azurerm_role_definition" "start_jobs" {
   name        = "assist-${random_string.suffix.result}-start-jobs"
   scope       = azurerm_resource_group.main.id
