@@ -32,19 +32,31 @@ variable "livekit_cloud" {
 }
 
 variable "livekit_server" {
-  description = "録画を使うときに、LiveKitと録画サーバーを自社のVMで動かす。指定すると livekit_cloud より優先する"
+  description = "LiveKitを自社のVMで動かす。指定すると livekit_cloud より優先する"
   type = object({
-    dns_label        = string                              # <この名前>.japaneast.cloudapp.azure.com になる
-    storage_account  = string                              # 録画専用。小文字と数字。Azure全体で重複できない
-    admin_public_key = string                              # 管理用のSSH公開鍵。SSHのポートは開けない
-    domain           = optional(string)                    # 自社のホスト名。dns_label の名前にCNAMEで向ける
-    vm_size          = optional(string, "Standard_D4s_v5") # 録画サーバーは4コア以上が必要
+    dns_label        = string           # <この名前>.japaneast.cloudapp.azure.com になる
+    admin_public_key = string           # 管理用のSSH公開鍵。SSHのポートは開けない
+    domain           = optional(string) # 自社のホスト名。dns_label の名前にCNAMEで向ける
+    vm_size          = optional(string, "Standard_D2s_v5")
   })
   default = null
 
   validation {
     condition     = var.livekit_server != null || var.livekit_cloud != null
     error_message = "livekit_cloud か livekit_server のどちらかを指定してください。"
+  }
+}
+
+variable "recording" {
+  description = "指定すると、録画を使えるようになる。先に infra/setup の terraform apply が必要"
+  type = object({
+    storage_account = string # 録画専用の保存先。小文字と数字。Azure全体で重複できない
+  })
+  default = null
+
+  validation {
+    condition     = var.recording == null || can(regex("^[a-z0-9]{3,24}$", var.recording.storage_account))
+    error_message = "storage_account は、小文字と数字だけの3〜24文字にしてください。"
   }
 }
 

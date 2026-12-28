@@ -56,7 +56,11 @@ locals {
       ENTRA_API_CLIENT_ID    = var.entra.api_client_id
       ENTRA_APP_CLIENT_ID    = var.entra.app_client_id
     },
-    var.livekit_server == null ? {} : { AZURE_STORAGE_ACCOUNT = var.livekit_server.storage_account },
+    var.recording == null ? {} : {
+      AZURE_STORAGE_ACCOUNT = azurerm_storage_account.recordings[0].name
+      RECORDER_JOB          = local.recorder_job_id
+      AZURE_CLIENT_ID       = local.setup.server_identity.client_id
+    },
     length(var.allowed_origins) == 0 ? {} : { ALLOWED_ORIGINS = join(",", var.allowed_origins) },
   )
   api_secret_env = merge(
@@ -65,7 +69,7 @@ locals {
       LIVEKIT_API_SECRET = "livekit-api-secret"
     },
     var.entra == null ? { ACCESS_CODE = "access-code", SESSION_SECRET = "session-secret" } : {},
-    var.livekit_server == null ? {} : { AZURE_STORAGE_KEY = "storage-key" },
+    var.recording == null ? {} : { AZURE_STORAGE_KEY = "storage-key" },
   )
 
   google = local.setup.google
@@ -115,7 +119,7 @@ resource "azurerm_container_app" "api" {
   }
 
   dynamic "secret" {
-    for_each = var.livekit_server == null ? [] : [module.livekit[0].storage_key]
+    for_each = azurerm_storage_account.recordings[*].primary_access_key
     content {
       name  = "storage-key"
       value = secret.value

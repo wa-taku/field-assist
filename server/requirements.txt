@@ -5,6 +5,8 @@ pyjwt[crypto]>=2.10
 aiohttp>=3.13
 opencc>=1.2
 azure-storage-blob>=12.27
+av>=19.1
+numpy>=2
 livekit-api==2.1.0
 livekit-agents==1.9.7
 livekit-plugins-google==1.9.7

@@ -2,14 +2,14 @@
 
 モバイル回線や別の拠点から使えるように、サーバーをAzureに置く手順です。最初の準備を1回だけ手で行い、その後は[CI/CD](ci-cd.md)が反映します。先に、同じWi-Fiの中で[通話と翻訳](trial.md)を確かめてから進めてください。
 
-> 2026年12月28日に、4章までを実際のAzureで行い、LiveKit CloudとGeminiで、訳が出ることを確かめました。**6章（録画）は、実際のAzureではまだ試していません。**
+> 2026年12月28日に、4章までを実際のAzureで行い、LiveKit CloudとGeminiで、訳が出ることを確かめました。**6章（録画と、自社のVM）は、実際のAzureではまだ試していません。**
 
 ## 構成
 
 | 場所 | 作るもの | 動かす人 |
 |---|---|---|
 | [`infra/setup`](../infra/setup/) | リソースグループ、レジストリ、秘密の値の置き場所（Key Vault）、サーバーとCI/CDのID、権限、Google Cloud側の許可 | **サブスクリプションの所有者**。最初と、権限を変えるとき |
-| [`infra/app`](../infra/app/) | ネットワーク、データベース、APIと翻訳エージェント。録画を使うときは、LiveKitのVMと保存先も | **CI/CD** |
+| [`infra/app`](../infra/app/) | ネットワーク、データベース、APIと翻訳エージェント。録画を使うときは、録画係と保存先も | **CI/CD** |
 
 - **CI/CDは権限を配れません。** 触れるのは、このサービスのリソースグループと、stateの保存先だけです。
 - **パスワードなどは自動で作り、Key Vaultだけに置きます。** GitHubやAzure DevOpsには、秘密の値を登録しません。
@@ -29,7 +29,7 @@
 
 [Azureの価格API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices)で2026-12-27に確認した、東日本の単価（米ドル、税別）から計算しました。ロードバランサーとIPアドレスは、自分のネットワークの中で動かすとAzureが自動で作るもので、数は想定です。通信量と、5GBを超えるログは別にかかります。Key Vaultとstateの保存にも少額かかります。
 
-**LiveKit CloudとGeminiの料金は含みません。** 録画を使うときの費用は[6章](#6-録画を使うとき)にあります。
+**LiveKit CloudとGeminiの料金は含みません。** 録画を使うときの費用は[6章](#6-録画を使う)にあります。
 
 ## 1. 用意するもの
 
@@ -148,7 +148,8 @@ az keyvault secret show --vault-name "$(az keyvault list --resource-group remote
 | 使わない間は止める | `running = false`。データベースも下のコマンドで止める |
 | External IDでサインインする | `entra` の4つ（[手順](setup-entra.md)） |
 | PCのブラウザから試す | `allowed_origins`。最初は、`--web-port 8080` で動かしたものだけを許可している。本番では消す |
-| 録画を使う | `livekit_server`（下の6章） |
+| 録画を使う | `recording`（下の6章）。**先に `infra/setup` をもう一度動かす** |
+| LiveKitを自社のVMで動かす | `livekit_server`（[6章の後半](#livekitを自社のvmで動かす)） |
 
 データベースは、サーバーを止めた後に止め、サーバーを動かす前に動かします。止めても[7日たつと自動で動き出します](https://learn.microsoft.com/en-us/answers/questions/2223469/shut-down-azure-postgresql-without-azure-restartin)。
 
@@ -170,34 +171,57 @@ az postgres flexible-server start --resource-group remote-assist --name $DATABAS
    python -m api.admin add 株式会社サンプル   # 開いた画面の中で実行する
    ```
 
-## 6. 録画を使うとき
+## 6. 録画を使う
 
-**LiveKit Cloudにつないでいる間は、録画できません。** 録画中の一時ファイルが、国外の録画サーバーに置かれる可能性があるためです。録画を使うときは、代わりにLiveKitと録画サーバーを自社の仮想マシン（VM）で動かします。一時ファイルも、日本のVMのディスクだけに置かれます。
+LiveKit Cloudのままで使えます。録画は、通話に参加する**録画係**が作り、東日本のストレージに直接送ります。途中のファイルも含めて、LiveKitの側には残りません（[仕組みと測定の結果](production.md#2-録画)）。
 
-**費用：** 4コアのVMは約$0.25/時、つけたままなら約$181/月です。ディスクとIPアドレスに、止めている間も約$8/月かかります。通信量と録画の保存は別です（単価の出典は[費用](#費用)と同じ）。
+> 手元では、録画、再生、削除、故障からの復帰まで確かめました。**実際のAzureと、LiveKit Cloudとの組み合わせは、まだ試していません。**
+
+**費用：** 録画1時間あたり約$0.10です。支援者を待つ間も、10分まで同じ単価でかかります。録画しない間はかかりません。保存料と通信量は別です。720pの録画は、1時間で最大 約1.2GBです。
+
+1. **権限を加えます。** 録画係を起動する権限が必要で、これはCI/CDでは付けられません。サブスクリプションの所有者が、`main` の最新版で `infra/setup` の `terraform apply` をもう一度行います。Geminiに切り替えた後なら[4章](#4-本物の翻訳に切り替える)の1と3、まだなら[2章](#2-最初の準備1回だけ)の2と同じ操作です。`0 to destroy` であることを確かめて `yes` と入力します。
+2. **保存先の名前を決めます。** `infra/app/settings.auto.tfvars` の `recording` の `#` を外し、`storage_account` に、小文字と数字だけの3〜24文字の名前を入れて `main` に入れます。Azure全体で、ほかの人と重ならない名前にします。
+3. **試します。** アプリの設定で「録画を残す」を選び、2台で1分ほど通話します。画面に「録画中」と出て、終わった後に履歴から再生できれば成功です。
+
+録画中と出ないときは、次で理由を見ます。
+
+```sh
+az containerapp logs show --resource-group remote-assist --name api --tail 50 | grep -i record
+az containerapp job execution list --resource-group remote-assist --name recorder --output table
+```
+
+- 「録画中」と出るまでの映像と音声は残りません。録画係の起動には時間がかかるので、配信の開始と同時に起動して待たせます。
+- 反映でサーバーを新しくしても、録画中のものは前の版のまま最後まで録る見込みです（Azureでは未確認）。
+- 録画の保存先は、設定を消しても削除されません。誤って消さないように、Terraformが止めます。
+
+### LiveKitを自社のVMで動かす
+
+**いまは必要ありません。** LiveKit Cloudから替えると決めたとき（[条件](production.md#4-決めたことと替える時期)）の、最初の試し用です。録画の有無には関係しません。
+
+**商用にはこのまま使えません。** VMが1台だけで、443番しか通さない社内ネットワークからは映像と音声がつながらないためです。2台、共通のRedis、443番のTURNを加える必要があります。
+
+**費用：** 2コアのVMは約$0.12/時、つけたままなら約$90/月です。ディスクとIPアドレスに、止めている間も約$6/月かかります。通信量は別です（単価の出典は[費用](#費用)と同じ）。
 
 **自社のドメインのホスト名**（例：`livekit.example.co.jp`）の用意をお勧めします。Azureが付ける名前だけでも動きますが、多くの利用者が同じドメインを使うため、[証明書の発行数の上限に当たって、接続できないことがあります](https://community.letsencrypt.org/t/rate-limit-issue-with-cloudapp-azure-com/217156)。
-
-> 同じ設定をPCの中で動かし、録画・再生・削除まで確認しています。実際のAzureではまだ試していません。
 
 1. 管理用のSSH鍵を作ります。SSHのポートは開けませんが、VMを作るのに必要です。`ssh-keygen -t rsa -b 4096 -f ~/.ssh/livekit` を実行し、`~/.ssh/livekit.pub` の中身を使います。
 2. `settings.auto.tfvars` の `livekit_server` の `#` を外して値を入れ、`main` に入れます。
 3. 自社のホスト名を使うなら、DNSにCNAMEレコードを加えます。向ける先は `（dns_labelの値）.japaneast.cloudapp.azure.com` です。
 
-LiveKitの秘密の値、録画の保存先、LiveKitからの通知は、自動でつながります。数分待ってから `curl https://livekit.example.co.jp/` を実行し、`OK` と出れば動いています。アプリの設定で「録画を残す」が選べるようになるので、1回録画し、履歴から再生できることを確かめてください。
+LiveKitの秘密の値と、LiveKitからの通知は、自動でつながります。数分待ってから `curl https://livekit.example.co.jp/` を実行し、`OK` と出れば動いています。2台で通話して確かめてください。
 
-### 使わない間は止める
+#### 使わない間は止める
 
-止めると、続いている通話と録画は途切れます。
+止めると、続いている通話は途切れます。
 
 ```sh
 az vm deallocate --resource-group remote-assist --name livekit   # 止める
 az vm start --resource-group remote-assist --name livekit        # 動かす
 ```
 
-### VMを作り直す
+#### VMを作り直す
 
-VMの中の設定ファイルは、最初に1回だけ書き込まれます。版を上げるなど `server/livekit/` を変えたときは、VMを作り直します。続いている通話と録画は途切れますが、保存した録画は残ります。リポジトリの一番上のフォルダで実行します。
+VMの中の設定ファイルは、最初に1回だけ書き込まれます。版を上げるなど `server/livekit/` を変えたときは、VMを作り直します。続いている通話は途切れます。リポジトリの一番上のフォルダで実行します。
 
 ```sh
 export TF_VAR_state_storage_account=$STATE_STORAGE_ACCOUNT
@@ -207,7 +231,7 @@ terraform -chdir=infra/app init -backend-config="storage_account_name=$STATE_STO
 terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtual_machine.main'
 ```
 
-### 知っておくこと
+#### 知っておくこと
 
 | 受信するポート | 用途 |
 |---|---|
@@ -215,9 +239,7 @@ terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtu
 | 7882/UDP | 映像と音声 |
 | 7881/TCP | UDPが通らない回線での、映像と音声 |
 
-- **443番しか通さない社内ネットワークからは、映像と音声がつながりません。** 必要になったら、TURNという中継を加えます。
-- VMは1台です。壊れたり更新で再起動したりすると、その間は通話できません。1台で何組まで同時に通話・録画できるかは、まだ測っていません。
-- 録画は、開始までに数秒かかることがあります。その前に終わったごく短い通話は、録画が残りません。
+- VMが壊れたり更新で再起動したりすると、その間は通話できません。1台で何組まで同時に通話できるかは、まだ測っていません。
 - 中の様子は、次のように見ます。
 
   ```sh
@@ -245,6 +267,7 @@ terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtu
    ```sh
    az containerapp delete --resource-group $GROUP --name agent --yes
    az containerapp delete --resource-group $GROUP --name api --yes
+   az containerapp job delete --resource-group $GROUP --name recorder --yes   # 録画を使っていたとき
    az containerapp env delete --resource-group $GROUP --name assist --yes
    az postgres flexible-server delete --resource-group $GROUP --name $DATABASE --yes
    az network private-dns link vnet delete --resource-group $GROUP --zone-name assist.private.postgres.database.azure.com --name assist --yes
@@ -252,7 +275,7 @@ terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtu
    az acr delete --resource-group $GROUP --name $REGISTRY --yes
    ```
 
-4. 残ったものを確かめます。Key Vault、マネージドID 3つ、仮想ネットワーク、Log Analyticsだけになり、最後に `false` と出れば終わりです。
+4. 残ったものを確かめます。Key Vault、マネージドID 3つ、仮想ネットワーク、Log Analytics（録画を使っていたときは、保存先のストレージも）だけになり、最後に `false` と出れば終わりです。
 
    ```sh
    az resource list --resource-group $GROUP --query '[].{name:name,type:type}' --output table

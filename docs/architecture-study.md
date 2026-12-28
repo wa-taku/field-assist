@@ -18,11 +18,12 @@
 |---|---|
 | 対象言語 | Gemini 4 Live Translateが対応する**78言語すべて**。画面の文言は日本語・英語・中国語だけ |
 | 音声の国外処理 | 可 |
-| 音声の国外保存 | 不可。**LiveKitの録画サーバーに置かれる一時ファイルも不可**。Googleの一時的な監視ログだけは許容 → 6章 |
+| 音声の国外保存 | 不可。**LiveKit側に置かれる、録画中の一時ファイルも不可**。Googleの一時的な監視ログだけは許容 → 6章 |
 | 専門用語 | 標準の用語集機能に加え、代替の仕組みを並行して用意 → 5章。現場の用語は未定のため、PoCは仮の用語集で行う |
 | アプリの構成 | **配信者（作業者）と支援者は同じアプリを使う**。「配信する」「配信を見る」をボタンで選ぶ → 3章 |
 | 配信あたりの人数 | **初期は配信者1人と支援者1人**。後から複数の支援者に対応する → 3章 |
-| LiveKitの運用 | **初期はLiveKit Cloud（録画なし）。録画を使うときは、Azure東日本に自前で構築** → 6章 |
+| LiveKitの運用 | **当面はLiveKit Cloud。** 録画は、Azure Container Appsで動かす自作の録画係で行う。自前構築に替えるときは、443番だけの顧客のために、中継をVM 2台とTURNで動かす → [商用に向けた検討](production.md) |
+| 障害への対応 | **夜間と休日も行う** → [体制](production.md#体制) |
 | 録画と字幕の履歴 | **残すかと保存期間を、録画と字幕で別々に設定できる** → 6章 |
 | 試す順番 | **先に通話と翻訳を試し、録画はその後**。手順は [trial.md](trial.md) |
 | ログイン | **Entra External ID**。外部の顧客も使う可能性がある → 3章 |
@@ -383,8 +384,8 @@ Gemini APIに替えても、無制限にはなりません（Gemini APIの値は
 | Gemini: キャッシュ | 最大24時間。一部はディスクに保存[^gem-zdr] | プロジェクト設定で無効化 |
 | Gemini: セッション再開機能 | オフ。有効にすると最大24時間保存[^gem-zdr] | 使わない。LiveKitの部品も使っていないことを確認済み[^lk-src] |
 | **LiveKit Cloud: エージェント監視機能** | 録音・字幕・ログを**米国かEU**に30日保存[^lk-obs] | プロジェクト設定で無効化。エージェントのコードでも常に止める |
-| LiveKit Cloud: 録画中の一時ファイルと予備保存 | 一時ファイルは、録画が終わるまで録画サーバーに置かれる。場所は日本とは限らない。予備保存は、有効だと失敗時に7日残る[^lk-backup] | **Cloudでは録画しない。** 接続先がCloudなら、録画を始められないようにサーバーで止める |
-| 自前構築のLiveKit: 録画中の一時ファイル | 録画サーバーのディスクに置かれ、保存先に送ると消える | Azure東日本に置く。予備の保存先は設定しない |
+| LiveKit Cloud: 録画中の一時ファイルと予備保存 | 一時ファイルは、録画が終わるまで録画サーバーに置かれる。場所は日本とは限らない。予備保存は、有効だと失敗時に7日残る[^lk-backup] | **LiveKitの録画機能を使わない。** 自作の録画係が録り、東日本に直接送る |
+| 録画係: 録画中のファイル | メモリの中だけに置き、5秒ごとに保存先へ送る。ディスクには書かない | Azure東日本で動かす |
 | 録画・字幕・履歴・用語集 | − | Azure Blob / PostgreSQL（東日本）。複製先も西日本に限定 |
 | アプリのログ | 字幕が混入しうる | 本文をログに出さない。ログ基盤も東日本に置く |
 
@@ -405,8 +406,8 @@ Gemini APIに替えても、無制限にはなりません（Gemini APIの値は
 - 録画する配信は、入る前の一覧と通話中の画面で、支援者にも分かるようにしました。
 - 見られるのは通話の参加者だけ、期間の変更と削除は配信者だけです。
 - 翻訳をオフにしている間と、同じ言語どうしの会話は、字幕が作られないため残りません。
-- **録画できるのは、LiveKitを自前で動かしているときだけです。** Cloudにつないでいる間は、アプリで録画を選べず、保存先を設定してもサーバーが録画を始めません。
-- 録画の開始には数秒かかることがあり、その前に終わったごく短い通話は、録画が残りません。
+- **録画は、通話に見えない参加者として入る「録画係」が作ります。** LiveKit Cloudでも自前構築でも使え、途中のファイルも東日本にだけ残ります → [方式の比較と測定の結果](production.md#2-録画)
+- 録画係の準備ができる前の分は残りません。その前に終わったごく短い通話は、録画が残らないことがあります。
 - 参加の記録（誰が、いつ）は、録画と字幕を残さない場合もデータベースに残ります。
 - データベースのバックアップにも、削除した字幕が保持期間の間だけ残ります。
 
@@ -414,18 +415,17 @@ Gemini APIに替えても、無制限にはなりません（Gemini APIの値は
 
 | | LiveKit Cloud | Azure東日本に自前構築 |
 |---|---|---|
-| 録画 | **使わない**（一時ファイルが国外に置かれうるため） | 使える。一時ファイルも東日本 |
+| 録画 | 自作の録画係が録る。LiveKitの録画機能は**使わない**（一時ファイルが国外に置かれうるため） | 同じ録画係が録る |
 | 映像・音声の経路 | 国外の中継サーバーを通る可能性がある | 東日本の自社サーバー |
 | 運用負荷 | ほぼなし | 更新、監視、障害対応が必要 |
-| 回線の制限への強さ | 443番だけを通すネットワークにも対応 | 初期の構成では未対応。必要ならTURNを加える |
-| 固定費 | $50/月 | 仮想マシン 約$181/月[^az-vm]。使わない間は止められる |
-| 使う時期 | 通話と翻訳の試験 | 録画を使い始めるとき |
+| 回線の制限への強さ | 443番だけを通すネットワークにも対応 | いまの設定では未対応。**443番だけの顧客がいるので、TURNを加えるまで使えない** |
+| 固定費 | $50/月 | 仮想マシン2台、入り口、Redisで 約$260/月（[内訳](production.md#6-費用)）。夜間と休日の対応も自社で担う |
+| 使う時期 | 通話と翻訳の試験、試験運用 | 国外の経路を避けたいとき。Cloudの費用や条件が合わないとき |
 
-自前構築の設定と手順は [Terraformの手順書](setup-terraform.md#6-録画を使うとき) にあります。仮想マシン1台に、LiveKit、録画サーバー（4コア・4GB以上が推奨[^lk-egress]）、
-両者の連絡に使うValkey（Redisと同じ使い方ができるOSS）、証明書を自動取得するCaddyを置きます。リージョンは日本以外を選べません。
+自前構築は、**中継だけを仮想マシン2台に置き、443番のTURNを加える**形にします。いまある[設定と手順](setup-terraform.md#livekitを自社のvmで動かす)は1台の試し用で、TURNはまだありません。
+アプリはどちらでも同じものを使え、サーバーの設定を変えるだけで移れます。
 
-アプリはどちらでも同じものを使え、サーバーの設定を変えるだけで移れます。録画サーバーだけを自前にしてLiveKit Cloudと組み合わせる方法は、
-公式の構成にないため採りません。
+LiveKitまでContainer Appsに置く構成は、443番だけの顧客がつながらないので採りません。比較、替える条件、監視、障害対応は [商用に向けた検討](production.md#3-livekitを自社のazureで動かす) にまとめました。
 
 ## 7. スマートグラスなど外部デバイスへの備え
 
@@ -486,7 +486,8 @@ flowchart LR
 | **数秒の遅延** | 訳は同時には届かない | 「止まれ」等の緊急指示は、翻訳を通さない定型ボタン（警告音 + 多言語表示）にする |
 | **iOSの背景動作** | アプリを背景に回すと、原則カメラが止まる | 配信中は前面表示を維持し、中断を支援者に表示 |
 | **60分の接続上限** | 長時間の作業では途中で再接続が必要 | LiveKitの部品が自動で再接続する。切替時の訳の欠落をPoCで確認 |
-| **自前構築のLiveKitの停止** | 仮想マシンが1台のため、故障や更新の間は通話できない | 試験運用まではこの構成とし、本格運用の前に複数台にするかを決める |
+| **自前構築のLiveKitの停止** | いまの手順書の構成は仮想マシンが1台で、故障や更新の間は通話できない | 商用では2台以上にする → [商用に向けた検討](production.md) |
+| **LiveKitの故障の後、翻訳が戻らない** | 通話は自動で戻るが、翻訳は止まったままになる。手元の試験で見つけた | 商用の前に直す。直し方は確認済み → [障害ごとの対応](production.md#障害ごとの影響と対応) |
 | **部品がベータ版** | LiveKitの翻訳部品は仕様が変わりうる | バージョン固定。自社コードから直接触る範囲を薄く保つ |
 
 ## 9. 費用の目安
@@ -497,7 +498,7 @@ flowchart LR
 |---|---|---|
 | 翻訳（Gemini） | $0.0368 × 2方向 × 6,000分 | 最大 約$440 |
 | LiveKit Cloud（Shipプラン） | 基本$50。エージェントもCloudに置く場合は +$70 | $50〜120 |
-| 録画を使う場合: Azureの仮想マシン | $0.248/時 × 730時間[^az-vm]。LiveKit Cloudの代わりになる | 約$181 + ディスク、通信量、録画の保存料 |
+| 録画（録画係） | Container Appsで、録画1時間 約$0.10。100時間分 | 約$10 + 保存料 |
 | 用語の認識強化（任意、層2） | $0.0064 × 2方向 × 6,000分 | 約$77 |
 | APIと翻訳エージェント（Azure） | Container Apps、PostgreSQLなど。内訳は[手順書](setup-terraform.md#費用)[^az-price] | 最大 約$150（止めている間は約$36） |
 
@@ -524,7 +525,8 @@ flowchart LR
 - **段階1:** 比較プログラムを [`poc/translation`](../poc/translation/README.md) に用意済み。Geminiへの実接続は未実施。
 - **APIと翻訳エージェントのAzureへの配置:** [Terraform](setup-terraform.md)と[CI/CD](ci-cd.md)を用意済み。2026年12月28日に東日本に作成し、LiveKit Cloudとテスト用の翻訳で、モバイル回線のAndroidとPCのブラウザの間で通話できた。続けてGeminiに切り替え、訳が出ることを確認した。
 - **クラウドへの移行:** 置き場所、台数、進め方を [cloud-migration.md](cloud-migration.md) にまとめた。サーバーは手元のPCとAzureの両方で動き、アプリの設定で切り替えられる。
-- **LiveKitの自前構築:** Azureの定義ファイルと手順を用意済み。同じ設定をPCの中で動かし、通話、録画、保存、再生、削除を確認した。Azureへの作成は未実施。
+- **録画:** LiveKitの録画サーバーをやめ、自作の録画係に替えた。手元で、録画、再生、削除、故障からの復帰を確認した。Azureでの動作と、LiveKit Cloudとの組み合わせは未確認。
+- **LiveKitの自前構築:** 1台の試し用の定義ファイルと手順がある。同じ設定をPCの中で動かし、通話を確認した。2台の構成と443番のTURNは未作成。
 - **段階2:** 試作のアプリとサーバーを作成済み（動かし方は [README](../README.md)）。テスト用の翻訳を使い、ブラウザ2台での通話、
   再接続、エージェント停止からの復帰、録画と字幕の保存・再生・削除を確認した。Android版はビルドでき、エミュレーターで配信した映像がブラウザの支援者に届き、録画にも残った。
   iPhone版は、GitHub ActionsのmacOSで署名なしのビルドに成功した（[手順](setup-ios.md)）。
@@ -553,9 +555,9 @@ Geminiの対応言語・料金・制限とOpenAIのモデルは、公式ペー�
 - 発言ごとに接続を替えることで、本物のGeminiでも前の発言の訳が出なくなるか
 - 用語を渡したときに文の意味が崩れる問題が、指示や、話し終えてから訳す方式で直るか
 - Gemini 4 Live Translateが用語集をどの程度守るか。効果を示す情報は、第三者による小規模な試験1件のみ
-- 本物のEntra External IDでのサインインと、LiveKit Cloudへの実接続（同じ条件の模擬環境では確認済み）
-- Azure Container Appsでの動作。特に、翻訳エージェントとLiveKitの間のUDP通信の安定性と、鍵ファイルを使わないGeminiへの接続（擬似的なやり取りでは確認済み）
-- 自前構築の構成の、Azure上での動作。1台で同時に通話・録画できる数、長時間の録画
+- 本物のEntra External IDでのサインイン（同じ条件の模擬環境では確認済み）
+- Azure Container Appsでの、翻訳エージェントとLiveKitの間のUDP通信の、長時間の安定性
+- 録画係と自前構築の、Azure上での動作。手元でだけ確かめた → [確かめたこと、まだのこと](production.md#7-確かめたことまだのこと)
 - 日本語・英語・中国語以外の言語の、本物のGeminiでの訳の品質と、何語で話したかの判定の正しさ
 - 監視ログの正確な保存期間と保存場所
 - Geminiの出力料金が無音中にもかかるか
@@ -581,8 +583,6 @@ Geminiの対応言語・料金・制限とOpenAIのモデルは、公式ペー�
 [^oai-cook]: [Build Live Translation Apps with gpt-realtime-translate (OpenAI Cookbook)](https://developers.openai.com/cookbook/examples/voice_solutions/realtime_translation_guide)
 [^lk-obs]: [Agent insights (LiveKit)](https://docs.livekit.io/testing/observability/insights/)、[Checklist for regional deployments (LiveKit)](https://livekit.com/blog/checklist-for-regional-deployments)
 [^lk-backup]: [Backup Egress Recordings (LiveKit)](https://kb.livekit.io/articles/6816370598-backup-egress-recordings)
-[^lk-egress]: [Self-hosting Egress (LiveKit)](https://docs.livekit.io/transport/self-hosting/egress/)
-[^az-vm]: 東日本のStandard_D4s_v5（Linux、従量課金）。[Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices) で2026-12-27に確認
 [^az-price]: [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices) で2026-12-27に確認した単価から計算
 [^entra]: [Workforce and external tenant configurations](https://learn.microsoft.com/en-us/entra/external-id/tenant-configurations)、[Identity providers for external tenants](https://learn.microsoft.com/en-us/entra/external-id/customers/concept-authentication-methods-customers)
 [^entra-price]: [External ID pricing](https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing)

@@ -13,7 +13,8 @@ import pytest
 from aiohttp import web
 from livekit import rtc
 
-from agent import check, glossary, google_federation, interpreter, languages, models, utterances
+from agent import (check, glossary, google_federation, interpreter, languages, listening, models,
+                   utterances)
 from agent.archive import CaptionArchive, fetch_context
 from agent.captions import Caption, CaptionBuilder, already_in, encode, same_words, tidy
 from agent.glossary import Glossary
@@ -436,7 +437,7 @@ async def test_archive_sends_the_latest_captions_and_retries(monkeypatch):
 
 async def test_lost_subscription_is_requested_again(monkeypatch):
     """つなぎ直しの最中に、音声を受け取る要求が捨てられても、訳が出ないままにならない。"""
-    monkeypatch.setattr(interpreter, "LISTEN_CHECK_SECONDS", 0.01)
+    monkeypatch.setattr(listening, "CHECK_SECONDS", 0.01)
     requests = []
 
     def track(sid, source, subscribed):
@@ -451,8 +452,7 @@ async def test_lost_subscription_is_requested_again(monkeypatch):
         kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
         track_publications={t.sid: t for t in tracks})
     room = SimpleNamespace(remote_participants={"u": person})
-    watching = asyncio.create_task(
-        interpreter.Interpreter(room, Glossary([]), "fake", None, None)._keep_listening())
+    watching = asyncio.create_task(listening.keep_subscribed(room, interpreter._is_microphone))
     while not requests:
         await asyncio.sleep(0.01)
     lost.subscribed = True
@@ -463,6 +463,48 @@ async def test_lost_subscription_is_requested_again(monkeypatch):
     assert requests[:2] == [("lost", False), ("lost", True)]
     assert {sid for sid, _ in requests} == {"lost"}
     assert len(requests) == done  # 受け取れたら、それ以上は要求しない
+
+
+async def test_translation_is_rebuilt_after_moving_to_another_livekit_server(monkeypatch):
+    """LiveKitの1台が落ちると、マイクは同じ人のまま、別のトラックとして現れる。"""
+    room = rtc.EventEmitter()
+    room.local_participant = SimpleNamespace(
+        identity="agent", track_publications={}, register_rpc_method=lambda *_: None)
+    room.remote_participants = {}
+
+    def enter(name, language, sid):
+        room.remote_participants[name] = SimpleNamespace(
+            identity=name, attributes={"language": language},
+            kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
+            track_publications={sid: SimpleNamespace(
+                sid=sid, source=rtc.TrackSource.SOURCE_MICROPHONE, subscribed=True)})
+
+    started, closed = [], []
+    talk = interpreter.Interpreter(room, Glossary([]), "fake", None, None)
+
+    async def start(pair):
+        async def aclose():
+            closed.append(pair.track_sid)
+        started.append(pair.track_sid)
+        talk._sessions[pair] = SimpleNamespace(aclose=aclose)
+
+    async def publish_state():
+        pass
+
+    monkeypatch.setattr(talk, "_start", start)
+    monkeypatch.setattr(talk, "_publish_state", publish_state)
+    enter("worker", "ja", "old-1")
+    enter("supporter", "en", "old-2")
+    talk.start()
+    await asyncio.sleep(0.02)
+    assert sorted(started) == ["old-1", "old-2"]
+    enter("worker", "ja", "new-1")
+    enter("supporter", "en", "new-2")
+    room.emit("reconnected")
+    await asyncio.sleep(0.02)
+    await talk.aclose()
+    assert sorted(started) == ["new-1", "new-2", "old-1", "old-2"]
+    assert sorted(closed)[-2:] == ["old-1", "old-2"]
 
 
 FEDERATION = {

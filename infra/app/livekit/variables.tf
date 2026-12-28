@@ -1,7 +1,6 @@
 variable "server" {
   type = object({
     dns_label        = string
-    storage_account  = string
     admin_public_key = string
     domain           = optional(string)
     vm_size          = string

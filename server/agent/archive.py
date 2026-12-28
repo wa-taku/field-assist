@@ -19,7 +19,8 @@ CLOSE_SECONDS = 8  # 通話が終わった後、残りを送り切るまで待�
 CONTEXT_SECONDS = 3  # 通話の背景を待つ時間。届かなければ、背景なしで訳し始める
 
 
-def _authorization(secret: str, room: str, audience: str) -> dict[str, str]:
+def authorization(secret: str, room: str, audience: str) -> dict[str, str]:
+    """APIに、LiveKitと共通の秘密の値を知っていることを示す。"""
     now = int(time.time())
     token = jwt.encode({"sub": room, "aud": audience, "iat": now, "exp": now + 60}, secret,
                        algorithm="HS256")
@@ -35,7 +36,7 @@ async def fetch_context(api_url: str, secret: str, room: str) -> dict:
         async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=CONTEXT_SECONDS), raise_for_status=True) as http:
             async with http.get(f"{api_url.rstrip('/')}/v1/internal/broadcasts/{room}/context",
-                                headers=_authorization(secret, room, "context")) as r:
+                                headers=authorization(secret, room, "context")) as r:
                 return await r.json()
     except (aiohttp.ClientError, TimeoutError) as e:
         log.error("translating without the context of the call: %s", e)
@@ -83,7 +84,7 @@ class CaptionArchive:
             batch = dict(list(self._changed.items())[:MAX_BATCH])
             try:
                 async with self._http.post(self._url, json=list(batch.values()),
-                                           headers=_authorization(self._secret, self._room,
+                                           headers=authorization(self._secret, self._room,
                                                                   "captions")) as r:
                     r.raise_for_status()
             except (aiohttp.ClientError, TimeoutError) as e:

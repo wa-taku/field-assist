@@ -3,7 +3,9 @@
 # COMPOSE_PROFILES（.env で指定）
 #   空                外のLiveKit（LiveKit Cloudか自社のAzure）につなぐ。LIVEKIT_URL などの指定が必要
 #   local             LiveKitもこのPCで動かす
-#   local,recording   加えて、録画をこのPCの中に保存する
+#   加えて、録画を使うときは次のどちらかを足す（例: local,recording）
+#     recording       このPCの中に保存する
+#     recorder        Azure Blob Storageに保存する
 x-server: &server
   build: .
   image: remote-assist-server
@@ -74,14 +76,28 @@ services:
       TRANSLATION_VOICE: ${TRANSLATION_VOICE:-}
       TRANSLATION_SPLIT: ${TRANSLATION_SPLIT:-}
 
-  # ---- ここから下は、外のLiveKitを使うときには動かない ----
+  recorder: # 録画係。通話に参加して録り、保存先に送る
+    <<: *server
+    profiles: [recording, recorder]
+    command: python -m recorder.main
+    stop_grace_period: 130s # 止めるとき、録画中のファイルを仕上げるのを待つ
+    depends_on:
+      api:
+        condition: service_started
+      azurite:
+        condition: service_started
+        required: false
+    environment:
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://livekit:7880}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      API_URL: http://api:8000
+      # 同時に録画できる数。1つあたり、CPUを約0.5コア使う
+      RECORDINGS_AT_ONCE: ${RECORDINGS_AT_ONCE:-2}
 
-  livekit:
+  livekit: # 外のLiveKitを使うときには動かない
     profiles: [local]
     image: livekit/livekit-server:v1.14.1
     restart: unless-stopped
-    depends_on:
-      - valkey
     ports:
       - "7880:7880"
       - "7881:7881"
@@ -89,8 +105,6 @@ services:
     environment:
       LIVEKIT_CONFIG: |
         port: 7880
-        redis:
-          address: valkey:6379
         rtc:
           tcp_port: 7881
           udp_port: 7882
@@ -102,33 +116,6 @@ services:
           api_key: local
           urls:
             - http://api:8000/v1/livekit/webhook
-
-  valkey: # LiveKitと録画サーバーの連絡に使う。Redisと同じ使い方ができ、ライセンスの制限がゆるい
-    profiles: [local]
-    image: valkey/valkey:8-alpine
-    restart: unless-stopped
-
-  egress: # 録画サーバー
-    profiles: [recording]
-    image: livekit/egress:v1.16.0
-    restart: unless-stopped
-    depends_on:
-      - valkey
-      - livekit
-      - azurite
-    environment:
-      EGRESS_CONFIG_BODY: |
-        redis:
-          address: valkey:6379
-        api_key: local
-        api_secret: ${LIVEKIT_API_SECRET}
-        ws_url: ws://livekit:7880
-        storage:
-          azure:
-            account_name: ${AZURE_STORAGE_ACCOUNT:-}
-            account_key: ${AZURE_STORAGE_KEY:-}
-            container_name: recordings
-            endpoint: ${AZURE_BLOB_ENDPOINT:-}
 
   azurite: # Azure Blob Storageの代わり
     profiles: [recording]

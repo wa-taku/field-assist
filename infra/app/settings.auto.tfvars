@@ -20,10 +20,14 @@ agent_replicas = 1    # 1つで同時に5組まで。Geminiの同時接続の上
 # PCのブラウザ（flutter run -d chrome --web-port 8080）から試す間だけ許可する。本番では消す
 allowed_origins = ["http://localhost:8080"]
 
-# ---- 録画を使うとき（LiveKit Cloudの代わりに、自社のVMで動かす） ----
+# ---- 録画（docs/setup-terraform.md の6章。先に infra/setup の terraform apply が必要） ----
+# recording = {
+#   storage_account = "examplerecordings" # 小文字と数字。Azure全体で重複できない
+# }
+
+# ---- LiveKit Cloudの代わりに、LiveKitを自社のVMで動かすとき ----
 # livekit_server = {
 #   dns_label        = "example-livekit"
-#   storage_account  = "examplerecordings"
 #   admin_public_key = "ssh-rsa ..."
 #   domain           = "livekit.example.co.jp"
 # }

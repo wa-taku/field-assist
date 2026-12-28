@@ -74,6 +74,17 @@ run "cicd_cannot_grant_permissions" {
   }
 }
 
+run "server_can_only_start_jobs" {
+  assert {
+    condition     = toset(azurerm_role_definition.start_jobs.permissions[0].actions) == toset(["Microsoft.App/jobs/read", "Microsoft.App/jobs/start/action"])
+    error_message = "サーバーに、ジョブを変えたり秘密の値を読んだりする権限を与えません"
+  }
+  assert {
+    condition     = azurerm_role_assignment.server_jobs.principal_id == azurerm_user_assigned_identity.server.principal_id && output.app.can_start_jobs
+    error_message = "録画係を起動できません"
+  }
+}
+
 run "only_main_branch_can_deploy" {
   assert {
     condition     = azurerm_federated_identity_credential.github[0].subject == "repo:wa-taku@107201387/remote-assist-translator@1512706680:ref:refs/heads/main"

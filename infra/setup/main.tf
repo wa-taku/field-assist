@@ -30,7 +30,7 @@ resource "azurerm_user_assigned_identity" "server" {
   location            = azurerm_resource_group.main.location
 }
 
-# 録画を使うときに、自社のLiveKitのVMに付ける
+# LiveKitを自社のVMで動かすときに、そのVMに付ける
 resource "azurerm_user_assigned_identity" "livekit" {
   name                = "livekit"
   resource_group_name = azurerm_resource_group.main.name
@@ -49,6 +49,26 @@ resource "azurerm_role_assignment" "server_secrets" {
   role_definition_name = "Key Vault Secrets User"
   principal_id         = azurerm_user_assigned_identity.server.principal_id
   principal_type       = "ServicePrincipal"
+}
+
+# 録画係のジョブを起動する権限。用意された役割は、ジョブの秘密の値を直接読めるので使わない。
+# 起動のときに中身を差し替えることはできるが、読めるのは、サーバーのIDが元から読める値だけ
+resource "azurerm_role_definition" "start_jobs" {
+  name        = "assist-${random_string.suffix.result}-start-jobs"
+  scope       = azurerm_resource_group.main.id
+  description = "Container Appsのジョブを起動する"
+
+  permissions {
+    actions = ["Microsoft.App/jobs/read", "Microsoft.App/jobs/start/action"]
+  }
+  assignable_scopes = [azurerm_resource_group.main.id]
+}
+
+resource "azurerm_role_assignment" "server_jobs" {
+  scope              = azurerm_resource_group.main.id
+  role_definition_id = azurerm_role_definition.start_jobs.role_definition_resource_id
+  principal_id       = azurerm_user_assigned_identity.server.principal_id
+  principal_type     = "ServicePrincipal"
 }
 
 resource "azurerm_role_assignment" "livekit_secret" {

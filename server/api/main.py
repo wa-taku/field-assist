@@ -17,6 +17,7 @@ from agent.glossary import GLOSSARY, load_scenes
 from . import auth
 from .auth import EntraVerifier, Identity, User
 from .config import Config
+from .jobs import RecorderJob
 from .livekit_gateway import LiveKitGateway
 from .organizations import AlreadyMember, InvalidInvite, Organizations
 from .recorder import Recorder
@@ -176,6 +177,26 @@ class CaptionToSave(BaseModel):
     spoken_at: float
 
 
+class RecordingWork(BaseModel):
+    """録画係に頼むこと。"""
+
+    id: str
+    broadcaster_id: str
+    portrait: bool
+    token: str
+    upload_url: str
+
+
+class RecordingReport(BaseModel):
+    state: Literal["recording", "saved", "failed"]
+    seconds: Annotated[float, Field(ge=0)]
+    bytes: Annotated[int, Field(ge=0)]
+
+
+class RecordingOrder(BaseModel):
+    go_on: bool
+
+
 async def call_translator(store: Store, livekit: LiveKitGateway, broadcast_id: str) -> None:
     async with store.exclusive(broadcast_id) as c:
         await livekit.ensure_translator(broadcast_id, await store.keeps_captions(c, broadcast_id))
@@ -213,13 +234,13 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
-        if config.storage and not config.can_record:
-            log.warning("recording is off: LiveKit Cloud may keep temporary files outside Japan")
         pool = await open_pool(config.database_url)
         blobs = storage or (Storage(config.storage) if config.storage else None)
         gateway = livekit or LiveKitGateway(config)
         store = Store(config, pool)
-        recorder = Recorder(store, gateway, blobs, config.can_record)
+        job = (RecorderJob(config.recorder_job, config.identity_client_id)
+               if config.recorder_job else None)
+        recorder = Recorder(store, blobs, job)
         app.state.config, app.state.store, app.state.livekit = config, store, gateway
         app.state.storage, app.state.recorder = blobs, recorder
         app.state.organizations = Organizations(pool)
@@ -330,6 +351,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         except Exception:
             await store.end(broadcast_id, "failed")
             raise
+        if body.keep_recording:
+            request.app.state.recorder.warm_up(broadcast_id)
         return connection(request, broadcast_id, user, "broadcaster", body.language, retention)
 
     @app.post("/v1/broadcasts/{broadcast_id}/join")
@@ -418,15 +441,15 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     # ---- 内部からの通知 ----
 
-    def check_agent(request: Request, broadcast_id: str, audience: str) -> None:
-        """翻訳エージェントからの要求かを、LiveKitと共通の秘密の値で確かめる。"""
+    def check_agent(request: Request, subject: str, audience: str) -> None:
+        """翻訳エージェントか録画係からの要求かを、LiveKitと共通の秘密の値で確かめる。"""
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
         try:
             claims = jwt.decode(token, config.livekit_api_secret, algorithms=["HS256"],
                                 audience=audience, options={"require": ["exp", "sub"]})
         except jwt.InvalidTokenError:
             raise HTTPException(401, "invalid_token") from None
-        if claims["sub"] != broadcast_id:
+        if claims["sub"] != subject:
             raise HTTPException(403, "wrong_broadcast")
 
     @app.get("/v1/internal/broadcasts/{broadcast_id}/context")
@@ -443,6 +466,34 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         check_agent(request, broadcast_id, "captions")
         await request.app.state.store.save_captions(broadcast_id, [c.model_dump() for c in body])
 
+    @app.post("/v1/internal/recordings/claim", response_model=RecordingWork,
+              responses={204: {"description": "頼む録画がない"}})
+    async def claim_recording(request: Request) -> RecordingWork | Response:
+        check_agent(request, "recorder", "recorder")
+        store, blobs = request.app.state.store, request.app.state.storage
+        if blobs is None or (work := await store.claim_recording()) is None:
+            return Response(status_code=204)
+        return RecordingWork(
+            id=work["id"], broadcaster_id=work["broadcaster_id"], portrait=work["portrait"],
+            token=request.app.state.livekit.recorder_token(work["broadcast_id"], work["id"]),
+            upload_url=blobs.upload_url(work["path"]))
+
+    @app.post("/v1/internal/recordings/{recording_id}")
+    async def report_recording(request: Request, recording_id: str,
+                               body: RecordingReport) -> RecordingOrder:
+        check_agent(request, "recorder", "recorder")
+        try:
+            broadcast_id, go_on = await request.app.state.store.report_recording(
+                recording_id, body.state, body.seconds, body.bytes)
+        except NotFound:  # 録っている間に、履歴が消された
+            raise HTTPException(404) from None
+        if body.state != "recording":
+            log.log(logging.INFO if body.state == "saved" else logging.ERROR,
+                    "recording %s of %s: %s (%.0fs)", recording_id, broadcast_id, body.state,
+                    body.seconds)
+            request.app.state.recorder.poke(broadcast_id)
+        return RecordingOrder(go_on=go_on)
+
     @app.post("/v1/livekit/webhook")
     async def webhook(request: Request) -> Response:
         try:
@@ -457,8 +508,6 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             await store.disconnected(room, person.identity, person.sid)
         elif event.event == "room_finished":
             await store.end(room, "room_finished")
-        elif event.event == "egress_ended":
-            room = event.egress_info.room_name
         else:
             return Response(status_code=200)
         request.app.state.recorder.poke(room)
