@@ -22,6 +22,7 @@ from livekit.plugins.google.beta.gemini_translation import (
     GeminiTranslationSession,
 )
 
+from . import languages
 from .glossary import Glossary
 from .utterances import (
     LoudnessDetector,
@@ -29,8 +30,6 @@ from .utterances import (
     UtteranceModel,
     VoiceDetector,
 )
-
-LANGUAGE_CODES = {"ja": "ja", "en": "en", "zh": "zh-Hans"}
 
 # 訳し始める時期。live: 話している途中から / whole: 話し終えてから
 SPLITS = ("live", "whole")
@@ -69,6 +68,14 @@ _LINES = [
      "en": "Do not turn on the power yet.",
      "zh": "先不要接通电源。"},
 ]
+
+
+def _line(number: int, language: str) -> str:
+    """文を用意していない言語では、その言語の文字が入るように、言語の名前を付ける。"""
+    line = _LINES[number % len(_LINES)]
+    return line.get(language) or f"{languages.NAMES[language]}: {line['en']}"
+
+
 _RATE = 24000
 _LOUD = 600  # 16bit音声で「声がある」とみなす平均の振幅
 _PAUSE = 0.6  # この秒数だけ静かになったら、話し終わったとみなす
@@ -121,11 +128,12 @@ class _FakeSession(TranslationModelSession):
 
     async def _reply(self) -> None:
         model = self.translation_model
-        line = _LINES[model.count % len(_LINES)]
-        model.count += 1
-        self.emit("input_transcript", InputTranscript(line[model.source_language], True))
+        number, model.count = model.count, model.count + 1
+        self.emit("input_transcript",
+                  InputTranscript(_line(number, model.source_language), True))
         await asyncio.sleep(0.5)
-        self.emit("output_transcript", OutputTranscript(line[model.target_language], False))
+        self.emit("output_transcript",
+                  OutputTranscript(_line(number, model.target_language), False))
         tone = array("h", (int(5000 * math.sin(2 * math.pi * 440 * i / _RATE))
                            for i in range(_RATE // 50)))
         for _ in range(60):  # 20ミリ秒 x 60 = 1.2秒
@@ -169,7 +177,7 @@ def create_model(source: str, target: str, glossary: Glossary,
 def _gemini(source: str, target: str, glossary: Glossary) -> GlossaryTranslationModel:
     return GlossaryTranslationModel(
         model=os.environ.get("TRANSLATION_MODEL", "gemini-4-live-translate"),
-        target_language=LANGUAGE_CODES[target],
+        target_language=languages.gemini_code(target),
         # 訳す必要のない言葉を、復唱させない。オンにすると、相手のマイクが拾った自分の声が復唱されて
         # 戻ってくる。Googleも、周りの音で訳の音声に雑音が混ざることがあるとしている。
         # オフの間に相手の言語で話した言葉は、字幕だけで届ける（captions.py）

@@ -190,8 +190,22 @@ async def test_translation_can_be_switched_off_and_on():
         await until(lambda: supporter.captions)
 
 
+@pytest.mark.parametrize("ours, theirs", [("th", "vi"), ("zh-Hant", "ar"), ("pt-BR", "ja")])
+async def test_other_languages_are_translated_both_ways(ours, theirs):
+    async with call(ours, theirs) as (worker, supporter):
+        await until(lambda: supporter.state() == "on")
+        await asyncio.sleep(1)
+        for speaker, listener in ((worker, supporter), (supporter, worker)):
+            await speaker.say()
+            await until(lambda: any(
+                (c["speaker"], c["source_language"], c["language"], c["translation_final"])
+                == (speaker.id, speaker.language, listener.language, True)
+                and c["source"] and c["translation"] for c in listener.captions.values()))
+            await until(lambda: listener.heard.get(f"tr|{speaker.id}|{listener.language}", 0) > 0.8)
+
+
 async def test_same_language_needs_no_translation():
-    async with call("ja", "ja") as (worker, supporter):
+    async with call("zh", "zh-Hant") as (worker, supporter):  # 文字が違うだけなら、訳さずに通じる
         await until(lambda: supporter.state() == "idle")
         await worker.say()
         await until(lambda: supporter.heard.get("mic", 0) > 0.5)

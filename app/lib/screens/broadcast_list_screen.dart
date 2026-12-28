@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api_client.dart';
+import '../core/languages.dart';
 import '../core/settings.dart';
 import '../l10n/strings.dart';
 import 'call_screen.dart';
@@ -162,7 +163,7 @@ class _Item extends StatelessWidget {
           spacing: 4,
           children: [
             Text(
-              '${languages[broadcast.language] ?? broadcast.language} · '
+              '${languageName(broadcast.language)} · '
               '${strings.startedAgo(minutes < 0 ? 0 : minutes)}',
             ),
             // 入る前に、記録が残ることを知らせる

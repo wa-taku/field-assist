@@ -20,6 +20,7 @@ from functools import cache
 
 import opencc
 
+from . import languages
 from .glossary import Glossary
 
 TOPIC = "caption"
@@ -33,7 +34,7 @@ RECENT_SECONDS = 6.0  # マイクが拾ったほかの人の声かを、この�
 LONG_WIDTH = 100  # 話し続けているときに、次の字幕へ移る長さ（半角の文字数）
 
 # 文末。小数点（0.35）と、「No. 3」のような略語は除く
-_END = re.compile(r"""[。！？!?។။।]+["'”’」』）)]*|(?<!\d)(?<!\bNo)(?<!\bMr)(?<!\bMs)(?<!\bDr)\.(?=\s|$)"""
+_END = re.compile(r"""[。！？!?។။।۔؟։።]+["'”’」』）)]*|(?<!\d)(?<!\bNo)(?<!\bMr)(?<!\bMs)(?<!\bDr)\.(?=\s|$)"""
                   r"""|(?<=\d)\.(?=\s+\D)""")
 _CJK = r"\u3000-\u30ff\u3400-\u9fff\uff01-\uff60"
 _TOKEN = re.compile(r"[\[<][a-z][a-z_-]*(?:[\]>]|$)")  # 「[catch-up>」のような、Gemini内部の印
@@ -41,8 +42,8 @@ _GAP = re.compile(rf"(?<=[{_CJK}])\s+|\s+(?=[{_CJK}])")
 
 
 @cache
-def _to_simplified() -> opencc.OpenCC:
-    return opencc.OpenCC("t2s")
+def _convert(config: str) -> Callable[[str], str]:
+    return opencc.OpenCC(config).convert
 
 
 def has_words(text: str) -> bool:
@@ -53,11 +54,16 @@ def has_words(text: str) -> bool:
 def tidy(text: str, language: str) -> str:
     """Geminiの文字起こしを、読みやすい形に揃える。
 
-    日本語と中国語には、単語の間に空白が入る。中国語は、同じ設定でも繁体字で届くことがある。
+    日本語と中国語には、単語の間に空白が入る。中国語は、設定と違う字体で届くことがある。
     """
     text = _GAP.sub("", " ".join(_TOKEN.sub("", text).split()))
-    if language == "zh" and not re.search(r"[\u3040-\u30ff]", text):  # 日本語の漢字は変えない
-        text = _to_simplified().convert(text)
+    if languages.base(language) == "zh" and not re.search(r"[\u3040-\u30ff]", text):
+        # 日本語の漢字は変えない。繁体字の文は、簡体字と同じ形の字（后、里など）まで変えない
+        simplified = _convert("t2s")(text)
+        if language == "zh":
+            return simplified
+        if simplified == text:
+            return _convert("s2t")(text)
     return text
 
 
@@ -67,23 +73,18 @@ def count_sentences(text: str) -> int:
 
 def already_in(text: str, source: str, target: str, detected: str | None = None) -> bool:
     """訳す先の言語で話した言葉か。Geminiの判定がなければ、文字の種類で見分ける。"""
-    detected = (detected or "").split("-")[0].lower()
-    if detected in (source, target):
-        return detected == target
-    kana, han = re.search(r"[\u3040-\u30ff]", text), re.search(r"[\u3400-\u9fff]", text)
-    if target == "en":
-        return not kana and not han and bool(re.search(r"[A-Za-z]", text))
-    if target == "zh":  # 漢字だけの日本語とは、見分けられない
-        return source != "ja" and bool(han) and not kana
-    return target == "ja" and bool(kana or (han and source != "zh"))
+    spoken = languages.base(detected)
+    if spoken in (languages.base(source), languages.base(target)):
+        return spoken == languages.base(target)
+    return languages.written_in(text, source, target, share=0) is True
 
 
-def same_words(text: str, others: list[str]) -> bool:
-    """ほかの人の言葉と、ほとんど同じか。聞き取り方の細かな違いは無視する。"""
+def same_words(text: str, others: list[str], share: float = 0.6) -> bool:
+    """ほかの言葉と、ほとんど同じか。聞き取り方の細かな違いは無視する。"""
     letters = lambda s: "".join(c for c in s.lower() if c.isalnum())
     text, said = letters(text), letters("".join(others))
     blocks = SequenceMatcher(None, text, said, autojunk=False).get_matching_blocks()
-    return bool(text) and sum(b.size for b in blocks if b.size > 1) >= len(text) * 0.6
+    return bool(text) and sum(b.size for b in blocks if b.size > 1) >= len(text) * share
 
 
 class _Sentences:

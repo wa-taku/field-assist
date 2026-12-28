@@ -61,12 +61,20 @@ class CallContext {
 }
 
 class ServerInfo {
-  const ServerInfo({required this.entra, required this.recordingAvailable, this.scenes = const []});
+  const ServerInfo({
+    required this.entra,
+    required this.recordingAvailable,
+    this.scenes = const [],
+    required this.languages,
+  });
 
   /// nullなら、開発用のアクセスコードでサインインする。
   final EntraLogin? entra;
   final bool recordingAvailable;
   final List<Scene> scenes;
+
+  /// 話す言語として選べるもの。
+  final Set<String> languages;
 }
 
 class Me {
@@ -232,6 +240,10 @@ class ApiClient {
           for (final s in body['scenes'] as List<dynamic>? ?? const [])
             Scene.fromJson(s as Map<String, dynamic>),
         ],
+        // 古いサーバーは、一覧を返さない
+        languages: {
+          ...(body['languages'] as List<dynamic>? ?? const ['ja', 'en', 'zh']).cast(),
+        },
       );
     } on Object {
       throw const ApiException('invalid_url'); // APIではない別のサーバーにつながっている

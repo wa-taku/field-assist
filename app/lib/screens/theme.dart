@@ -34,8 +34,3 @@ ThemeData appTheme(Brightness brightness) {
     ),
   );
 }
-
-/// 日本語と中国語は同じ文字でも字形が違うため、文の言語に合った字形で表示する。
-Locale textLocale(String language) => language == 'zh'
-    ? const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans')
-    : Locale(language);

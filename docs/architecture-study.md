@@ -16,7 +16,7 @@
 
 | 項目 | 決定 |
 |---|---|
-| 対象言語 | Gemini 4 Live Translateの対応言語（70以上）の範囲。**最初に試すのは日本語・英語・中国語** |
+| 対象言語 | Gemini 4 Live Translateが対応する**78言語すべて**。画面の文言は日本語・英語・中国語だけ |
 | 音声の国外処理 | 可 |
 | 音声の国外保存 | 不可。**LiveKitの録画サーバーに置かれる一時ファイルも不可**。Googleの一時的な監視ログだけは許容 → 6章 |
 | 専門用語 | 標準の用語集機能に加え、代替の仕組みを並行して用意 → 5章。現場の用語は未定のため、PoCは仮の用語集で行う |
@@ -180,17 +180,47 @@ Chimeは$0.0017/分[^chime]、Agoraは第三者サイトの掲載価格で計算
 | 項目 | 内容 |
 |---|---|
 | 状態 | GA（2026-12-02公開）[^gem-doc] |
-| 確認できた対応言語 | 日本語、英語、中国語（簡体字・繁体字。広東語は未確認）、ベトナム語、タイ語、インドネシア語、フィリピン語、ミャンマー語、クメール語（ほか計70以上）[^gem-doc] |
+| 対応言語 | 公式の一覧の78言語[^gem-doc]。ベトナム語、タイ語、インドネシア語、マレー語、フィリピン語、ミャンマー語、クメール語、ラオス語を含む。広東語はない |
 | 料金（1方向・1分） | 最大 約$0.037（入力$0.0053 + 出力$0.0315）[^gem-price] |
 | 話し始めから訳が出るまで | 平均1.83秒（Google自社評価）[^gem-eval] |
 | 用語集・指示文 | **可**。接続開始時のみ設定でき、途中では変更不可[^gem-doc] |
 | 1接続の長さ | 最大60分。以降は再接続が必要[^gem-guide] |
 | 処理場所 | globalのみ。東京リージョンの指定は不可[^gem-doc] |
 
-比較したgpt-realtime-translateは出力が13言語のみで、東南アジアではベトナム語とインドネシア語にしか対応していません[^oai-cook]。
 
 **品質は未知数です。** Googleの評価は12言語ペアの平均で、東南アジアの言語は「インドネシア語→英語」だけ、日本語は「英語→日本語」だけです[^gem-eval]。
-まず日本語・英語・中国語で方式を比べます。**日本語とタイ語・ミャンマー語などの組み合わせは評価されていない**ため、提供する前に言語ごとに確かめます。
+日本語・英語・中国語は、試験で方式を比べました。**日本語とタイ語・ミャンマー語などの組み合わせは評価されていない**ため、提供する前に言語ごとに確かめます（[測り方](trial.md#ほかの言語を試す)）。
+
+### 78言語への対応
+
+言語の一覧は、サーバーの `agent/languages.py` と、アプリの `core/languages.dart` にあります。2つが公式の一覧とそろっているかを、テストで確かめています。
+
+- **何語で話したかの見分け方**：文字の種類で見分けます。英語とベトナム語のように同じ文字を使う組み合わせでは、Geminiの判定を使います。判定は誤ることがあるので、訳が原文と違っていれば、判定にかかわらず訳を流します。
+- **同じ話し言葉**：中国語の簡体字と繁体字、ポルトガル語のブラジルとポルトガルは、訳さずに原音を流します。
+- **用語集**：登録は日本語・英語・中国語だけです。ほかの言語では、「配電盤」は英語の distribution board の意味、のように指示で伝えます。通話中の用語カードは出ません。効果は測っていません。
+- **古いサーバーとアプリ**：アプリは、つないだサーバーが対応する言語だけを選べるようにします。以前のアプリも、そのまま使えます。
+
+### ほかの最新モデルとの比較
+
+2026年12月28日に、各社の公式ページで確かめました。**Gemini 4 Live Translateを続けます。** ほかの3つは会話の相手をするAIで、通訳専用ではありません。
+
+| | **Gemini 4 Live Translate**（いま） | Gemini Live 1 | Gemini Live Duplex 1 | GPT-Live 1.2 | 参考: gpt-realtime-translate |
+|---|---|---|---|---|---|
+| 用途 | **通訳専用** | 会話するAI | 相づちや割り込みもする、会話するAI | 会話するAI | 通訳専用 |
+| 通訳に使えるか | ○ | 指示文で頼む形。公式は通訳にLive Translateを案内 | **×**「通訳は非対応。Live Translateを使うこと」と明記[^duplex] | 指示文で頼む形。公式の例文がある[^gptlive-prompt] | ○ |
+| 言語 | **78** | 70以上 | 英語向け | 公式ページに一覧がない | 訳す先は13。東南アジアはベトナム語とインドネシア語だけ[^oai-cook] |
+| 両方向で1時間の料金 | 最大 約$4.4 | 最大 約$2.8 | 約$10.8と、考える処理の分 | 約$6と、裏で使うモデルの分 | 約$4.1 |
+| 同時に開ける接続 | 20本（引き上げを申請できる） | 100・250・1,000本（有料の段階ごと） | 10・25・50本（同左） | 公式ページに記載がない | 1分あたりの音声で200・650・850分（段階ごと） |
+| Google Cloudでの契約 | **○** | 一覧に載っていない | ×（非対応と明記） | － | － |
+| 不正利用の監視ログ | 許容すると決めた範囲 | Gemini APIの条件になる | 同左 | 最長30日。日本国内での保存は選べない[^oai-data] | 同左 |
+
+出典: [^gem-doc][^gem-price][^live1][^duplex][^gptlive][^oai-translate][^gem-rate]
+
+- **会話するAIを通訳に使うと、** 発言を訳さずに、質問へ答えたり、指示に従ったりするおそれがあります。OpenAIの例文にも、「答えない」「実行しない」「1回だけ訳す」という指示が並んでいます[^gptlive-prompt]。安全に関わる指示を伝えるこのサービスでは、避けたい動きです。
+- **Gemini Live 1は候補として残します。** 安く、同時接続の上限も大きいからです。ただしGoogle Cloudでは契約できないと見られ、APIキーの管理と、監視ログの条件の見直しが必要です。Live Translateの上限を引き上げられないときに、訳の品質を測って比べます。
+- **新しいモデルが向くのは別の機能です。** 映像を見て質問に答えられるので、作業を手伝うAIを将来加えるときの候補になります。
+- 訳の品質は比べていません。公式ページにも、4つを同じ条件で比べた結果は見当たりません。
+- Gemini 4 Live Translateは、2027年12月2日以降に提供が終わる予定です[^gem-doc]。モデル名は設定（`TRANSLATION_MODEL`）で替えられます。
 
 ### 発言が抜ける問題
 
@@ -448,7 +478,7 @@ flowchart LR
 
 | リスク | 内容 | 対策 |
 |---|---|---|
-| **東南アジア言語の品質** | 公開された評価がほとんどない | 言語ごとにPoCし、合格した言語から提供 |
+| **東南アジアなど、試していない言語の品質** | 公開された評価がほとんどない | 言語ごとに測り、その言語が分かる人が確かめてから提供 |
 | **専門用語の誤訳** | 用語集を渡せるが、守られる度合いは不明 | 5章の3層で備える |
 | **翻訳音声の回り込み** | スマートフォンやグラスの**スピーカー**から出た翻訳音声をマイクが拾い、再び翻訳されてループする | エコー除去に加え、**翻訳音声の再生中はマイク入力を翻訳に送らない**。「押して話す」モードも用意。イヤホンが最も確実 |
 | **現場騒音** | 認識精度が落ちる | ノイズ抑制。実際の騒音環境で試験 |
@@ -514,7 +544,7 @@ flowchart LR
 
 ## 12. 未確認の事項
 
-この環境からは各社の公式ドキュメントを直接開けず、料金・リージョン・対応言語・データ保存の条件は検索結果の抜粋で確認しました。次の点は確認できていません。
+Geminiの対応言語・料金・制限とOpenAIのモデルは、公式ページで確認しました（2026年12月28日）。そのほかの料金・リージョン・データ保存の条件は、検索結果の抜粋で確認したものです。次の点は確認できていません。
 
 - 実際のGeminiの応答で、字幕の原文と訳文が正しく対応するか（擬似サーバーでは確認済み。翻訳が動くことは、本物のGeminiで確認済み）
 - 実際の声、騒音、マイクで、発言が抜ける割合。合成した声では抜けなかった
@@ -526,6 +556,7 @@ flowchart LR
 - 本物のEntra External IDでのサインインと、LiveKit Cloudへの実接続（同じ条件の模擬環境では確認済み）
 - Azure Container Appsでの動作。特に、翻訳エージェントとLiveKitの間のUDP通信の安定性と、鍵ファイルを使わないGeminiへの接続（擬似的なやり取りでは確認済み）
 - 自前構築の構成の、Azure上での動作。1台で同時に通話・録画できる数、長時間の録画
+- 日本語・英語・中国語以外の言語の、本物のGeminiでの訳の品質と、何語で話したかの判定の正しさ
 - 監視ログの正確な保存期間と保存場所
 - Geminiの出力料金が無音中にもかかるか
 - Azure上で動かすエージェントに、LiveKit Cloudのエージェント料金がかからないこと
@@ -557,9 +588,15 @@ flowchart LR
 [^entra-price]: [External ID pricing](https://learn.microsoft.com/en-us/entra/external-id/external-identities-pricing)
 [^lk-region]: [LiveKit Pricing](https://livekit.com/pricing)、[Regions and endpoints](https://docs.livekit.io/deploy/admin/regions/endpoints/)
 [^gem-quota]: [Live APIの同時接続の上限に関する質問（開発者フォーラム）](https://discuss.ai.google.dev/t/official-concurrent-session-rps-limits-for-gemini-live-api-where-are-they-documented/174664)、[ADK: Run configuration（引き上げの申請方法）](https://google.github.io/adk-docs/streaming/dev-guide/part4/)（検索結果の抜粋で確認）
-[^gem-rate]: [Rate limits (Google AI Studio)](https://aistudio.google.com/docs/rate-limits)（検索結果の抜粋で確認）
+[^gem-rate]: [Rate limits (Gemini API)](https://ai.google.dev/gemini-api/docs/rate-limits)
 [^gem-dev-log]: [Does the Gemini API store your API prompts?（第三者のまとめ）](https://www.developersdigest.tech/models/data-retention/google)、[Gemini Developer API, paid tier: terms and exceptions（第三者のまとめ）](https://zdr.dev/e/gemini-api-paid)（検索結果の抜粋で確認。Googleの公式ページでは未確認）
 [^gem-circumvent]: Google APIs利用規約 2(d)。[開発者フォーラムでの引用](https://discuss.ai.google.dev/t/clarification-on-tos-section-2d-multi-account-free-tier-api-key-failover-vs-byok/205827)で確認し、規約の本文は未確認
+[^live1]: [Gemini Live 1](https://ai.google.dev/gemini-api/docs/models/gemini-live-1)
+[^duplex]: [Gemini Live Duplex 1](https://ai.google.dev/gemini-api/docs/models/gemini-live-duplex-1)、[Duplexの案内と制限](https://ai.google.dev/gemini-api/docs/live-api/duplex)
+[^gptlive]: [GPT-Live-1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2)
+[^gptlive-prompt]: [GPT-Liveの指示文の書き方（Translation）](https://developers.openai.com/api/docs/guides/live-prompting)
+[^oai-translate]: [GPT-Realtime-Translate](https://developers.openai.com/api/docs/models/gpt-realtime-translate)
+[^oai-data]: [OpenAI: Your data](https://developers.openai.com/api/docs/guides/your-data)、[Data residency](https://developers.openai.com/api/docs/guides/data-residency)
 [^gem-guide]: [Live translation with Gemini Live API (Google AI Studio)](https://aistudio.google.com/docs/live-api/live-translate)
 [^gem-drop]: [間の後の最初の言葉が抜けるという報告（開発者フォーラム）](https://discuss.ai.google.dev/t/bug-gemini-4-live-translate-drops-or-misrecognizes-first-words-after-pauses-regression-from-3-5/215384)
 [^gem-replay]: [同じ出だしの文で前の訳の音声が出るという報告（開発者フォーラム）](https://discuss.ai.google.dev/t/bug-gemini-4-live-translate-audio-replays-previous-turn-mumbles-on-repeated-sentence-prefixes-outputtranscription-is-right/212159)

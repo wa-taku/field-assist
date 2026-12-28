@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart' show MediaDevice;
 import 'package:remote_assist/call/audio_policy.dart';
 import 'package:remote_assist/call/caption.dart';
 import 'package:remote_assist/core/api_client.dart';
+import 'package:remote_assist/core/languages.dart';
 import 'package:remote_assist/devices/compact_text.dart';
 import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/devices/phone.dart';
@@ -31,6 +33,32 @@ Caption caption({
 );
 
 void main() {
+  test('端末の言語から、話す言語と画面の言語を決める', () {
+    expect(
+      [
+        const Locale('ja', 'JP'),
+        const Locale('zh', 'CN'),
+        const Locale('zh', 'TW'),
+        const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+        const Locale('pt', 'PT'),
+        const Locale('pt'),
+        const Locale('nb', 'NO'),
+        const Locale('tl'),
+        const Locale('in'),
+        const Locale('eo'), // 対応していない言語
+      ].map(languageFor),
+      ['ja', 'zh', 'zh-Hant', 'zh-Hant', 'pt-PT', 'pt-BR', 'no', 'fil', 'id', 'en'],
+    );
+    expect(screenLocale('zh-Hant', const Locale('ja')), const Locale('zh'));
+    expect(screenLocale('th', const Locale('ja')), const Locale('ja'));
+    expect(screenLocale('th', const Locale('th')), const Locale('en'));
+  });
+
+  test('文字や地域が違うだけなら、話し言葉は同じとみなす', () {
+    expect(sameSpeech('zh', 'zh-Hant') && sameSpeech('pt-BR', 'pt-PT'), isTrue);
+    expect(sameSpeech('ja', 'en') || sameSpeech(null, 'ja'), isFalse);
+  });
+
   group('再生するトラック', () {
     final tracks = [
       const PeerTrack(sid: 'cam', role: TrackRole.camera, speaker: 'w'),

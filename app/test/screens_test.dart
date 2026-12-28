@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:remote_assist/call/audio_policy.dart';
 import 'package:remote_assist/call/caption.dart';
 import 'package:remote_assist/core/api_client.dart';
+import 'package:remote_assist/core/languages.dart';
 import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/l10n/strings.dart';
@@ -20,6 +21,7 @@ import 'package:remote_assist/screens/history_detail_screen.dart';
 import 'package:remote_assist/screens/history_screen.dart';
 import 'package:remote_assist/screens/home_screen.dart';
 import 'package:remote_assist/screens/join_organization_screen.dart';
+import 'package:remote_assist/screens/language_picker.dart';
 import 'package:remote_assist/screens/retention.dart';
 import 'package:remote_assist/screens/settings_screen.dart';
 import 'package:remote_assist/screens/sign_in_screen.dart';
@@ -34,10 +36,12 @@ class FakeServer {
     this.recording = true,
     this.scenes = false,
     this.organization = '山田工業',
+    this.serverLanguages = const ['ja', 'en', 'zh', 'vi', 'th', 'pt-BR'],
   });
 
   final bool entra;
   final bool scenes;
+  final List<String>? serverLanguages;
   bool recording;
   String? organization;
   int recordingDays = 30;
@@ -61,6 +65,7 @@ class FakeServer {
             'scopes': ['openid'],
           },
           'recording_available': recording,
+          'languages': ?serverLanguages,
           if (scenes)
             'scenes': [
               {
@@ -204,9 +209,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('配信する'), findsOneWidget);
     expect(find.text('配信を見る'), findsOneWidget);
-    await tester.tap(find.text('中文'));
+    await tester.tap(find.text('日本語'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('中文（简体）'));
     await tester.pumpAndSettle();
     expect(find.text('观看直播'), findsOneWidget);
+  });
+
+  testWidgets('話す言語を、名前で探して選べる', (tester) async {
+    final s = await settings();
+    await s.refreshServerInfo();
+    await tester.pumpWidget(RemoteAssistApp(settings: s));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('日本語'));
+    await tester.pumpAndSettle();
+    expect(find.text('最近使った言語'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'ない言語');
+    await tester.pumpAndSettle();
+    expect(find.text('見つかりません。別の呼び方で探してください'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'べとなむ');
+    await tester.pumpAndSettle();
+    expect(find.text('ベトナム語'), findsOneWidget);
+    expect(find.byType(ListTile), findsOneWidget);
+    await tester.tap(find.text('Tiếng Việt'));
+    await tester.pumpAndSettle();
+    expect(s.language, 'vi');
+    expect(s.recentLanguages, ['vi', 'ja']);
+    expect(find.text('Tiếng Việt'), findsOneWidget);
+  });
+
+  testWidgets('古いサーバーでは、そのサーバーが訳せる言語だけを選べる', (tester) async {
+    final s = await settings(
+      tokens: null,
+      language: 'th',
+      server: FakeServer(serverLanguages: null),
+    );
+    expect((s.language, s.selectableLanguages.length), ('th', 78)); // 確かめるまでは、選んだまま
+    await s.refreshServerInfo();
+    expect(s.language, 'en');
+    expect(s.selectableLanguages.toSet(), {'ja', 'en', 'zh'});
+  });
+
+  testWidgets('右から左に書く言語の字幕は、右にそろえる', (tester) async {
+    const caption = Caption(
+      id: '1',
+      speaker: 'w',
+      sourceLanguage: 'ja',
+      language: 'ar',
+      source: 'バルブを開けてください。',
+      translation: 'من فضلك افتح الصمام.',
+      translationFinal: true,
+    );
+    await tester.pumpWidget(app(const Scaffold(body: CaptionTile(caption: caption, mine: false))));
+    final translation = tester.widget<Text>(find.text(caption.translation));
+    expect(
+      (translation.textDirection, translation.textAlign),
+      (TextDirection.rtl, TextAlign.right),
+    );
+    final source = tester.widget<Text>(find.text(caption.source));
+    expect((source.textDirection, source.textAlign), (TextDirection.ltr, TextAlign.left));
   });
 
   testWidgets('開発用のログインには名前とアクセスコードが必要', (tester) async {
@@ -545,7 +606,7 @@ void main() {
   });
 
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる
-  for (final language in languages.keys) {
+  for (final language in const ['ja', 'en', 'zh', 'pt-BR']) {
     for (final (size, scale) in [
       (const Size(320, 568), 1.0),
       (const Size(360, 740), 2.0),
@@ -592,6 +653,13 @@ void main() {
           HistoryScreen(settings: s),
           HistoryDetailScreen(settings: s, id: 'b_1'),
           Scaffold(
+            body: LanguageList(
+              recent: const ['pt-BR', 'ja'],
+              all: languages.keys,
+              selected: language,
+            ),
+          ),
+          Scaffold(
             body: RetentionChips(
               retention: s.retention,
               recordingAvailable: true,
@@ -618,7 +686,8 @@ void main() {
             ),
           ),
         ]) {
-          await tester.pumpWidget(app(screen, language: language, textScale: scale));
+          final shown = screenLocale(language, const Locale('en')).languageCode;
+          await tester.pumpWidget(app(screen, language: shown, textScale: scale));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '${screen.runtimeType}');
         }

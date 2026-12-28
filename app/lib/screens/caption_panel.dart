@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_controller.dart';
 import '../call/caption.dart';
+import '../core/languages.dart';
 import '../l10n/strings.dart';
 import 'theme.dart';
 
@@ -60,19 +61,24 @@ class CaptionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
-    final align = mine ? TextAlign.end : TextAlign.start;
+    // 右から左に書く言語の文は、どちらの発言でも右にそろえる
+    TextDirection direction(String language) =>
+        languages[language]?.rtl ?? false ? TextDirection.rtl : TextDirection.ltr;
+    TextAlign align(String language) =>
+        mine || direction(language) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
     // 自分が読む言語の文を大きく出す。相手の発言なら訳、自分の発言なら聞き取られた原文
     final translation = caption.translation.isEmpty
         ? Text(
             caption.missed ? strings.notTranslated : strings.translating,
-            textAlign: align,
+            textAlign: mine ? TextAlign.right : TextAlign.left,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: caption.missed ? liveColorOn(theme.brightness) : scheme.onSurfaceVariant,
             ),
           )
         : Text(
             caption.translation,
-            textAlign: align,
+            textAlign: align(caption.language),
+            textDirection: direction(caption.language),
             style:
                 (mine
                         ? theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)
@@ -86,7 +92,8 @@ class CaptionTile extends StatelessWidget {
         ? null
         : Text(
             caption.source,
-            textAlign: align,
+            textAlign: align(caption.sourceLanguage),
+            textDirection: direction(caption.sourceLanguage),
             style:
                 (mine
                         ? theme.textTheme.bodyLarge

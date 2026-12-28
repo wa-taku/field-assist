@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qsl
@@ -12,7 +13,7 @@ import pytest
 from aiohttp import web
 from livekit import rtc
 
-from agent import check, glossary, google_federation, interpreter, models, utterances
+from agent import check, glossary, google_federation, interpreter, languages, models, utterances
 from agent.archive import CaptionArchive, fetch_context
 from agent.captions import Caption, CaptionBuilder, already_in, encode, same_words, tidy
 from agent.glossary import Glossary
@@ -40,6 +41,35 @@ def test_instruction_lists_both_directions():
     assert 'Keep "Modbus" untranslated.' in GLOSSARY.instruction("ja", "zh")
 
 
+def test_terms_without_a_translation_are_explained_in_english():
+    to_thai = GLOSSARY.instruction("ja", "th")
+    assert '"配電盤" means "distribution board" in English. Translate that meaning.' in to_thai
+    assert 'For the technical term "distribution board" (in English), always say "配電盤".' in (
+        GLOSSARY.instruction("th", "ja"))
+    assert "distribution board" not in GLOSSARY.instruction("th", "vi")
+    assert GLOSSARY.find("配電盤を開けて", "ja", "th") == []
+
+
+def test_languages_match_the_official_list_and_the_app():
+    # 公式の一覧（2026-12-25更新）。noは「no / nb」と書かれている
+    official = set("""af ak am ar az be bg bn ca cs da de el en es et eu fa fi fil fr gl gu ha he hi
+        hr hu hy id is it ja jv ka kk km kn ko lo lt lv mk ml mn mr ms my ne nl no pa pl pt-BR pt-PT
+        ro ru rw sd si sk sl sq sr su sv sw ta te th tr uk ur uz vi zh-Hans zh-Hant zu""".split())
+    assert {languages.gemini_code(c) for c in languages.CODES} == official and len(official) == 78
+    app = Path(__file__).parents[2] / "app/lib/core/languages.dart"
+    assert set(re.findall(r"^  '([\w-]+)': Language\(", app.read_text("utf-8"), re.M)) == set(
+        languages.CODES)
+
+
+def test_every_language_name_is_written_in_its_own_script():
+    for code, name in languages.NAMES.items():
+        other = "en" if code != "en" and languages.SCRIPTS[code] != languages.LATIN else "ja"
+        assert languages.written_in(name, other, code) is not False, code
+        for engine_line in range(3):  # 本物につながずに試すときも、何語で話したかを見分けられる
+            assert not languages.written_in(models._line(engine_line, code), code, "ja" if code != "ja"
+                                            else "en"), code
+
+
 def test_scene_adds_its_own_terms_and_background():
     path = glossary.GLOSSARY
     plain, site = Glossary.load(path), Glossary.load(path, "construction", " 3階の\n型枠 ")
@@ -51,12 +81,19 @@ def test_scene_adds_its_own_terms_and_background():
     assert Glossary.load(path, "gone").instruction("ja", "en") == plain.instruction("ja", "en")
 
 
+def test_chinese_is_shown_in_the_chosen_characters():
+    assert tidy("請 打開 閥門。", "zh") == "请打开阀门。"
+    assert tidy("请 打开 阀门。", "zh-Hant") == "請打開閥門。"
+    assert tidy("皇后在這裡。", "zh-Hant") == "皇后在這裡。"
+    assert tidy("バルブを 开ける", "zh-Hant") == "バルブを开ける"
+
+
 def test_every_scene_is_ready_to_use():
     data = json.loads(Path(glossary.GLOSSARY).read_text("utf-8"))
     ids = [s["id"] for s in data["scenes"]]
     assert len(set(ids)) == len(ids)
     for scene in data["scenes"]:
-        assert set(scene["names"]) == set(interpreter.LANGUAGES) and scene["setting"].isascii()
+        assert set(scene["names"]) == {"ja", "en", "zh"} and scene["setting"].isascii()
     assert {s for t in data["terms"] for s in t.get("scenes", [])} <= set(ids)
     assert set(check.JARGON) <= set(ids)
 
@@ -104,7 +141,9 @@ def test_speech_already_in_the_listeners_language_is_recognized():
     assert already_in("開けて", "en", "ja") and already_in("点検", "en", "ja")
     assert already_in("点検を", "zh", "ja") and not already_in("打开阀门", "zh", "ja")
     assert already_in("打开阀门", "en", "zh") and not already_in("了解", "ja", "zh")
-    assert already_in("了解", "ja", "zh", "cmn") is False and already_in("了解", "ja", "zh", "zh-Hans")
+    assert already_in("了解", "ja", "zh", "cmn") and already_in("了解", "ja", "zh", "zh-Hans")
+    assert already_in("เปิดวาล์ว", "ja", "th") and not already_in("เปิด valve", "th", "en")
+    assert already_in("Mở van ra", "en", "vi", "vi-VN") and not already_in("Mở van ra", "en", "vi")
     assert not already_in("Modbus", "ja", "en", "ja-JP")
 
 
@@ -335,6 +374,8 @@ def test_required_pairs():
     assert len(required_pairs([worker, a, b])) == 3  # 同じ言語の支援者は訳を共有
     assert len(required_pairs([worker, a, c])) == 6
     assert required_pairs([worker, Person("d", "ja", "TR_d")]) == set()  # 同じ言語なら訳さない
+    chinese = [Person("a", "zh", "TR_a"), Person("b", "zh-Hant", "TR_b")]
+    assert required_pairs(chinese) == set()  # 文字が違うだけで、話し言葉は同じ
     assert required_pairs([worker, Person("a", "en", None)]) == {Pair("w", "TR_w", "ja", "en")}
 
 

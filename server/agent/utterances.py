@@ -15,7 +15,6 @@ Geminiは、同じ接続の中で前の発言を覚えている。似た文が�
 
 import asyncio
 import logging
-import re
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -35,8 +34,8 @@ from livekit.agents.beta.translation import (
 )
 from livekit.agents.utils import aio
 
-from . import hearing
-from .captions import count_sentences, has_words
+from . import hearing, languages
+from .captions import count_sentences, has_words, same_words, tidy
 from .hearing import SpeechGate
 from .pickup import Sound
 
@@ -60,22 +59,16 @@ STARTUP_SECONDS = 30.0  # つないですぐの失敗は、設定や認証の誤
 RETRY_SECONDS = 3.0  # 待機中の接続が断られたら、この時間を置いてつなぎ直す
 
 
-def spoken_in_target(text: str, source: str, target: str, detected: str | None = None) -> bool:
+def spoken_in_target(text: str, source: str, target: str, detected: str | None = None,
+                     translation: str = "") -> bool:
     """発言の全体が、訳す先の言語か。片言が混じっただけなら、訳を流すためにFalseとする。"""
-    kana = len(re.findall(r"[\u3040-\u30ff]", text))
-    han = len(re.findall(r"[\u3400-\u9fff]", text))
-    latin = len(re.findall(r"[A-Za-z]", text))
-    if not kana + han + latin:
-        return False
-    if target == "en":
-        return not kana and not han
-    if (kana + han) / (kana + han + latin) < 0.6:
-        return False
-    if {source, target} == {"ja", "zh"}:  # 漢字だけでは見分けられないので、Geminiの判定も使う
-        if kana:
-            return target == "ja"
-        return (detected or "").split("-")[0].lower() == target
-    return target == "ja" or not kana
+    found = languages.written_in(text, source, target)
+    if found is None:  # 英語とベトナム語のように、文字では見分けられない
+        # Geminiの判定は誤ることがある。訳が原文と違うなら、別の言語から訳している
+        found = languages.base(detected) == languages.base(target) and (
+            not has_words(translation)
+            or same_words(tidy(translation, target), [tidy(text, target)], 0.8))
+    return found
 
 
 # ---- 発言の区切り ----
@@ -408,11 +401,11 @@ class UtteranceSession(TranslationModelSession):
 
     def _in_target(self, u: _Utterance) -> bool:
         return spoken_in_target(u.source, self._model.source_language,
-                                self._model.target_language, u.language)
+                                self._model.target_language, u.language, u.translation)
 
     def _muted(self, u: _Utterance) -> bool:
         """この発言の訳を流さないか。原文が届くまでと、訳す先の言語で話していたときは流さない。"""
-        return not has_words(u.source) or self._in_target(u)
+        return not u.playing and (not has_words(u.source) or self._in_target(u))
 
     def _play(self) -> None:
         for u in self._queue:  # 文字は、声の順番を待たずに出す
