@@ -80,8 +80,10 @@ class Interpreter:
     # ---- 外から呼ぶもの ----
 
     def start(self) -> None:
+        # LiveKitのサーバーが落ちて別のサーバーにつなぎ直すと、マイクのトラックIDが変わる。
+        # そのときに届く合図は reconnected だけのことがある
         for event in ("participant_connected", "participant_disconnected", "track_published",
-                      "track_unpublished", "participant_attributes_changed"):
+                      "track_unpublished", "participant_attributes_changed", "reconnected"):
             self._room.on(event, lambda *_: self._changed.set())
         self._room.local_participant.register_rpc_method("set_translation", self._set_translation)
         self._changed.set()
