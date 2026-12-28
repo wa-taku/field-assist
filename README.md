@@ -12,7 +12,7 @@
 | `infra/` | Azure東日本にサーバー一式を作るTerraformのコード。手順は [docs/setup-terraform.md](docs/setup-terraform.md) |
 | `ci/`、`.github/workflows/`、`azure-pipelines.yml` | テストとAzureへの反映（CI/CD）。手順は [docs/ci-cd.md](docs/ci-cd.md) |
 | `server/livekit/` | LiveKitと録画サーバーを、自社のVMで動かすための設定。Terraformが読み込む |
-| `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md) |
+| `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md)、録画・LiveKitの自前構築・監視・障害対応は [docs/production.md](docs/production.md) |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 
 ## サーバーを動かす
