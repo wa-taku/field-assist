@@ -956,6 +956,8 @@ void main() {
 
     // 撮れなければ知らせ、もう一度押せる
     camera.fails = true;
+    final shutter = tester.getSemantics(find.byIcon(Icons.photo_camera));
+    expect((shutter.label, shutter.tooltip), ('', '撮影する')); // 両方にあると、2回読み上げられる
     await tester.tap(find.byTooltip('撮影する'));
     await tester.pumpAndSettle();
     expect(find.textContaining('撮影できませんでした'), findsOneWidget);

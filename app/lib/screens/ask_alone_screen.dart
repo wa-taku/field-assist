@@ -276,8 +276,7 @@ class _ShutterButton extends StatelessWidget {
     message: label,
     child: Semantics(
       button: true,
-      enabled: !busy,
-      label: label,
+      enabled: !busy, // 名前は Tooltip が付ける。ここでも付けると、2回読み上げられる
       excludeSemantics: true,
       onTap: busy ? null : onPressed,
       child: Material(
