@@ -34,6 +34,7 @@ final class CallTests: XCTestCase {
 
     private func signIn() throws {
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if let library = settings["INSERT"] { app.launchEnvironment["DYLD_INSERT_LIBRARIES"] = library }
         app.launch()
         say("★ アプリを開いた")
         if find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) { return } // 前の試験でサインイン済み

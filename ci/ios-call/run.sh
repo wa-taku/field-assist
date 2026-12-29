@@ -24,7 +24,7 @@ scenario() {
     --predicate 'process == "Runner"' >"$out/$name-app.log" 2>&1 &
   local log=$!
   sleep 3
-  TEST_RUNNER_SCENARIO=$name TEST_RUNNER_AWAY=$away TEST_RUNNER_OUTPUT=$out \
+  TEST_RUNNER_SCENARIO=$name TEST_RUNNER_AWAY=$away TEST_RUNNER_OUTPUT=$out TEST_RUNNER_INSERT=$out/plain_audio.dylib \
     xcodebuild test-without-building -project CallTests.xcodeproj -scheme CallTests -destination "id=$phone" \
     -derivedDataPath "$out/build" -only-testing "CallTests/CallTests/$test" >"$out/$name-test.log" 2>&1
   echo "結果: $(grep -oE "TEST EXECUTE (SUCCEEDED|FAILED)" "$out/$name-test.log")"
@@ -41,6 +41,8 @@ scenario() {
   ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i runner
 }
 
+xcrun --sdk iphonesimulator clang -dynamiclib -target arm64-apple-ios15.0-simulator -framework AudioToolbox \
+  plain_audio.c -o "$out/plain_audio.dylib" || exit 1
 : >"$out/audio.log"
 python -u audio.py >>"$out/audio.log" 2>&1 &
 trap 'kill $! 2>/dev/null' EXIT
