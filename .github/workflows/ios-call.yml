@@ -97,11 +97,7 @@ jobs:
           cd "$OUT"
           shopt -s nullglob
           for f in *-test.log; do echo "##### $f"; tail -c 6000 "$f"; done
-          for f in *-app.log; do echo "##### $f"; grep -iE "flutter: |audio|webrtc|livekit|exception|suspend|scenePhase|interrupt" "$f" | grep -vE "User Defaults|CFBundle|BackgroundTask|runningboard" | cut -c1-260 | awk '!seen[substr($0,30)]++' | head -c 30000; done
-          for f in *-threads.log; do
-            grep -q "通話が始まった" "${f%-threads.log}-steps.log" && continue
-            echo "##### $f"; sed -n '/^Call graph/,/^Total number/p' "$f" | cut -c1-170 | head -260
-          done
+          for f in *-app.log; do echo "##### $f"; grep -iE "flutter: |audio|webrtc|livekit|exception|suspend|scenePhase|interrupt" "$f" | grep -vE "User Defaults|CFBundle|BackgroundTask|runningboard" | cut -c1-260 | awk '!seen[substr($0,30)]++' | head -c 12000 || true; done
           for f in *.png; do sips -Z 700 -s format jpeg -s formatOptions 45 "$f" --out p.jpg >/dev/null && echo "PICTURE $f $(base64 -i p.jpg)"; done
 
       - name: 記録を残す

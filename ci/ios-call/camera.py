@@ -53,5 +53,28 @@ after = """  } else {
     self.localTracks[trackUUID] = [[LocalVideoTrack alloc] initWithTrack:videoTrack videoProcessing:adapter];
     successCallback(mediaStream);
 """
-assert text.count(before) == 1, "部品の中身が変わったので、書き換えられません"
-path.write_text(text.replace(before, after))
+# シミュレーターでは、カメラの処理が丸ごと飛ばされる。飛ばさずに、上の絵を送る処理へ進める
+skipped = """                            mediaStream:mediaStream];
+        return;
+      }
+#endif
+    }
+"""
+called = """                            mediaStream:mediaStream];
+        return;
+      }
+#else
+      if (requestAccessForVideo) {
+        [self getUserVideo:constraints
+            successCallback:successCallback
+              errorCallback:errorCallback
+                mediaStream:mediaStream];
+        return;
+      }
+#endif
+    }
+"""
+for old, new in ((before, after), (skipped, called)):
+    assert text.count(old) == 1, "部品の中身が変わったので、書き換えられません"
+    text = text.replace(old, new)
+path.write_text(text)

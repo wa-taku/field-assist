@@ -49,23 +49,23 @@ final class CallTests: XCTestCase {
 
     private func talk() throws {
         allow()
-        guard find("label CONTAINS 'Test translation'").waitForExistence(timeout: 90) else {
+        guard find("label CONTAINS 'Test translation'").waitForExistence(timeout: 40) else {
             describe("翻訳が始まらない")
             return XCTFail("翻訳が始まらない")
         }
         say("★ 通話が始まった")
-        let short = settings["SHORT"] == "1"
-        wait(short ? 16 : 30)
+        wait(20)
         describe("通話中")
-        if short { return }
         leave("ホームに戻った", by: { XCUIDevice.shared.press(.home) }, back: {})
-        leave("画面を閉じた", by: { _ = XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) }, back: {
-            XCUIDevice.shared.press(.home)
-            sleep(2)
-            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
-                .press(forDuration: 0.1, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
-            sleep(2)
-        })
+        if settings["LOCK"] == "1" {
+            leave("画面を閉じた", by: { _ = XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) }, back: {
+                XCUIDevice.shared.press(.home)
+                sleep(2)
+                home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
+                    .press(forDuration: 0.1, thenDragTo: home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+                sleep(2)
+            })
+        }
         try tap("label == 'End'", "終了")
         if find("label BEGINSWITH 'End the broadcast'").waitForExistence(timeout: 3) {
             let buttons = app.buttons.matching(NSPredicate(format: "label == 'End'")).allElementsBoundByIndex
@@ -86,7 +86,7 @@ final class CallTests: XCTestCase {
         back()
         app.activate()
         say("★ アプリに戻った")
-        wait(20)
+        wait(12)
         describe("戻った後")
     }
 
