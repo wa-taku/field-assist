@@ -116,6 +116,7 @@ for scene in $scenes; do
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
+    taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き
     *) echo "知らない場面: $scene" && failed=1 ;;
   esac

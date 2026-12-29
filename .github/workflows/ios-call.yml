@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: 試す場面（camera＝カメラ、phone＝着信、recall＝裏での短い着信のくり返し、hold＝保留の表示、ask＝AIに聞くと、履歴の要約、headset＝イヤホン、watch＝見る側、broadcast＝配信する側、long＝画面を閉じて5分半）
+        description: 試す場面（camera＝カメラ、phone＝着信、recall＝裏での短い着信のくり返し、hold＝保留の表示、ask＝AIに聞くと、履歴の要約、headset＝イヤホン、watch＝見る側、broadcast＝配信する側、long＝画面を閉じて5分半、taps＝押した操作が届くか）
         default: camera phone recall hold ask headset watch broadcast long
 
 permissions:

@@ -106,6 +106,18 @@ final class CallTests: XCTestCase {
         try end()
     }
 
+    /// 通話中に、下のボタンと画面の中ほどを何度も押す。届いたか、取り消されたかは、アプリの記録（指が…）で数える。
+    func testTaps() throws {
+        try startWatching()
+        for time in 1...80 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+                .withOffset(time % 2 == 0 ? CGVector(dx: 201, dy: 350) : CGVector(dx: 60, dy: 787)).tap()
+            sleep(1)
+        }
+        describe("80回押した後")
+        try end()
+    }
+
     private func answerCall(for seconds: Int) {
         signal("call.begin")
         XCUIDevice.shared.press(.home)

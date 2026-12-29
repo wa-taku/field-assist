@@ -211,6 +211,9 @@ static void watchTouches(void) {
                                SEL place = NSSelectorFromString(@"locationInView:");
                                CGPoint at = ((CGPoint (*)(id, SEL, id))[touch methodForSelector:place])(touch, place, nil);
                                note([NSString stringWithFormat:@"指が%@ (%.0f, %.0f)", phase == 0 ? @"触れた" : phase == 3 ? @"離れた" : @"取り消された", at.x, at.y]);
+                               // 取り消したのが、アプリの中か、外（OSや試験の道具）かを見分ける
+                               if (phase == 4) note([[NSThread.callStackSymbols componentsJoinedByString:@" / "]
+                                   stringByReplacingOccurrencesOfString:@"   " withString:@""]);
                              }
                              original(app, send, event);
                            }));
