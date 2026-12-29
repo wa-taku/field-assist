@@ -156,7 +156,7 @@ class Peer:
             frames = [float(m[1]) for m in seen if m][1:]  # 1行目には、前の分が混ざる
             records = recordings(since)
             if any("not silenced" in x for x in records) and (not video or (frames and frames[-1] > 3)):
-                say(f"○ 映像 {frames[-1] if frames else 0}枚/秒が届き、{records[0].split()[1]} からマイクを録音している")
+                say(f"○ {f'映像 {frames[-1]}枚/秒が届き、' if video else ''}{records[0].split()[1]} からマイクを録音している")
                 return
         # 続きの場面も確かめられるように、ここでは止めず、最後に失敗にする
         say("× 映像が届かないか、録音が止まっている:", frames, records)
@@ -227,7 +227,7 @@ def broadcast(peer):
     adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
     say("★ 画面を消した")
     time.sleep(75)  # OSが裏のアプリの録音を止める、1分より長い
-    peer.flowing(time.time(), video=False)
+    peer.flowing(time.time())
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
     back_to_app()
