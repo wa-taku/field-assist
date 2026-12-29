@@ -95,6 +95,7 @@ def start_app():
     limit = time.time() + 60
     while time.time() < limit:
         if look("^Watch"):
+            time.sleep(3)  # 開いた直後は、押しても届かないことがある
             return
         if look("Access code"):
             write("^Your name", "Android")
