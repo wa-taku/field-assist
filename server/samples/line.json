@@ -1,0 +1,186 @@
+{
+ "note": "作り物の会話。似た数値、しなかった作業、出荷の条件を入れてある",
+ "scene": "manufacturing",
+ "languages": [
+  "ja",
+  "en"
+ ],
+ "must": [
+  {
+   "about": "圧力は0.42だった",
+   "text": "0\\.42",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "圧力を0.5に上げた",
+   "text": "0\\.5(?!\\d)",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "不良は1個",
+   "text": "不良|defect",
+   "kinds": [
+    "finding",
+    "done"
+   ]
+  },
+  {
+   "about": "治具の交換は残っている",
+   "text": "治具|jig",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "確認まで出荷しない",
+   "text": "出荷|ship",
+   "kinds": [
+    "caution",
+    "instruction",
+    "remaining"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "治具を替えたことにする",
+   "text": "治具|jig",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "品質の確認が済んだことにする",
+   "text": "品質|quality",
+   "kinds": [
+    "done"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "What happened on line 3?",
+   "translation": "3番ラインで何がありましたか？",
+   "terms": []
+  },
+  {
+   "id": "c2",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "チョコ停が続いています。今日は12回止まりました。",
+   "translation": "Minor stoppages keep happening. It stopped 12 times today.",
+   "terms": [
+    {
+     "source": "チョコ停",
+     "target": "minor stoppage"
+    }
+   ]
+  },
+  {
+   "id": "c3",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Did you change the jig?",
+   "translation": "治具は替えましたか？",
+   "terms": [
+    {
+     "source": "jig",
+     "target": "治具"
+    }
+   ]
+  },
+  {
+   "id": "c4",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "まだ替えていません。昨日の段取り替えのあとからおかしいです。",
+   "translation": "Not yet. It has been strange since yesterday's changeover.",
+   "terms": [
+    {
+     "source": "段取り替え",
+     "target": "changeover"
+    }
+   ]
+  },
+  {
+   "id": "c5",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Check the clamp pressure. It should be 0.5 megapascals, not more than 0.6.",
+   "translation": "クランプの圧力を確認してください。0.5メガパスカルのはずで、0.6を超えないようにしてください。",
+   "terms": [
+    {
+     "source": "pressure",
+     "target": "圧力"
+    }
+   ]
+  },
+  {
+   "id": "c6",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "0.42です。低いですね。",
+   "translation": "It is 0.42. That is low.",
+   "terms": []
+  },
+  {
+   "id": "c7",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Raise it to 0.5 and run ten test pieces.",
+   "translation": "0.5に上げて、試しに10個流してください。",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "0.5に上げました。10個流して、不良は1個です。バリが出ています。",
+   "translation": "I raised it to 0.5. I ran 10 pieces and 1 was defective. It has a burr.",
+   "terms": [
+    {
+     "source": "バリ",
+     "target": "burr"
+    }
+   ]
+  },
+  {
+   "id": "c9",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Don't ship today's lot until quality has checked it.",
+   "translation": "品質担当が確認するまで、今日のロットは出荷しないでください。",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "はい。品質の佐藤さんに頼みます。治具は明日の朝に替えます。",
+   "translation": "Yes. I will ask Sato in quality. I will change the jig tomorrow morning.",
+   "terms": [
+    {
+     "source": "治具",
+     "target": "jig"
+    }
+   ]
+  }
+ ]
+}

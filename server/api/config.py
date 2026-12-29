@@ -1,4 +1,5 @@
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -29,6 +30,62 @@ class StorageConfig:
 
 
 @dataclass(frozen=True)
+class SummaryConfig:
+    """通話の要約と作業報告を作るモデル。"""
+
+    engine: str = "fake"            # fake、gemini、local のどれか
+    project: str = ""               # Google Cloudのプロジェクト
+    model: str = "gemini-helium"
+    location: str = "global"
+    url: str = ""                   # local のときの、OpenAI互換の窓口（http://localhost:11434/v1 など）
+
+
+def summary_config(env: Mapping[str, str]) -> SummaryConfig | None:
+    get = lambda name: env.get(name, "").strip()
+    engine = get("SUMMARY_ENGINE") or "off"
+    if engine not in ("off", "fake", "gemini", "local"):
+        raise RuntimeError("SUMMARY_ENGINE には off、fake、gemini、local のどれかを設定してください")
+    if engine == "off":
+        return None
+    if engine == "gemini" and not get("GOOGLE_CLOUD_PROJECT"):
+        raise RuntimeError("Geminiを使うには GOOGLE_CLOUD_PROJECT が必要です")
+    if engine == "local" and not (get("SUMMARY_URL") and get("SUMMARY_MODEL")):
+        raise RuntimeError("ローカルLLMを使うには SUMMARY_URL と SUMMARY_MODEL が必要です")
+    return SummaryConfig(engine=engine, url=get("SUMMARY_URL").rstrip("/"), project=get("GOOGLE_CLOUD_PROJECT"),
+                         model=get("SUMMARY_MODEL") or SummaryConfig.model,
+                         location=get("SUMMARY_LOCATION") or SummaryConfig.location)
+
+
+@dataclass(frozen=True)
+class AssistConfig:
+    """映像の1枚についての質問に答えるモデル。"""
+
+    engine: str = "fake"            # fake、gemini、local のどれか
+    project: str = ""               # Google Cloudのプロジェクト
+    model: str = "gemini-4-hydrogen"
+    location: str = "global"
+    url: str = ""                   # local のときの、OpenAI互換の窓口（http://localhost:11434/v1 など）
+    questions_per_call: int = 30    # 1回の通話で聞ける回数
+
+
+def assist_config(env: Mapping[str, str]) -> AssistConfig | None:
+    get = lambda name: env.get(name, "").strip()
+    engine = get("ASSIST_ENGINE") or "off"
+    if engine not in ("off", "fake", "gemini", "local"):
+        raise RuntimeError("ASSIST_ENGINE には off、fake、gemini、local のどれかを設定してください")
+    if engine == "off":
+        return None
+    if engine == "gemini" and not get("GOOGLE_CLOUD_PROJECT"):
+        raise RuntimeError("Geminiを使うには GOOGLE_CLOUD_PROJECT が必要です")
+    if engine == "local" and not (get("ASSIST_URL") and get("ASSIST_MODEL")):
+        raise RuntimeError("ローカルLLMを使うには ASSIST_URL と ASSIST_MODEL が必要です")
+    return AssistConfig(engine=engine, project=get("GOOGLE_CLOUD_PROJECT"),
+                        model=get("ASSIST_MODEL") or AssistConfig.model,
+                        location=get("ASSIST_LOCATION") or AssistConfig.location,
+                        url=get("ASSIST_URL").rstrip("/"))
+
+
+@dataclass(frozen=True)
 class Config:
     database_url: str
     livekit_url: str       # アプリが接続するURL (wss://...)
@@ -44,7 +101,11 @@ class Config:
     # なければ、常に動いている録画係に任せる
     recorder_job: str | None = None
     identity_client_id: str = ""
+    summary: SummaryConfig | None = None  # なければ、要約と作業報告を作らない
+    assist: AssistConfig | None = None  # なければ、支援者は「AIに聞く」を使えない
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
+    # 同時に翻訳できる通話の数。Geminiの同時接続の上限を超えると、通話中の全員の訳が抜けるため。0なら制限しない
+    max_translated_calls: int = 0
     allowed_origins: tuple[str, ...] = ()
     agent_name: str = "translator"
     reserve_seconds: int = 60      # 入室トークンを渡してから接続するまで席を確保する時間
@@ -52,6 +113,8 @@ class Config:
     sweep_seconds: float = 10      # 通知の漏れを補う見回りの間隔
     settle_seconds: float = 10     # 状態が変わった直後は、通知の行き違いを避けるため見回りで触らない
     purge_seconds: float = 300     # 期限の過ぎた録画と字幕を消す間隔
+    report_seconds: float = 10     # まとめる通話がないかを見る間隔
+    report_wait_seconds: float = 30  # 通話が終わってから、残りの字幕が届くのを待つ時間
 
     @property
     def can_record(self) -> bool:
@@ -82,7 +145,10 @@ class Config:
             ) if get("AZURE_STORAGE_ACCOUNT") else None,
             recorder_job=get("RECORDER_JOB") or None,
             identity_client_id=need("AZURE_CLIENT_ID") if get("RECORDER_JOB") else "",
+            summary=summary_config(os.environ),
+            assist=assist_config(os.environ),
             max_supporters=int(get("MAX_SUPPORTERS") or 1),
+            max_translated_calls=int(get("MAX_TRANSLATED_CALLS") or 0),
             allowed_origins=tuple(
                 o.strip() for o in get("ALLOWED_ORIGINS").split(",") if o.strip()),
             sweep_seconds=float(get("SWEEP_SECONDS") or 10),

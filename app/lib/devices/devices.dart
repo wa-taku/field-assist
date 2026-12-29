@@ -6,12 +6,32 @@ library;
 
 import 'package:livekit_client/livekit_client.dart';
 
+enum CameraState {
+  /// 撮影が続いている。
+  on,
+
+  /// ほかのアプリなどに使われていて、撮影できない。
+  taken,
+
+  /// 撮影は止まったが、開き直せる。
+  free,
+}
+
 abstract interface class VideoInput {
   Future<LocalVideoTrack> open();
 
   /// 前後のカメラなど、切り替えられる映像があるか。
   bool get canSwitch;
-  Future<void> switchCamera();
+
+  /// 切り替えて、その後の映像を返す。まだ送っていない映像は、新しいものに替わることがある。
+  /// 替わったときは、前の映像を止めてある。
+  Future<LocalVideoTrack> switchCamera();
+
+  /// 撮影が続いているかを、定期的に知らせる。調べられない機器では、何も届かない。
+  Stream<CameraState> get states;
+
+  /// 止まった映像を、同じカメラで開き直す。返すものは [switchCamera] と同じ。
+  Future<LocalVideoTrack> reopen();
 }
 
 abstract interface class AudioInput {

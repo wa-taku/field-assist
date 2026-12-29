@@ -101,8 +101,11 @@ class _BroadcastListScreenState extends State<BroadcastListScreen> {
                                   padding: const EdgeInsets.all(16),
                                   itemCount: items.length,
                                   separatorBuilder: (_, _) => const SizedBox(height: 12),
-                                  itemBuilder: (_, i) =>
-                                      _Item(broadcast: items[i], onOpen: () => _open(items[i])),
+                                  itemBuilder: (_, i) => _Item(
+                                    broadcast: items[i],
+                                    language: widget.settings.language,
+                                    onOpen: () => _open(items[i]),
+                                  ),
                                 ),
                         ),
                 ),
@@ -136,15 +139,20 @@ class _Empty extends StatelessWidget {
 }
 
 class _Item extends StatelessWidget {
-  const _Item({required this.broadcast, required this.onOpen});
+  const _Item({required this.broadcast, required this.language, required this.onOpen});
 
   final Broadcast broadcast;
+
+  /// 自分の話す言語。
+  final String language;
   final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final strings = Strings.of(context), theme = Theme.of(context);
-    final open = broadcast.available;
+    // 翻訳が混み合っていても、同じ言語なら入れる
+    final full = !broadcast.canTranslate && !sameSpeech(broadcast.language, language);
+    final open = broadcast.available && !full;
     final minutes = DateTime.now().difference(broadcast.startedAt).inMinutes;
     return Material(
       color: theme.colorScheme.surfaceContainerHigh,
@@ -177,7 +185,11 @@ class _Item extends StatelessWidget {
           ],
         ),
         trailing: Text(
-          open ? strings.available : strings.busy,
+          open
+              ? strings.available
+              : broadcast.available
+              ? strings.translationFull
+              : strings.busy,
           style: theme.textTheme.labelLarge?.copyWith(
             color: open ? liveColorOn(theme.brightness) : theme.disabledColor,
             fontWeight: FontWeight.w700,

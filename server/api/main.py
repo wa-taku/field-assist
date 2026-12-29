@@ -1,6 +1,8 @@
 """配信の作成・一覧・入室・終了と、録画・字幕の履歴を扱うAPI。"""
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import datetime
 import logging
@@ -9,20 +11,25 @@ from typing import Annotated, Literal
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
+from starlette.datastructures import Headers
+from starlette.types import Scope
 
 from agent import languages
 from agent.glossary import GLOSSARY, load_scenes
 
-from . import auth
+from . import assistant, auth
 from .auth import EntraVerifier, Identity, User
 from .config import Config
 from .jobs import RecorderJob
+from .limits import BODY_BYTES, CAPTIONS_BODY_BYTES, FailureLimit, LimitBody, client_address
 from .livekit_gateway import LiveKitGateway
 from .organizations import AlreadyMember, InvalidInvite, Organizations
 from .recorder import Recorder
+from .reports import Model, Reporter
 from .storage import Storage
-from .store import Full, NotFound, Retention, Store, open_pool
+from .store import Full, NotFound, Retention, Store, TranslationFull, open_pool
 
 log = logging.getLogger("api")
 
@@ -105,6 +112,12 @@ class Connection(BaseModel):
     token: str
     keep_recording: bool
     keep_captions: bool
+    assist: bool = False  # 映像の1枚について、AIに質問できるか
+
+
+class Ask(BaseModel):
+    image: Annotated[str, Field(max_length=assistant.MAX_IMAGE_BYTES * 4 // 3 + 4)]  # base64のJPEG
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
 class Broadcast(BaseModel):
@@ -113,6 +126,7 @@ class Broadcast(BaseModel):
     language: Language
     started_at: datetime.datetime
     available: bool  # falseなら「対応中」
+    can_translate: bool  # falseなら、同じ言語の人だけが入れる
     keep_recording: bool
     keep_captions: bool
 
@@ -154,9 +168,26 @@ class SavedCaption(BaseModel):
     spoken_at: datetime.datetime
 
 
+class ReportItem(BaseModel):
+    kind: Literal["done", "finding", "instruction", "remaining", "caution"]
+    texts: dict[str, str]  # 言語ごとの文
+    captions: list[str]    # もとになった字幕のID
+    unproven: bool         # もとの字幕にない数値が入っている
+
+
+class Report(BaseModel):
+    """AIが字幕から作った、通話の要約と作業報告。"""
+
+    state: Literal["working", "saved", "failed"]
+    summary: dict[str, str] = {}
+    summary_unproven: bool = False
+    items: list[ReportItem] = []
+
+
 class HistoryDetail(HistoryItem):
     recordings: list[Recording]
     captions: list[SavedCaption]
+    report: Report | None  # まだ作り始めていないか、作らない通話ならNone
 
 
 class ChangeRetention(BaseModel):
@@ -199,7 +230,17 @@ class RecordingOrder(BaseModel):
 
 async def call_translator(store: Store, livekit: LiveKitGateway, broadcast_id: str) -> None:
     async with store.exclusive(broadcast_id) as c:
-        await livekit.ensure_translator(broadcast_id, await store.keeps_captions(c, broadcast_id))
+        # 同じ言語どうしの通話では呼ばない。翻訳が必要な通話のために、エージェントの枠を空けておく
+        if await store.needs_translation(c, broadcast_id):
+            await livekit.ensure_translator(broadcast_id,
+                                            await store.keeps_captions(c, broadcast_id))
+
+
+async def admit(store: Store, livekit: LiveKitGateway, broadcast_id: str, user_id: str,
+                sid: str) -> None:
+    """ルームに入った人を記録する。席を次の人に渡した後に、手元の許可で戻ってきた人は出す。"""
+    if not await store.connected(broadcast_id, user_id, sid):
+        await livekit.remove(broadcast_id, user_id)
 
 
 async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> None:
@@ -214,7 +255,7 @@ async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> No
                 here += 1
                 # 退出の直後は、まだルームに残っていることがある
                 if state == "reserved" or (state == "left" and seat["settled"]):
-                    await store.connected(broadcast_id, user_id, present[user_id])
+                    await admit(store, livekit, broadcast_id, user_id, present[user_id])
             elif state == "joined" and seat["settled"]:
                 await store.leave(broadcast_id, user_id)
         if here > 1:
@@ -225,11 +266,24 @@ async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> No
     for broadcast_id in await store.abandoned():
         if await store.end(broadcast_id, "abandoned"):
             await livekit.delete_room(broadcast_id)
+    await close_ended(store, livekit, rooms)
     await recorder.sweep()
 
 
+async def close_ended(store: Store, livekit: LiveKitGateway, rooms: set[str]) -> None:
+    """終わった配信のルームを閉じる。
+
+    長く止まっていた端末は、手元に残った許可で入り直し、同じ名前のルームを作ってしまう。
+    閉じないと、誰にも見えないのに、配信者には「配信中」と出続ける。
+    """
+    for broadcast_id in await store.ended(rooms):
+        await livekit.delete_room(broadcast_id)
+
+
 def create_app(config: Config, livekit: LiveKitGateway | None = None,
-               storage: Storage | None = None, entra: EntraVerifier | None = None) -> FastAPI:
+               storage: Storage | None = None, entra: EntraVerifier | None = None,
+               summarizer: Model | None = None,
+               assist_model: assistant.Model | None = None) -> FastAPI:
     scenes = [Scene(id=s["id"], names=s["names"]) for s in load_scenes(GLOSSARY)]
 
     @contextlib.asynccontextmanager
@@ -241,9 +295,12 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         job = (RecorderJob(config.recorder_job, config.identity_client_id)
                if config.recorder_job else None)
         recorder = Recorder(store, blobs, job)
+        reporter = app.state.reporter = Reporter(store, config.summary, summarizer)
         app.state.config, app.state.store, app.state.livekit = config, store, gateway
         app.state.storage, app.state.recorder = blobs, recorder
         app.state.organizations = Organizations(pool)
+        app.state.assistant = (assistant.Assistant(config.assist, assist_model)
+                               if config.assist else None)
         app.state.entra = entra or (EntraVerifier(config.entra) if config.entra else None)
 
         async def every(seconds: float, work) -> None:
@@ -256,7 +313,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
         tasks = [asyncio.create_task(every(config.sweep_seconds,
                                            lambda: sweep(store, gateway, recorder))),
-                 asyncio.create_task(every(config.purge_seconds, recorder.purge))]
+                 asyncio.create_task(every(config.purge_seconds, recorder.purge)),
+                 asyncio.create_task(every(config.report_seconds, reporter.work))]
         try:
             yield
         finally:
@@ -264,22 +322,44 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await recorder.idle()
+            await reporter.aclose()
+            if app.state.assistant:
+                await app.state.assistant.aclose()
             await gateway.aclose()
             if blobs:
                 await blobs.aclose()
             await pool.close()
 
+    def body_limit(scope: Scope) -> int:
+        if scope["path"].startswith("/v1/internal/"):
+            with contextlib.suppress(jwt.InvalidTokenError):
+                agent_claims(Headers(scope=scope), "captions")
+                return CAPTIONS_BODY_BYTES
+        if config.assist and scope["path"].endswith("/questions"):
+            return assistant.MAX_IMAGE_BYTES * 4 // 3 + BODY_BYTES
+        return BODY_BYTES
+
     app = FastAPI(title="Remote Assist API", lifespan=lifespan)
+    app.add_middleware(LimitBody, allowed=body_limit)
     app.add_middleware(CORSMiddleware, allow_origins=list(config.allowed_origins),
                        allow_methods=["GET", "POST", "PATCH", "DELETE"],
                        allow_headers=["authorization", "content-type"])
 
     def connection(request: Request, broadcast_id: str, user: User, role: str, language: str,
-                   retention: Retention) -> Connection:
+                   retention: Retention, assist: bool = False) -> Connection:
         return Connection(
             broadcast_id=broadcast_id, role=role, livekit_url=config.livekit_url,
             token=request.app.state.livekit.token(broadcast_id, user.id, user.name, role, language),
-            keep_recording=retention.recording, keep_captions=retention.captions)
+            keep_recording=retention.recording, keep_captions=retention.captions,
+            assist=assist)
+
+    async def may_ask(request: Request, user: User) -> bool:
+        """AIへの質問は、サーバーで有効にし、さらに了承を得た会社だけが使える。"""
+        if request.app.state.assistant is None:
+            return False
+        # 開発用のログインには会社がないので、サーバーの設定だけで決まる
+        return config.entra is None or await request.app.state.organizations.may_ask(
+            user.organization_id)
 
     @app.get("/healthz")
     async def healthz() -> dict:
@@ -297,10 +377,19 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         return ServerInfo(login=login, recording_available=config.can_record, scenes=scenes)
 
     if config.access_code:
+        wrong_codes = FailureLimit()
+
         @app.post("/v1/sessions")
-        async def sign_in(body: SignIn) -> Session:
-            identity, token = auth.sign_in(body.access_code, body.name, expected=config.access_code,
-                                           secret=config.session_secret)
+        async def sign_in(request: Request, body: SignIn) -> Session:
+            address = client_address(request)
+            wrong_codes.check(address)
+            try:
+                identity, token = auth.sign_in(body.access_code, body.name,
+                                               expected=config.access_code,
+                                               secret=config.session_secret)
+            except HTTPException:
+                wrong_codes.failed(address)
+                raise
             return Session(user_id=identity.id, name=identity.name, token=token)
 
     @app.get("/v1/me")
@@ -364,17 +453,49 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(404, "broadcast_ended") from None
         except Full:
             raise HTTPException(409, "broadcast_busy") from None
+        except TranslationFull:
+            raise HTTPException(409, "translation_full") from None
         if seat.role == "supporter":
             try:
                 await call_translator(store, gateway, broadcast_id)
             except Exception:
                 # 翻訳がなくても映像と音声はつなぐ。アプリは翻訳なしと表示する
                 log.exception("failed to dispatch the translator")
-        return connection(request, broadcast_id, user, seat.role, body.language, seat.retention)
+        return connection(request, broadcast_id, user, seat.role, body.language, seat.retention,
+                          seat.role == "supporter" and await may_ask(request, user))
+
+    @app.post("/v1/broadcasts/{broadcast_id}/questions")
+    async def ask(request: Request, broadcast_id: str, body: Ask,
+                  user: CurrentUser) -> StreamingResponse:
+        """映像の1枚についての質問に、AIが答える。通話中の支援者だけが使える。"""
+        if not await may_ask(request, user):
+            raise HTTPException(403, "assist_unavailable")
+        try:
+            image = base64.b64decode(body.image, validate=True)
+        except binascii.Error:
+            image = b""
+        if not image.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "invalid_image")
+        try:
+            call = await request.app.state.store.ask(broadcast_id, user,
+                                                     config.assist.questions_per_call)
+        except NotFound:
+            raise HTTPException(404, "broadcast_ended") from None
+        except Full:
+            raise HTTPException(429, "assist_limit") from None
+        try:  # 映っている側に知らせられないときは、AIに送らない
+            await request.app.state.livekit.tell(broadcast_id, call["broadcaster_id"], "assist")
+        except Exception:
+            log.exception("failed to tell the broadcaster about a question")
+            raise HTTPException(503, "assist_failed") from None
+        return StreamingResponse(
+            request.app.state.assistant.answer(broadcast_id, assistant.Question(
+                image, body.question, assistant.instruction(call["language"], call["scene"]))),
+            media_type="application/x-ndjson", headers={"cache-control": "no-store"})
 
     @app.post("/v1/broadcasts/{broadcast_id}/leave", status_code=204)
     async def leave(request: Request, broadcast_id: str, user: CurrentUser) -> None:
-        await request.app.state.store.leave(broadcast_id, user.id)
+        await request.app.state.store.leave(broadcast_id, user.id, by_choice=True)
         request.app.state.recorder.poke(broadcast_id)
 
     @app.post("/v1/broadcasts/{broadcast_id}/end", status_code=204)
@@ -408,6 +529,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         item = await visible(request, broadcast_id, user)
         store, blobs = request.app.state.store, request.app.state.storage
         recordings = await store.recordings(broadcast_id) if item["has_recording"] else []
+        report = await store.report(broadcast_id) if item["has_captions"] else None
         return HistoryDetail(
             **item,
             recordings=[Recording(
@@ -415,7 +537,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 started_at=r["started_at"], seconds=r["seconds"],
                 url=blobs.url(r["path"]) if blobs and r["state"] == "saved" else None)
                 for r in recordings],
-            captions=await store.captions(broadcast_id) if item["has_captions"] else [])
+            captions=await store.captions(broadcast_id) if item["has_captions"] else [],
+            report=Report(state=report["state"], **(report["content"] or {})) if report else None)
 
     @app.patch("/v1/history/{broadcast_id}", status_code=204)
     async def change_retention(request: Request, broadcast_id: str, body: ChangeRetention,
@@ -441,12 +564,15 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     # ---- 内部からの通知 ----
 
+    def agent_claims(headers: Headers, audience: str) -> dict:
+        token = headers.get("authorization", "").removeprefix("Bearer ")
+        return jwt.decode(token, config.livekit_api_secret, algorithms=["HS256"],
+                          audience=audience, options={"require": ["exp", "sub"]})
+
     def check_agent(request: Request, subject: str, audience: str) -> None:
         """翻訳エージェントか録画係からの要求かを、LiveKitと共通の秘密の値で確かめる。"""
-        token = request.headers.get("authorization", "").removeprefix("Bearer ")
         try:
-            claims = jwt.decode(token, config.livekit_api_secret, algorithms=["HS256"],
-                                audience=audience, options={"require": ["exp", "sub"]})
+            claims = agent_claims(request.headers, audience)
         except jwt.InvalidTokenError:
             raise HTTPException(401, "invalid_token") from None
         if claims["sub"] != subject:
@@ -496,14 +622,16 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     @app.post("/v1/livekit/webhook")
     async def webhook(request: Request) -> Response:
+        body = await request.body()
         try:
             event = request.app.state.livekit.read_webhook(
-                (await request.body()).decode(), request.headers.get("authorization", ""))
+                body.decode(), request.headers.get("authorization", ""))
         except Exception:
             raise HTTPException(401, "invalid_signature") from None
         store, room, person = request.app.state.store, event.room.name, event.participant
         if event.event == "participant_joined":
-            await store.connected(room, person.identity, person.sid)
+            await admit(store, request.app.state.livekit, room, person.identity, person.sid)
+            await close_ended(store, request.app.state.livekit, {room})
         elif event.event == "participant_left":
             await store.disconnected(room, person.identity, person.sid)
         elif event.event == "room_finished":

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show EventChannel;
+import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
+import 'package:flutter_webrtc/flutter_webrtc.dart' show NativeAudioManagement;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -22,23 +25,66 @@ class PhoneCamera implements VideoInput {
   );
 
   @override
-  Future<void> switchCamera() async {
-    final next = _position == CameraPosition.back ? CameraPosition.front : CameraPosition.back;
-    await _track?.setCameraPosition(next);
+  Future<LocalVideoTrack> switchCamera() async {
+    final track = _track!, before = _position;
+    final next = before == CameraPosition.back ? CameraPosition.front : CameraPosition.back;
+    if (track.sender != null) {
+      await track.setCameraPosition(next);
+      _position = next;
+      return track;
+    }
+    // livekit_clientは、送り始める前の映像を切り替えられないので、開き直す
+    await track.stop();
     _position = next;
+    try {
+      return await open();
+    } on Object catch (error) {
+      debugPrint('could not open the other camera: $error');
+      _position = before;
+      return open();
+    }
+  }
+
+  /// 調べられるのは、Android 10以降。iPhoneは、カメラが空くとOSが撮影を再開する。
+  @override
+  Stream<CameraState> get states => !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? const EventChannel('remote_assist/camera')
+            .receiveBroadcastStream()
+            .map((name) => CameraState.values.byName(name as String))
+      : const Stream.empty();
+
+  @override
+  Future<LocalVideoTrack> reopen() async {
+    final track = _track!;
+    if (track.sender != null) {
+      await track.restartTrack();
+      return track;
+    }
+    await track.stop();
+    return open();
   }
 }
 
 /// スマートフォンのマイク。イヤホンをつなぐと、OSがそちらのマイクに切り替える。
 class PhoneMicrophone implements AudioInput {
   @override
-  Future<LocalAudioTrack> open() => LocalAudioTrack.create(
-    const AudioCaptureOptions(
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    ),
-  );
+  Future<LocalAudioTrack> open() async {
+    await untilPromptCanShow();
+    final track = await LocalAudioTrack.create(
+      const AudioCaptureOptions(
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      ),
+    );
+    // livekit_clientは、送る準備ができる前に録音を始めておく。AndroidのWebRTC（m150）は、録音中に
+    // 送る準備をすると、まれにアプリごと異常終了する。先に始めて止めておくと、準備の後に録音が始まる
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await track.start();
+      await NativeAudioManagement.stopLocalRecording();
+    }
+    return track;
+  }
 }
 
 /// スマートフォンのスピーカー。イヤホンをつなぐと、OSがそちらに切り替える。
@@ -88,15 +134,30 @@ bool isHeadset(MediaDevice device) {
   // 「スピーカー/ヘッドホン」という名前では、どちらから鳴っているか分からない
   if (RegExp(r'speaker|スピーカー|扬声器|揚聲器', caseSensitive: false).hasMatch(device.label)) return false;
   return RegExp(
-    r'head(phone|set)|ear(bud|phone)|airpods|bluetooth|'
+    r'head(phone|set)|ear(bud|phone|pod)|airpods|bluetooth|'
     r'ヘッド(ホン|フォン|セット)|イヤ(ホン|フォン)|耳机|耳機|耳麦',
     caseSensitive: false,
   ).hasMatch('${device.deviceId} ${device.groupId} ${device.label}');
 }
 
+/// iPhoneで、使用許可の確認を出せるようになるのを待つ。
+///
+/// カメラの確認に答えた直後は、その窓がまだ閉じきっていない。続けてマイクを開くと、
+/// livekit_clientは確認を出さずに「許可されていない」と返す。
+@visibleForTesting
+Future<void> untilPromptCanShow({Duration patience = const Duration(seconds: 5)}) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
+  final state = WidgetsBinding.instance.lifecycleState;
+  if (state == null || state == AppLifecycleState.resumed) return;
+  final shown = Completer<void>();
+  final listener = AppLifecycleListener(onResume: shown.complete);
+  await shown.future.timeout(patience, onTimeout: () {});
+  listener.dispose();
+}
+
 /// カメラとマイクの使用許可を求める。
 ///
-/// Bluetoothはイヤホンを使うためのもので、許可されなくても通話はできる。
+/// Bluetoothはイヤホンを使うため、通知は通話中であることを示すためのもので、許可されなくても通話はできる。
 Future<bool> requestPhonePermissions({required bool camera}) async {
   // ブラウザとiPhoneは、カメラやマイクを開くときに自分で確認を出す。iPhoneで先に求めると、
   // Xcodeから直接ビルドしたときに、確認を出さずに「許可されていない」と返ることがある
@@ -104,7 +165,10 @@ Future<bool> requestPhonePermissions({required bool camera}) async {
   final needed = [if (camera) Permission.camera, Permission.microphone];
   final results = await [
     ...needed,
-    if (defaultTargetPlatform == TargetPlatform.android) Permission.bluetoothConnect,
+    if (defaultTargetPlatform == TargetPlatform.android) ...[
+      Permission.bluetoothConnect,
+      Permission.notification,
+    ],
   ].request();
   return needed.every((p) => results[p]?.isGranted ?? false);
 }

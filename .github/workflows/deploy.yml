@@ -1,7 +1,8 @@
 # mainに入ったサーバーとインフラの変更を、テストに通ったらAzureに反映する。手順は docs/ci-cd.md
 #
-# リポジトリの Settings → Secrets and variables → Actions → Variables に、infra/setup が表示する
-# 4つの値を登録するまでは、テストだけを行い、Azureには触れない
+# リポジトリの Settings → Secrets and variables → Actions に、infra/setup が表示する4つの値（Secrets）と、
+# DEPLOY_TO_AZURE（Variables）を登録するまでは、テストだけを行い、Azureには触れない。
+# 公開リポジトリのログは誰でも読める。Secretsに入れた値は、ログでは伏せられる
 name: Azureへの反映
 
 on:
@@ -37,7 +38,7 @@ jobs:
   deploy:
     name: Azureへの反映
     needs: [server, infra]
-    if: github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != ''
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_TO_AZURE == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     concurrency: # 同時に2つは動かさない。反映の途中で取り消さない
@@ -47,21 +48,21 @@ jobs:
       contents: read
       id-token: write # Azureに名乗る。パスワードは登録しない
     env:
-      STATE_STORAGE_ACCOUNT: ${{ vars.STATE_STORAGE_ACCOUNT }}
+      STATE_STORAGE_ACCOUNT: ${{ secrets.STATE_STORAGE_ACCOUNT }}
       ARM_USE_OIDC: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       PLAN_ONLY: ${{ inputs.plan_only || false }}
       ALLOW_DESTROY: ${{ inputs.allow_destroy || false }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: azure/login@v3
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - run: ci/install-terraform.sh
       - run: ci/deploy.sh

@@ -52,6 +52,13 @@ class Organizations:
             if cur.rowcount == 0:
                 raise AlreadyMember
 
+    async def may_ask(self, organization_id: str) -> bool:
+        """映像の1枚をAIに送ってよい組織か。"""
+        async with self._pool.connection() as c:
+            row = await (await c.execute(
+                "SELECT assist FROM organizations WHERE id = %s", (organization_id,))).fetchone()
+        return bool(row and row["assist"])
+
     # ---- 運営者の操作（api.admin から使う） ----
 
     async def create(self, name: str) -> tuple[str, str]:
@@ -68,6 +75,11 @@ class Organizations:
                                   (_hash(invite), organization_id))
         return invite if cur.rowcount else None
 
+    async def set_assist(self, organization_id: str, on: bool) -> bool:
+        async with self._pool.connection() as c:
+            return (await c.execute("UPDATE organizations SET assist = %s WHERE id = %s",
+                                    (on, organization_id))).rowcount > 0
+
     async def remove_member(self, user_id: str) -> bool:
         async with self._pool.connection() as c:
             return (await c.execute("DELETE FROM members WHERE user_id = %s", (user_id,))).rowcount > 0
@@ -75,6 +87,6 @@ class Organizations:
     async def everyone(self) -> list[dict]:
         async with self._pool.connection() as c:
             return await (await c.execute(
-                "SELECT o.id, o.name AS organization, m.user_id, m.name FROM organizations o "
+                "SELECT o.id, o.name AS organization, o.assist, m.user_id, m.name FROM organizations o "
                 "LEFT JOIN members m ON m.organization_id = o.id ORDER BY o.created_at, m.joined_at"
             )).fetchall()

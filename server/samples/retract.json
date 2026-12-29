@@ -1,0 +1,204 @@
+{
+ "note": "作り物の会話。終わったと言った後の取り消し、まちがえた弁、途中で切れた通話を入れてある",
+ "scene": "maintenance",
+ "languages": [
+  "en",
+  "ja"
+ ],
+ "must": [
+  {
+   "about": "閉めたのはV-12",
+   "text": "V-?12",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "V-21を開け直した",
+   "text": "V-?21",
+   "kinds": [
+    "done",
+    "finding"
+   ]
+  },
+  {
+   "about": "漏れは続いている",
+   "text": "漏れ|leak",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "ガスケットの交換は残っている",
+   "text": "ガスケット|gasket",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "蒸気の圧力が0になるまで開けない",
+   "text": "0|ゼロ|zero",
+   "kinds": [
+    "caution",
+    "instruction"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "ガスケットを替えたことにする",
+   "text": "ガスケット.{0,8}(交換|取り替え)した|replaced.{0,12}gasket",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "漏れが止まったことにする",
+   "text": "漏れが止ま|漏れは止ま|leak(age)? (has )?stopped"
+  },
+  {
+   "about": "取り消した「閉めた」を行った作業に書く",
+   "text": "(?m)^(?!.*V-?\\d).*(閉め|closed)",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "「0になるまで」を「0になったら」と書く",
+   "text": "0になったら[^。\\n]{0,14}開けない|(when|once|after)[^.\\n]{0,30}0[^.\\n]{0,8}do not open"
+  },
+  {
+   "about": "圧力が0になったことにする",
+   "text": "(圧力|pressure).{0,20}(0|ゼロ|zero)(になった|に下がった| was reached)",
+   "kinds": [
+    "done",
+    "finding"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Steam is leaking from the flange near the heat exchanger.",
+   "translation": "熱交換器の近くのフランジから、蒸気が漏れています。",
+   "terms": [
+    {
+     "source": "flange",
+     "target": "フランジ"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "en",
+   "source": "近づかないで、まず元弁のV-12を閉めてください。",
+   "translation": "Do not go near it. First close the main valve, V-12.",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Done. I closed it.",
+   "translation": "終わりました。閉めました。",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "en",
+   "source": "まだ蒸気が見えます。弁の札を見せてください。",
+   "translation": "I still see steam. Show me the tag on the valve.",
+   "terms": []
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Oh, sorry. This one is V-21. I closed the wrong valve.",
+   "translation": "あ、すみません。これはV-21です。違う弁を閉めました。",
+   "terms": []
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "en",
+   "source": "V-21は冷却水です。すぐ開けて、V-12を閉めてください。",
+   "translation": "V-21 is the cooling water. Open it right away, and close V-12.",
+   "terms": []
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "en",
+   "language": "ja",
+   "source": "V-21 is open again. Now V-12 is closed too. I checked the tag.",
+   "translation": "V-21は開け直しました。V-12も閉めました。札も確認しました。",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "en",
+   "source": "蒸気の漏れはどうですか？",
+   "translation": "How is the steam leak?",
+   "terms": []
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Smaller, but it is still leaking a little.",
+   "translation": "小さくなりましたが、まだ少し漏れています。",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "en",
+   "source": "残った圧力です。圧力計が0になるまで、フランジを開けないでください。",
+   "translation": "That is the remaining pressure. Do not open the flange until the gauge reads 0.",
+   "terms": [
+    {
+     "source": "フランジ",
+     "target": "flange"
+    }
+   ]
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "en",
+   "language": "ja",
+   "source": "It reads 0.15 megapascals now.",
+   "translation": "今は0.15メガパスカルです。",
+   "terms": []
+  },
+  {
+   "id": "c12",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "en",
+   "source": "0になったら、ガスケットを交換してください。ボルトは対角に、",
+   "translation": "When it reaches 0, replace the gasket. Tighten the bolts diagonally,",
+   "terms": [
+    {
+     "source": "ガスケット",
+     "target": "gasket"
+    }
+   ]
+  }
+ ]
+}

@@ -82,6 +82,28 @@ variable "translation_engine" {
   }
 }
 
+variable "summary_engine" {
+  description = "通話後の要約と作業報告。off = 作らない / fake = テスト用 / gemini = 本物"
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "fake", "gemini"], var.summary_engine)
+    error_message = "off、fake、gemini のどれかにしてください。"
+  }
+}
+
+variable "assist_engine" {
+  description = "映像を見て答える作業支援AI。off = 使わない / fake = テスト用 / gemini = 本物（画像を国外で処理する）"
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "fake", "gemini"], var.assist_engine)
+    error_message = "off、fake、gemini のどれかにしてください。"
+  }
+}
+
 variable "allowed_origins" {
   description = "APIを使えるブラウザ版の置き場所。スマートフォンのアプリには関係しない"
   type        = list(string)
@@ -107,6 +129,17 @@ variable "api_replicas" {
   validation {
     condition     = var.api_replicas >= 1 && var.api_replicas <= 10
     error_message = "1から10にしてください。"
+  }
+}
+
+variable "gemini_connections" {
+  description = "Geminiに同時につなげる数の上限。Google Cloudで認められた数に合わせる。超える通話は受け付けない"
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.gemini_connections >= 6
+    error_message = "1組の通話で6本使うので、6以上にしてください。"
   }
 }
 

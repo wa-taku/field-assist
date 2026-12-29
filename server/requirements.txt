@@ -1,9 +1,13 @@
+# 直したら、server/ で次を実行し、requirements.lock も一緒に入れる（イメージに入るのは、そちらに書いた版だけ）
+#   uv pip compile requirements.txt --universal --python-version 3.13 --generate-hashes -o requirements.lock
+# 部品を新しくするときは、--upgrade を付ける
 fastapi>=0.120
 uvicorn[standard]>=0.38
 psycopg[binary,pool]>=3.2
 pyjwt[crypto]>=2.10
 aiohttp>=3.13
 opencc>=1.2
+google-genai>=3.12
 azure-storage-blob>=12.27
 av>=19.1
 numpy>=2

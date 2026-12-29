@@ -1,0 +1,20 @@
+# iPhoneの画面を操作する試験。アプリのプロジェクトとは分けてあり、入っているアプリをIDで開く
+name: CallTests
+targets:
+  CallTests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources: [CallTests.swift]
+    settings:
+      GENERATE_INFOPLIST_FILE: YES
+      PRODUCT_BUNDLE_IDENTIFIER: com.example.remoteAssist.CallTests
+      SWIFT_VERSION: "5.0"
+      CODE_SIGN_IDENTITY: "-"
+schemes:
+  CallTests:
+    build:
+      targets:
+        CallTests: [test]
+    test:
+      targets: [CallTests]

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -118,6 +119,7 @@ class Connection {
     required this.token,
     required this.keepRecording,
     required this.keepCaptions,
+    this.assist = false,
   });
 
   final String broadcastId;
@@ -126,6 +128,9 @@ class Connection {
   final String token;
   final bool keepRecording;
   final bool keepCaptions;
+
+  /// 映像の1枚について、AIに質問できるか。
+  final bool assist;
 }
 
 class Broadcast {
@@ -135,6 +140,7 @@ class Broadcast {
     required this.language,
     required this.startedAt,
     required this.available,
+    this.canTranslate = true,
     required this.keepRecording,
     required this.keepCaptions,
   });
@@ -146,6 +152,9 @@ class Broadcast {
 
   /// falseなら、ほかの支援者が対応中。
   final bool available;
+
+  /// falseなら、翻訳できる通話の数が上限に達している。同じ言語の人は入れる。
+  final bool canTranslate;
   final bool keepRecording;
   final bool keepCaptions;
 }
@@ -210,17 +219,85 @@ class Recording {
   final Uri? url;
 }
 
+/// 要約と作業報告の見出し。並び順のまま表示する。
+enum ReportKind { done, finding, instruction, remaining, caution }
+
+enum ReportState { working, saved, failed }
+
+class ReportItem {
+  const ReportItem({
+    required this.kind,
+    required this.texts,
+    required this.captions,
+    required this.unproven,
+  });
+
+  final ReportKind kind;
+
+  /// 言語ごとの文。
+  final Map<String, String> texts;
+
+  /// もとになった字幕のID。
+  final Set<String> captions;
+
+  /// もとの字幕にない数値が入っている。
+  final bool unproven;
+}
+
+/// AIが字幕から作った、通話の要約と作業報告。
+class CallReport {
+  const CallReport({
+    required this.state,
+    this.summary = const {},
+    this.summaryUnproven = false,
+    this.items = const [],
+  });
+
+  factory CallReport.fromJson(Map<String, dynamic> json) => CallReport(
+    state: ReportState.values.byName(json['state'] as String),
+    summary: (json['summary'] as Map<String, dynamic>).cast(),
+    summaryUnproven: json['summary_unproven'] as bool,
+    items: [
+      for (final i in (json['items'] as List<dynamic>).cast<Map<String, dynamic>>())
+        ReportItem(
+          kind: ReportKind.values.byName(i['kind'] as String),
+          texts: (i['texts'] as Map<String, dynamic>).cast(),
+          captions: {...(i['captions'] as List<dynamic>).cast()},
+          unproven: i['unproven'] as bool,
+        ),
+    ],
+  );
+
+  final ReportState state;
+
+  /// 言語ごとの文。
+  final Map<String, String> summary;
+  final bool summaryUnproven;
+  final List<ReportItem> items;
+}
+
 class HistoryDetail {
-  const HistoryDetail({required this.item, required this.recordings, required this.captions});
+  const HistoryDetail({
+    required this.item,
+    required this.recordings,
+    required this.captions,
+    this.report,
+  });
 
   final HistoryItem item;
   final List<Recording> recordings;
   final List<Caption> captions;
+
+  /// nullなら、まだ作り始めていないか、作らない通話。
+  final CallReport? report;
 }
 
 class ApiClient {
   ApiClient({required this.baseUrl, this.token, http.Client? client})
     : _http = client ?? http.Client();
+
+  /// 答えの続きを待つ時間。手元のPCで動かすAIは、答え始めるまでに数分かかることがある。
+  static const _answerPatience = Duration(seconds: 320);
 
   final String baseUrl;
 
@@ -283,6 +360,7 @@ class ApiClient {
           language: b['language'] as String,
           startedAt: DateTime.parse(b['started_at'] as String),
           available: b['available'] as bool,
+          canTranslate: b['can_translate'] as bool? ?? true, // 古いサーバーは返さない
           keepRecording: b['keep_recording'] as bool,
           keepCaptions: b['keep_captions'] as bool,
         ),
@@ -342,6 +420,10 @@ class ApiClient {
         for (final c in (body['captions'] as List<dynamic>).cast<Map<String, dynamic>>())
           Caption.fromJson(c),
       ],
+      report: switch (body['report']) {
+        final Map<String, dynamic> report => CallReport.fromJson(report),
+        _ => null, // 古いサーバーは返さない
+      },
     );
   }
 
@@ -361,29 +443,50 @@ class ApiClient {
     token: body['token'] as String,
     keepRecording: body['keep_recording'] as bool,
     keepCaptions: body['keep_captions'] as bool,
+    assist: body['assist'] as bool? ?? false, // 古いサーバーは返さない
   );
 
-  Future<dynamic> _send(String method, String path, {Object? body, bool authorized = true}) async {
-    final bearer = authorized ? await token?.call() : null;
-    final http.Response response;
-    try {
-      final request = http.Request(method, Uri.parse('$baseUrl$path'));
-      if (bearer != null) request.headers['authorization'] = 'Bearer $bearer';
-      if (body != null) {
-        request.headers['content-type'] = 'application/json';
-        request.body = jsonEncode(body);
-      }
-      response = await http.Response.fromStream(
-        await _http.send(request).timeout(const Duration(seconds: 15)),
+  /// 映像の1枚（JPEG）について、AIに質問する。答えは、できた分から届く。
+  Stream<String> ask(String id, {required Uint8List image, required String question}) async* {
+    final response = await _open(
+      'POST',
+      '/v1/broadcasts/$id/questions',
+      body: {'image': base64Encode(image), 'question': question},
+      patience: const Duration(seconds: 30), // 画像を送り終えるまで
+    );
+    if (response.statusCode >= 400) {
+      final text = (await http.Response.fromStream(response)).bodyBytes;
+      throw ApiException(
+        _errorCode(utf8.decode(text, allowMalformed: true)) ?? 'http_${response.statusCode}',
       );
+    }
+    try {
+      final lines = response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(_answerPatience);
+      await for (final line in lines) {
+        final part = jsonDecode(line) as Map<String, dynamic>;
+        if (part['error'] case final String code) throw ApiException(code);
+        if (part['done'] == true) return;
+        yield part['text'] as String;
+      }
     } on TimeoutException {
-      throw const ApiException('offline');
+      throw const ApiException('assist_timeout');
     } on http.ClientException {
       throw const ApiException('offline');
-    } on FormatException {
-      throw const ApiException('invalid_url');
-    } on ArgumentError {
-      throw const ApiException('invalid_url');
+    }
+    throw const ApiException('offline'); // 答えの途中で切れた
+  }
+
+  Future<dynamic> _send(String method, String path, {Object? body, bool authorized = true}) async {
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(
+        await _open(method, path, body: body, authorized: authorized),
+      );
+    } on http.ClientException {
+      throw const ApiException('offline');
     }
     final text = utf8.decode(response.bodyBytes, allowMalformed: true);
     if (response.statusCode >= 400) {
@@ -393,6 +496,33 @@ class ApiClient {
       return text.isEmpty ? null : jsonDecode(text);
     } on FormatException {
       throw const ApiException('invalid_url'); // APIではない別のサーバーにつながっている
+    }
+  }
+
+  Future<http.StreamedResponse> _open(
+    String method,
+    String path, {
+    Object? body,
+    bool authorized = true,
+    Duration patience = const Duration(seconds: 15),
+  }) async {
+    final bearer = authorized ? await token?.call() : null;
+    try {
+      final request = http.Request(method, Uri.parse('$baseUrl$path'));
+      if (bearer != null) request.headers['authorization'] = 'Bearer $bearer';
+      if (body != null) {
+        request.headers['content-type'] = 'application/json';
+        request.body = jsonEncode(body);
+      }
+      return await _http.send(request).timeout(patience);
+    } on TimeoutException {
+      throw const ApiException('offline');
+    } on http.ClientException {
+      throw const ApiException('offline');
+    } on FormatException {
+      throw const ApiException('invalid_url');
+    } on ArgumentError {
+      throw const ApiException('invalid_url');
     }
   }
 

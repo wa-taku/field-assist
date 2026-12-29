@@ -13,10 +13,13 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
+  flutter_webrtc: 1.8.0 # livekit_client が使う版にそろえる
   http: ^1.7.0
+  image: ^4.15.1
   intl: ^0.20.3
   livekit_client: 2.16.0
   material_ui: ^1.1.0
+  path_provider: ^2.1.7
   permission_handler: ^13.1.1
   shared_preferences: ^2.5.6
   video_player: ^2.14.1

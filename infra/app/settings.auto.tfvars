@@ -11,10 +11,22 @@ livekit_cloud = {
 # fake = テスト用の決まった文を返す / gemini = 本物の翻訳
 translation_engine = "gemini"
 
+# ---- 通話後の要約と作業報告（先に docs/call-reports.md の「Azureで使う」を行う） ----
+# off = 作らない / fake = テスト用 / gemini = 本物
+summary_engine = "off"
+
+# ---- 映像を見て答える作業支援AI（先に docs/work-assistant.md の「Azureで使う」を行う） ----
+# off = 使わない / fake = テスト用 / gemini = 本物。画像を国外で処理する
+assist_engine = "off"
+
 # ---- 台数 ----
 running        = true # falseにすると止まる
 api_replicas   = 1    # 2にすると、1つが落ちても使える
 agent_replicas = 1    # 1つで同時に5組まで。Geminiの同時接続の上限も引き上げる（1組につき6本）
+
+# Geminiの同時接続の上限。Google Cloudで引き上げが認められたら、その数に直す
+# 20本なら同時に3組まで。超える通話は「混み合っています」と断り、通話中の人の訳を守る
+gemini_connections = 20
 
 # ---- ブラウザ版 ----
 # PCのブラウザ（flutter run -d chrome --web-port 8080）から試す間だけ許可する。本番では消す

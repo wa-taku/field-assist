@@ -1,6 +1,7 @@
 """配信・参加者・録画・字幕の記録をPostgreSQLで管理する。"""
 
 import contextlib
+import logging
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,14 +11,22 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
+from agent import languages
+
 from .auth import User
 from .config import Config
+
+log = logging.getLogger("store")
 
 SCHEMA = (Path(__file__).parent / "schema.sql").read_text("utf-8")
 
 # 席を使っている参加者。確保したまま接続しなかった席は、時間が過ぎれば空く
 _ACTIVE = """(p.state = 'joined' OR
               (p.state = 'reserved' AND p.changed_at > now() - %(reserve)s * interval '1 second'))"""
+
+# 通話を続けている参加者。通信が切れただけの人は、戻ってくるまでの間も数える（自分で出た人は数えない）
+_HOLDING = f"""({_ACTIVE} OR (p.state = 'left' AND p.livekit_sid IS NOT NULL
+              AND p.changed_at > now() - %(grace)s * interval '1 second'))"""
 
 # 録画・字幕を残す設定で、まだ期限が来ていないか。通話中と、日数がNULLのものには期限がない
 _KEPT = """(b.keep_{0} AND (b.ended_at IS NULL OR b.{0}_days IS NULL
@@ -29,6 +38,12 @@ _HAS_RECORDING = f"""({_RECORDING_KEPT}
 _HAS_CAPTIONS = f"""({_CAPTIONS_KEPT}
     AND EXISTS (SELECT 1 FROM captions c WHERE c.broadcast_id = b.id))"""
 
+MAX_REPORT_ATTEMPTS = 3
+# 作りかけのまま止まったもの（APIが落ちたなど）と、失敗したものを、やり直すまでの時間
+_REPORT_LOST = "(r.state = 'working' AND r.changed_at < now() - interval '5 minutes')"
+_REPORT_RETRY = f"""(r.attempts < {MAX_REPORT_ATTEMPTS} AND ({_REPORT_LOST}
+    OR (r.state = 'failed' AND r.changed_at < now() - interval '1 minute')))"""
+
 MAX_FAILED_RECORDINGS = 3  # 設定の誤りなどで録画が失敗し続けるとき、やり直しを止める回数
 
 
@@ -38,6 +53,10 @@ class NotFound(Exception):
 
 class Full(Exception):
     pass
+
+
+class TranslationFull(Exception):
+    """翻訳できる通話の数が、上限に達している。"""
 
 
 @dataclass(frozen=True)
@@ -132,9 +151,46 @@ class Store:
                     self._params | {"id": broadcast_id, "user": user.id})).fetchone()
                 if others["n"] >= self._config.max_supporters:
                     raise Full
+                await self._check_translation(c, broadcast_id, row["broadcaster_id"], language)
             await self._reserve(c, broadcast_id, user, role, language)
         return Seat(role, Retention(row["keep_recording"], row["recording_days"],
                                     row["keep_captions"], row["captions_days"]))
+
+    async def _check_translation(self, c: AsyncConnection, broadcast_id: str,
+                                 broadcaster_id: str, language: str) -> None:
+        """この支援者が入ると、翻訳できる通話の数を超えるなら断る。
+
+        1組でも超えると、Geminiへの接続が足りなくなり、すでに通話している人の訳まで抜けるため。
+        """
+        limit = self._config.max_translated_calls
+        if not limit:
+            return
+        broadcaster = await (await c.execute(
+            "SELECT language FROM participants WHERE broadcast_id = %s AND user_id = %s",
+            (broadcast_id, broadcaster_id))).fetchone()
+        if languages.base(broadcaster["language"]) == languages.base(language):
+            return  # 同じ言語なら翻訳しない
+        # 別々の配信に同時に入っても、上限を超えないように、数えて席を取り終わるまで1人ずつにする
+        await c.execute("SELECT pg_advisory_xact_lock(7003)")
+        calls = await self._translated_calls(c)
+        if broadcast_id not in calls and len(calls) >= limit:
+            log.warning("refused a supporter: %d translated calls, limit %d", len(calls), limit)
+            raise TranslationFull
+
+    async def _translated_calls(self, c: AsyncConnection, only: str | None = None) -> set[str]:
+        """違う言語の人が話している（翻訳を使っている）配信。"""
+        rows = await (await c.execute(
+            f"""SELECT p.broadcast_id, array_agg(p.language) AS languages
+                  FROM participants p JOIN broadcasts b ON b.id = p.broadcast_id
+                 WHERE b.ended_at IS NULL AND {_HOLDING}
+                   AND (%(only)s::text IS NULL OR b.id = %(only)s)
+                 GROUP BY p.broadcast_id HAVING count(*) > 1""",
+            self._params | {"only": only})).fetchall()
+        return {r["broadcast_id"] for r in rows
+                if len({languages.base(code) for code in r["languages"]}) > 1}
+
+    async def needs_translation(self, c: AsyncConnection, broadcast_id: str) -> bool:
+        return broadcast_id in await self._translated_calls(c, broadcast_id)
 
     @staticmethod
     async def _reserve(c: AsyncConnection, broadcast_id: str, user: User, role: str,
@@ -149,8 +205,10 @@ class Store:
 
     async def live(self, user: User) -> list[dict]:
         """一覧に出す配信。同じ組織の、配信者が接続しているものだけを返す。"""
+        limit = self._config.max_translated_calls
         async with self._pool.connection() as c:
-            return await (await c.execute(
+            calls = await self._translated_calls(c) if limit else set()
+            rows = await (await c.execute(
                 f"""SELECT b.id, b.broadcaster_name, b.created_at, b.keep_recording, b.keep_captions,
                            me.language,
                            (SELECT count(*) FROM participants p WHERE p.broadcast_id = b.id
@@ -163,6 +221,8 @@ class Store:
                      ORDER BY b.created_at DESC LIMIT 100""",
                 self._params | {"user": user.id, "org": user.organization_id,
                                 "max": self._config.max_supporters})).fetchall()
+        return [r | {"can_translate": not limit or len(calls) < limit or r["id"] in calls}
+                for r in rows]
 
     async def end(self, broadcast_id: str, reason: str, by: str | None = None) -> bool:
         async with self._pool.connection() as c:
@@ -173,19 +233,49 @@ class Store:
                 {"id": broadcast_id, "reason": reason, "by": by})
             return cur.rowcount > 0
 
-    async def leave(self, broadcast_id: str, user_id: str) -> None:
+    async def ended(self, ids: set[str]) -> list[str]:
+        """このうち、終わった配信。別の環境で作られた、知らないIDは含めない。"""
         async with self._pool.connection() as c:
-            await c.execute(
-                "UPDATE participants SET state = 'left', changed_at = now() "
-                "WHERE broadcast_id = %s AND user_id = %s AND state <> 'left'",
-                (broadcast_id, user_id))
+            rows = await (await c.execute(
+                "SELECT id FROM broadcasts WHERE id = ANY(%s) AND ended_at IS NOT NULL",
+                (list(ids),))).fetchall()
+        return [r["id"] for r in rows]
 
-    async def connected(self, broadcast_id: str, user_id: str, sid: str) -> None:
+    async def leave(self, broadcast_id: str, user_id: str, *, by_choice: bool = False) -> None:
+        """by_choice: 自分で通話を終えた。戻ってくるのを待たず、翻訳の枠をすぐ次の人に渡す。"""
         async with self._pool.connection() as c:
             await c.execute(
-                "UPDATE participants SET state = 'joined', livekit_sid = %s, changed_at = now(), "
-                "joined_at = coalesce(joined_at, now()) "
-                "WHERE broadcast_id = %s AND user_id = %s", (sid, broadcast_id, user_id))
+                "UPDATE participants SET state = 'left', changed_at = now(), "
+                "livekit_sid = CASE WHEN %(by_choice)s THEN NULL ELSE livekit_sid END "
+                "WHERE broadcast_id = %(id)s AND user_id = %(user)s "
+                "AND (state <> 'left' OR %(by_choice)s)",
+                {"id": broadcast_id, "user": user_id, "by_choice": by_choice})
+
+    async def connected(self, broadcast_id: str, user_id: str, sid: str) -> bool:
+        """ルームに入った。
+
+        通信が切れていた間や、つなぐのが遅れた間に、席がほかの支援者で埋まっていたら、Falseを返す。
+        """
+        async with self._pool.connection() as c:
+            params = self._params | {"id": broadcast_id, "user": user_id, "sid": sid,
+                                     "max": self._config.max_supporters}
+            # joinと同じ行をロックし、席を次の人に渡す処理と重ならないようにする
+            await c.execute("SELECT 1 FROM broadcasts WHERE id = %(id)s FOR UPDATE", params)
+            cur = await c.execute(
+                f"""UPDATE participants me SET state = 'joined', livekit_sid = %(sid)s,
+                           changed_at = now(), joined_at = coalesce(joined_at, now())
+                     WHERE broadcast_id = %(id)s AND user_id = %(user)s
+                       AND (role = 'broadcaster' OR state = 'joined' OR
+                            (SELECT count(*) FROM participants p WHERE p.broadcast_id = %(id)s
+                              AND p.role = 'supporter' AND p.user_id <> %(user)s AND {_ACTIVE})
+                            < %(max)s)""", params)
+            if cur.rowcount:
+                return True
+            # 参加者でないもの（翻訳エージェント、録画係、別の環境の人）には、席がない
+            row = await (await c.execute(
+                "SELECT 1 FROM participants WHERE broadcast_id = %(id)s AND user_id = %(user)s",
+                params)).fetchone()
+        return row is None
 
     async def disconnected(self, broadcast_id: str, user_id: str, sid: str) -> None:
         async with self._pool.connection() as c:
@@ -339,6 +429,27 @@ class Store:
             raise NotFound
         return dict(row)
 
+    # ---- AIへの質問 ----
+
+    async def ask(self, broadcast_id: str, user: User, limit: int) -> dict:
+        """通話中の支援者かを確かめて1回と数え、答えるのに要ることを返す。"""
+        async with self._pool.connection() as c:
+            row = await (await c.execute(
+                f"""SELECT b.scene, b.broadcaster_id, b.questions, p.language
+                      FROM broadcasts b JOIN participants p ON p.broadcast_id = b.id
+                     WHERE b.id = %(id)s AND b.organization_id = %(org)s AND b.ended_at IS NULL
+                       AND p.user_id = %(user)s AND p.role = 'supporter' AND {_ACTIVE}
+                       FOR UPDATE OF b""",
+                self._params | {"id": broadcast_id, "org": user.organization_id,
+                                "user": user.id})).fetchone()
+            if row is None:
+                raise NotFound
+            if row["questions"] >= limit:
+                raise Full
+            await c.execute("UPDATE broadcasts SET questions = questions + 1 WHERE id = %s",
+                            (broadcast_id,))
+        return row
+
     # ---- 字幕 ----
 
     async def keeps_captions(self, c: AsyncConnection, broadcast_id: str) -> bool:
@@ -369,6 +480,63 @@ class Store:
             await c.execute(
                 f"DELETE FROM captions c USING broadcasts b WHERE b.id = c.broadcast_id "
                 f"AND b.ended_at IS NOT NULL AND NOT {_CAPTIONS_KEPT}")
+            await c.execute(
+                f"DELETE FROM reports r USING broadcasts b WHERE b.id = r.broadcast_id "
+                f"AND NOT {_CAPTIONS_KEPT}")
+
+    # ---- 要約と作業報告 ----
+
+    async def claim_report(self) -> dict | None:
+        """まとめる通話を1つ選び、作業中にする。APIが複数動いていても、同じものは渡さない。
+
+        この機能を入れる前の通話をまとめて処理しないように、終わって1日以内のものだけにする。
+        """
+        async with self._pool.connection() as c:
+            return await (await c.execute(
+                f"""WITH claimed AS (
+                      INSERT INTO reports AS r (broadcast_id, state)
+                      SELECT b.id, 'working' FROM broadcasts b
+                        LEFT JOIN reports r ON r.broadcast_id = b.id
+                       WHERE b.ended_at < now() - %s * interval '1 second'
+                         AND b.ended_at > now() - interval '1 day'
+                         AND {_HAS_CAPTIONS}
+                         AND (r.broadcast_id IS NULL OR {_REPORT_RETRY})
+                       ORDER BY b.ended_at LIMIT 1
+                      ON CONFLICT (broadcast_id) DO UPDATE
+                         SET state = 'working', attempts = r.attempts + 1, changed_at = now()
+                       WHERE {_REPORT_RETRY}
+                      RETURNING r.broadcast_id, r.attempts)
+                    SELECT claimed.*, b.broadcaster_id, b.scene,
+                           (SELECT array_agg(language ORDER BY first) FROM (
+                              SELECT p.language, min(p.joined_at) AS first FROM participants p
+                               WHERE p.broadcast_id = b.id AND p.joined_at IS NOT NULL
+                               GROUP BY p.language) spoken) AS languages
+                      FROM claimed JOIN broadcasts b ON b.id = claimed.broadcast_id""",
+                (self._config.report_wait_seconds,))).fetchone()
+
+    async def finish_report(self, broadcast_id: str, attempt: int, content: dict | None,
+                            model: str) -> bool:
+        """できたまとめを保存する。作っている間に字幕が消されていれば、保存しない。"""
+        async with self._pool.connection() as c:
+            cur = await c.execute(
+                f"""UPDATE reports r SET state = %s, content = %s, model = %s, changed_at = now()
+                      FROM broadcasts b
+                     WHERE r.broadcast_id = %s AND r.state = 'working' AND r.attempts = %s
+                       AND b.id = r.broadcast_id AND {_CAPTIONS_KEPT}""",
+                ("saved" if content else "failed", Jsonb(content) if content else None, model,
+                 broadcast_id, attempt))
+            return cur.rowcount > 0
+
+    async def report(self, broadcast_id: str) -> dict | None:
+        """stateは、やり直す予定があるうちは working のまま返す。15分変わらなければ、止まっている。"""
+        async with self._pool.connection() as c:
+            return await (await c.execute(
+                f"""SELECT CASE WHEN state = 'saved' THEN state
+                                WHEN state = 'failed' AND attempts >= {MAX_REPORT_ATTEMPTS}
+                                     OR changed_at < now() - interval '15 minutes' THEN 'failed'
+                                ELSE 'working' END AS state,
+                           changed_at, content
+                      FROM reports r WHERE broadcast_id = %s""", (broadcast_id,))).fetchone()
 
     # ---- 履歴 ----
 

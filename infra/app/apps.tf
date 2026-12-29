@@ -29,6 +29,12 @@ locals {
   # 1コアで測ると、5組でCPUを7割使い、7組では上限で待たされる時間が半分を超えた
   calls_per_agent = 5
 
+  # 同時に翻訳できる通話の数。Geminiは1組で6本つなぐ。超えると全員の訳が抜けるので、APIが断る
+  translated_calls = min(
+    var.agent_replicas * local.calls_per_agent,
+    var.translation_engine == "gemini" ? floor(var.gemini_connections / 6) : 1000,
+  )
+
   # コンテナの秘密の値の名前 = Key Vaultの中の名前。中身はコンテナがKey Vaultから直接読む
   api_secrets = merge(
     {
@@ -49,6 +55,8 @@ locals {
     {
       DATABASE_URL  = "postgresql://${local.name}@${local.database_host}/${azurerm_postgresql_flexible_server_database.main.name}?sslmode=require"
       SWEEP_SECONDS = "2" # LiveKitからの通知が届かなくても動くように、短い間隔で様子を見る
+
+      MAX_TRANSLATED_CALLS = tostring(local.translated_calls)
     },
     var.entra == null ? {} : {
       ENTRA_TENANT_ID        = var.entra.tenant_id
@@ -61,6 +69,10 @@ locals {
       RECORDER_JOB          = local.recorder_job_id
       AZURE_CLIENT_ID       = local.setup.server_identity.client_id
     },
+    { SUMMARY_ENGINE = var.summary_engine },
+    var.summary_engine == "gemini" ? local.google_env : {},
+    { ASSIST_ENGINE = var.assist_engine },
+    var.assist_engine == "gemini" ? local.google_env : {},
     length(var.allowed_origins) == 0 ? {} : { ALLOWED_ORIGINS = join(",", var.allowed_origins) },
   )
   api_secret_env = merge(
@@ -73,6 +85,13 @@ locals {
   )
 
   google = local.setup.google
+  google_env = local.google == null ? {} : {
+    GOOGLE_CLOUD_PROJECT       = local.google.project
+    GOOGLE_SERVICE_ACCOUNT     = local.google.service_account
+    GOOGLE_FEDERATION_PROVIDER = local.google.provider
+    GOOGLE_FEDERATION_AUDIENCE = local.google.audience
+    AZURE_CLIENT_ID            = local.setup.server_identity.client_id
+  }
   agent_env = merge(
     local.livekit_env,
     {
@@ -80,13 +99,7 @@ locals {
       MAX_CALLS_PER_AGENT = tostring(local.calls_per_agent)
       TRANSLATION_ENGINE  = var.translation_engine
     },
-    var.translation_engine == "fake" || local.google == null ? {} : {
-      GOOGLE_CLOUD_PROJECT       = local.google.project
-      GOOGLE_SERVICE_ACCOUNT     = local.google.service_account
-      GOOGLE_FEDERATION_PROVIDER = local.google.provider
-      GOOGLE_FEDERATION_AUDIENCE = local.google.audience
-      AZURE_CLIENT_ID            = local.setup.server_identity.client_id
-    },
+    var.translation_engine == "gemini" ? local.google_env : {},
   )
 }
 
@@ -169,6 +182,17 @@ resource "azurerm_container_app" "api" {
         path      = "/healthz"
         port      = 8000
       }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.summary_engine != "gemini" || local.google != null
+      error_message = "要約と作業報告を使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
+    }
+    precondition {
+      condition     = var.assist_engine != "gemini" || local.google != null
+      error_message = "作業支援AIを使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
     }
   }
 }

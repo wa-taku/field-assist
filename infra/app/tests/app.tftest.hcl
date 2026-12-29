@@ -124,6 +124,67 @@ run "gemini" {
     condition     = one([for e in azurerm_container_app.agent.template[0].container[0].env : e.value if e.name == "GOOGLE_FEDERATION_PROVIDER"]) == "projects/1/locations/global/workloadIdentityPools/azure/providers/azure"
     error_message = "Google Cloudへの接続の設定が渡っていません"
   }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "3"
+    error_message = "Geminiが20本までなら、通話は3組までです"
+  }
+}
+
+run "more_connections_than_agents" {
+  command = plan
+  variables {
+    translation_engine = "gemini"
+    gemini_connections = 120
+    agent_replicas     = 2
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "10"
+    error_message = "翻訳エージェントで受けられる数を超えて、通話を受け付けています"
+  }
+}
+
+run "summary_is_off_by_default" {
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "SUMMARY_ENGINE"]) == "off" && !contains([for e in azurerm_container_app.api.template[0].container[0].env : e.name], "GOOGLE_CLOUD_PROJECT")
+    error_message = "指定していないのに、要約を作ろうとしています"
+  }
+}
+
+run "summary" {
+  variables {
+    summary_engine = "gemini"
+  }
+  assert {
+    condition = { for e in azurerm_container_app.api.template[0].container[0].env : e.name => e.value if contains(["SUMMARY_ENGINE", "GOOGLE_CLOUD_PROJECT", "GOOGLE_FEDERATION_PROVIDER", "AZURE_CLIENT_ID"], e.name) } == {
+      SUMMARY_ENGINE             = "gemini"
+      GOOGLE_CLOUD_PROJECT       = "example"
+      GOOGLE_FEDERATION_PROVIDER = "projects/1/locations/global/workloadIdentityPools/azure/providers/azure"
+      AZURE_CLIENT_ID            = "55555555-5555-5555-5555-555555555555"
+    }
+    error_message = "APIがGoogle Cloudにつながりません"
+  }
+}
+
+run "assist_is_off_by_default" {
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "ASSIST_ENGINE"]) == "off" && !contains([for e in azurerm_container_app.api.template[0].container[0].env : e.name], "GOOGLE_CLOUD_PROJECT")
+    error_message = "指定していないのに、画像をAIに送れるようになっています"
+  }
+}
+
+run "assist" {
+  variables {
+    assist_engine = "gemini"
+  }
+  assert {
+    condition = { for e in azurerm_container_app.api.template[0].container[0].env : e.name => e.value if contains(["ASSIST_ENGINE", "GOOGLE_CLOUD_PROJECT", "GOOGLE_FEDERATION_PROVIDER", "AZURE_CLIENT_ID"], e.name) } == {
+      ASSIST_ENGINE              = "gemini"
+      GOOGLE_CLOUD_PROJECT       = "example"
+      GOOGLE_FEDERATION_PROVIDER = "projects/1/locations/global/workloadIdentityPools/azure/providers/azure"
+      AZURE_CLIENT_ID            = "55555555-5555-5555-5555-555555555555"
+    }
+    error_message = "APIがGoogle Cloudにつながりません"
+  }
 }
 
 run "stopped" {

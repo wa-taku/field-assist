@@ -1,0 +1,125 @@
+# iPhoneシミュレーターで、サーバーにつないで通話し、アプリを離れたとき、着信、イヤホン、カメラの切り替えを確かめる
+# 時間がかかり、非公開のリポジトリではmacOSの料金も高いため、手で動かしたときだけ動く
+name: iPhone版の通話
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: 試す場面（camera＝カメラ、phone＝着信、recall＝裏での短い着信のくり返し、hold＝保留の表示、headset＝イヤホン、watch＝見る側、broadcast＝配信する側、long＝画面を閉じて5分半）
+        default: camera phone recall hold headset watch broadcast long
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-call-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # 途中のコマンドの失敗も見逃さない
+
+jobs:
+  call:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      OUT: /tmp/ios-call
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # 書き間違いは、時間のかかる準備の前に見つける
+      - name: 試験の部品を検査する
+        run: |
+          mkdir -p "$OUT"
+          ci/ios-call/probe.sh "$OUT"
+          platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer
+          xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 -target arm64-apple-ios16.0-simulator \
+            -F "$platform/Library/Frameworks" -I "$platform/usr/lib" ci/ios-call/CallTests.swift
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: サーバーと試験の部品を入れる
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          pip install --quiet -r server/requirements.txt httpx sounddevice numpy &
+          brew install --quiet livekit postgresql@18 xcodegen switchaudio-osx
+          brew install --quiet --cask blackhole-2ch blackhole-16ch blackhole-64ch
+          wait $!
+
+      # シミュレーターのマイクとスピーカーを、仮想の音声装置につなぐ
+      - name: 音声装置を用意する
+        run: |
+          sudo killall coreaudiod
+          sleep 5
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 16ch"
+          SwitchAudioSource -a
+          db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          for client in com.apple.iphonesimulator com.apple.CoreSimulator.CoreSimulatorService com.apple.CoreSimulator.SimulatorTrampoline; do
+            sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceMicrophone', '$client', 0, 2, 4, 1, 'UNUSED', 0)"
+          done
+
+      - name: 音の測定が動くか確かめる
+        run: |
+          for which in usual other; do
+            python -u ci/ios-call/audio.py "$OUT" $which >"$OUT/check-$which.log" 2>&1 &
+          done
+          sleep 20
+          kill $(jobs -p) || true
+          head -40 "$OUT"/check-*.log
+          grep -q "iPhoneのスピーカー" "$OUT/check-usual.log"
+
+      - name: サーバーを動かす
+        run: ci/ios-call/server.sh "$OUT"
+
+      - name: 前に作ったアプリがあれば使う
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/Runner.app
+          key: ios-call-${{ hashFiles('app/lib/**', 'app/ios/**', 'app/pubspec.lock', 'ci/ios-call/simulator.py') }}
+
+      - name: アプリを作る
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          ci/install-flutter.sh
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          cd app
+          flutter pub get --enforce-lockfile
+          python ../ci/ios-call/simulator.py ~/.pub-cache/hosted/pub.dev build/ios
+          flutter build ios --simulator --debug --no-pub 2>&1 | tail -30
+          grep -rqa "simulator camera" build/ios/iphonesimulator/Runner.app || { echo "::error::代わりの映像が、アプリに入っていません"; exit 1; }
+          cp -R build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/"
+
+      # 通話の試験が失敗しても、次はビルドを省けるようにする
+      - name: 作ったアプリをとっておく
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/Runner.app
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: 通話する
+        env:
+          SCENES: ${{ inputs.scenes }}
+        run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT" "$SCENES"
+
+      - name: 記録を残す
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-call
+          path: |
+            ${{ env.OUT }}/*.txt
+            ${{ env.OUT }}/*.log
+            ${{ env.OUT }}/*.png
+            ${{ env.OUT }}/*.ips
+          retention-days: 7

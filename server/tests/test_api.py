@@ -15,15 +15,18 @@ import psycopg
 import pytest
 from aiohttp import test_utils, web
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
 from livekit import api as lkapi
 
 from agent.archive import authorization
-from api import jobs, recorder
+from api import jobs, recorder, summarizer
 from api.auth import EntraVerifier
 from api.config import Config, EntraConfig, StorageConfig
+from api.limits import FailureLimit
 from api.livekit_gateway import LiveKitGateway
 from api.main import create_app, sweep
 from api.storage import Storage
+from api.store import Store
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL がありません")
@@ -31,7 +34,8 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL が�
 CONFIG = Config(database_url=DATABASE_URL or "", livekit_url="ws://livekit.test",
                 livekit_api_url="http://livekit.test", livekit_api_key="devkey",
                 livekit_api_secret="s" * 32, session_secret="x" * 32, access_code="open-sesame",
-                storage=StorageConfig(account="assist", key="a2V5"), settle_seconds=0)
+                storage=StorageConfig(account="assist", key="a2V5"), settle_seconds=0,
+                report_wait_seconds=0)
 
 
 class FakeLiveKit(LiveKitGateway):
@@ -49,6 +53,9 @@ class FakeLiveKit(LiveKitGateway):
 
     async def delete_room(self, room):
         self.present.pop(room, None)
+
+    async def remove(self, room, user_id):
+        self.present[room].pop(user_id, None)
 
     async def ensure_translator(self, room, keep_captions):
         if self.dispatch_error:
@@ -86,6 +93,21 @@ class FakeJob:
 
     async def start(self):
         self.started += 1
+
+
+class ScriptedModel(summarizer.FakeModel):
+    """通信だけを置き換える。受け取った通話を残し、途中で何かを起こせる。"""
+
+    def __init__(self):
+        self.calls, self.error, self.meanwhile = [], None, None
+
+    async def answer(self, call):
+        self.calls.append(call)
+        if self.meanwhile:
+            await self.meanwhile()
+        if self.error:
+            raise self.error
+        return await super().answer(call)
 
 
 class World:
@@ -183,12 +205,13 @@ class Person:
 async def world(request):
     config = dataclasses.replace(CONFIG, **getattr(request, "param", {}))
     async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as c:
-        await c.execute("DROP TABLE IF EXISTS captions, recordings, participants, broadcasts, "
+        await c.execute("DROP TABLE IF EXISTS reports, captions, recordings, participants, broadcasts, "
                         "members, organizations")
     livekit = FakeLiveKit(config)
     storage = FakeStorage(config.storage) if config.storage else None
     app = create_app(config, livekit, storage,
-                     EntraVerifier(config.entra, fetch_entra) if config.entra else None)
+                     EntraVerifier(config.entra, fetch_entra) if config.entra else None,
+                     summarizer=ScriptedModel())
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -207,6 +230,52 @@ async def test_sign_in_is_required(world):
     assert r.status_code == 401
     r = await world.client.post("/v1/sessions", json={"access_code": "open-sesame", "name": "  "})
     assert r.status_code == 422
+
+
+async def test_wrong_codes_are_refused_for_a_while(world):
+    async def sign_in(code, address):
+        r = await world.client.post("/v1/sessions", json={"access_code": code, "name": "A"},
+                                    headers={"x-forwarded-for": address})
+        return r.status_code
+
+    # 左側は送り主が自由に書けるので、変えても別の人とは数えない
+    codes = [await sign_in("wrong", f"192.0.2.{i}, 203.0.113.1") for i in range(11)]
+    assert codes == [401] * 10 + [429]
+    assert await sign_in("open-sesame", "203.0.113.1") == 429
+    assert await sign_in("open-sesame", "203.0.113.2") == 200  # ほかの人は入れる
+
+
+def test_failures_are_forgotten_after_a_while():
+    now = 0
+    limit = FailureLimit(failures=2, seconds=60, clock=lambda: now)
+    for _ in range(2):
+        limit.check("a")
+        limit.failed("a")
+    with pytest.raises(HTTPException) as e:
+        limit.check("a")
+    assert (e.value.status_code, e.value.headers) == (429, {"retry-after": "60"})
+    now = 60
+    limit.check("a")
+    limit.failed("a")
+    limit.check("a")
+
+
+async def test_too_large_requests_are_refused_before_reading_them(world):
+    sent = 0
+
+    async def endless():
+        nonlocal sent
+        while True:
+            sent += 1
+            yield b"x" * 16 * 1024
+
+    for path in ("/v1/sessions", "/v1/livekit/webhook", "/v1/internal/recordings/x",
+                 "/v1/internal/broadcasts/x/captions"):
+        r = await world.client.post(path, content=b"x" * (64 * 1024 + 1))
+        assert (r.status_code, r.json()["detail"]) == (413, "too_large"), path
+        sent = 0
+        r = await world.client.post(path, content=endless())  # 長さを示さずに送り続ける
+        assert (r.status_code, sent) == (413, 5), path
 
 
 async def test_supporter_cannot_send_camera(world):
@@ -261,6 +330,81 @@ async def test_limit_is_a_setting(world):
     supporters = [await world.user(f"S{i}") for i in range(4)]
     codes = [r.status_code for r in await asyncio.gather(*(s.join(broadcast) for s in supporters))]
     assert sorted(codes) == [200, 200, 409, 409]
+
+
+async def calls(world, count):
+    """日本語の配信と、英語の支援者の組。"""
+    pairs = []
+    for i in range(count):
+        worker, supporter = await world.user(f"作業者{i}"), await world.user(f"S{i}")
+        pairs.append((await worker.broadcast(), worker, supporter))
+    return pairs
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 2}], indirect=True)
+async def test_translated_calls_never_exceed_the_limit(world, monkeypatch):
+    count = Store._translated_calls
+
+    async def slowly(self, c):
+        """数えてから席を取るまでに、ほかの人が割り込めるだけの間を空ける。"""
+        result = await count(self, c)
+        await asyncio.sleep(0.1)
+        return result
+
+    pairs = await calls(world, 8)
+    monkeypatch.setattr(Store, "_translated_calls", slowly)
+    results = await asyncio.gather(*(s.join(b) for b, _, s in pairs))
+    assert sorted(r.status_code for r in results) == [200, 200] + [409] * 6
+    assert {r.json()["detail"] for r in results if r.status_code == 409} == {"translation_full"}
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)
+async def test_same_language_calls_are_not_limited(world):
+    (first, _, a), (second, _, b), (third, _, _) = await calls(world, 3)
+    assert (await a.join(first)).status_code == 200
+    assert (await b.join(second)).status_code == 409
+    assert (await b.join(second, "ja")).status_code == 200
+    local = await world.user("日本語の支援者")
+    assert (await local.join(third, "ja")).status_code == 200
+    assert world.livekit.translators == [first]  # 翻訳エージェントの枠も使わない
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)
+async def test_list_tells_when_translation_is_full(world):
+    (first, worker, a), (second, _, b) = await calls(world, 2)
+    assert {x["can_translate"] for x in await b.list()} == {True}
+    await a.join(first)
+    assert {x["id"]: (x["available"], x["can_translate"]) for x in await b.list()} == {
+        first: (False, True), second: (True, False)}
+    await worker.post(f"/v1/broadcasts/{first}/end")
+    assert [(x["id"], x["can_translate"]) for x in await b.list()] == [(second, True)]
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)
+async def test_dropped_supporter_can_return_to_the_call(world):
+    (first, worker, a), (second, _, b) = await calls(world, 2)
+    await a.join(first)
+    await a.connect(first, "PA_1")
+    await world.notify("participant_left", first, a.id, "PA_1")  # 電波が切れた
+    assert (await b.join(second)).status_code == 409  # 戻ってくるまで、枠を取っておく
+    assert (await a.join(first)).status_code == 200
+    await a.connect(first, "PA_2")
+    await world.notify("participant_left", first, worker.id, "PA_worker")
+    assert (await worker.join(first, "ja")).status_code == 200  # 配信者は断られない
+    await a.post(f"/v1/broadcasts/{first}/leave")  # 自分で終えたら、すぐ次の人が使える
+    assert (await b.join(second)).status_code == 200
+
+
+@pytest.mark.parametrize("world", [{"max_translated_calls": 1, "reconnect_seconds": 1}],
+                         indirect=True)
+async def test_translation_is_released_when_nobody_returns(world):
+    (first, _, a), (second, _, b) = await calls(world, 2)
+    await a.join(first)
+    await a.connect(first, "PA_1")
+    await world.notify("participant_left", first, a.id, "PA_1")
+    assert (await b.join(second)).status_code == 409
+    await asyncio.sleep(1.1)
+    assert (await b.join(second)).status_code == 200
 
 
 async def test_late_leave_notice_of_an_old_connection_is_ignored(world):
@@ -364,6 +508,23 @@ async def test_sweep_ends_broadcasts_when_notices_are_lost(world):
     await world.sweep()
     assert set(world.livekit.present) == {alive}
     assert (await a.join(lost)).status_code == 404
+
+
+async def test_a_phone_that_returns_after_the_end_is_told_so(world):
+    """長く止まっていた端末は、手元の許可で入り直し、ルームを作り直してしまう。"""
+    worker, a = await world.user("作業者"), await world.user("A")
+    broadcast = await worker.broadcast()
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    present = world.livekit.present
+    elsewhere = "b_elsewhere"  # 同じLiveKitを使う、別の環境の配信
+    present[elsewhere] = {}
+    present[broadcast] = {worker.id: "PA_9"}
+    await world.sweep()
+    assert set(present) == {elsewhere}
+    present[broadcast] = {}
+    await world.notify("participant_joined", broadcast, worker.id, "PA_10")
+    assert set(present) == {elsewhere}
+    assert await a.list() == []
 
 
 # ---- 録画と字幕の履歴 ----
@@ -608,6 +769,13 @@ async def test_livekit_cloud_can_be_recorded_without_its_recording_feature(world
     assert "egress" not in used.lower()
 
 
+async def test_a_long_backlog_of_captions_is_accepted(world):
+    worker, a, broadcast = await talk(world, keep_captions=True)
+    long = [caption(f"c{i}", "開けてください" * 100) for i in range(200)]
+    assert len(json.dumps(long)) > 800_000
+    assert (await save_captions(world, broadcast, *long)).status_code == 204
+
+
 async def test_captions_are_updated_and_shown_to_participants(world):
     worker, a, broadcast = await talk(world, keep_captions=True, captions_days=7)
     assert world.livekit.keep_captions is True
@@ -678,6 +846,112 @@ async def test_recording_and_captions_expire_separately(world):
     await world.sql("UPDATE broadcasts SET ended_at = now() - interval '20 years'")
     await purge()
     assert len(await a.history()) == 1  # 日数なしの字幕は、自動では消えない
+
+
+# ---- 要約と作業報告 ----
+
+async def ended_call(world, **options):
+    """字幕を残して終わった通話。"""
+    worker, supporter, broadcast = await talk(world, **{"keep_captions": True, **options})
+    await save_captions(world, broadcast, caption(speaker=worker.id))
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    return worker, supporter, broadcast
+
+
+async def report_of(person, broadcast):
+    r = await person.request("GET", f"/v1/history/{broadcast}")
+    assert r.status_code == 200, r.text
+    return r.json()["report"]
+
+
+async def test_report_is_made_after_the_call_in_both_languages(world):
+    reporter, model = world.app.state.reporter, world.app.state.reporter._model
+    worker, supporter, broadcast = await talk(world, keep_captions=True, scene="maintenance")
+    await save_captions(world, broadcast, caption(speaker=worker.id))
+    await reporter.work()
+    assert not model.calls  # 通話中は作らない
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    assert await report_of(worker, broadcast) is None
+    await reporter.work()
+    await reporter.work()
+    [call] = model.calls  # 1回だけ
+    assert call.languages == ["ja", "en"] and call.broadcaster_id == worker.id
+    assert call.setting.startswith("Inspection and repair")
+    for person in (worker, supporter):
+        report = await report_of(person, broadcast)
+        assert report["state"] == "saved" and set(report["summary"]) == {"ja", "en"}
+        assert report["items"] == [{"kind": "done", "captions": ["c1"], "unproven": False,
+                                    "texts": {"ja": "配電盤を開けて", "en": "Open the panel"}}]
+
+
+async def test_no_report_without_kept_captions(world):
+    worker, _, broadcast = await talk(world, keep_recording=True)
+    await save_captions(world, broadcast, caption())
+    await finish(world, worker, broadcast, await world.claim())
+    empty, _, second = await talk(world, keep_captions=True)  # 字幕が1つもない
+    await empty.post(f"/v1/broadcasts/{second}/end")
+    await world.app.state.reporter.work()
+    assert not world.app.state.reporter._model.calls
+    assert (await (await world.sql("SELECT count(*) FROM reports")).fetchone())[0] == 0
+
+
+async def test_old_calls_are_not_summarized_all_at_once(world):
+    _, _, broadcast = await ended_call(world)
+    await world.sql("UPDATE broadcasts SET ended_at = now() - interval '2 days'")
+    await world.app.state.reporter.work()
+    assert not world.app.state.reporter._model.calls
+
+
+async def test_report_disappears_with_the_captions(world):
+    reporter = world.app.state.reporter
+    worker, _, broadcast = await ended_call(world, captions_days=7, keep_recording=True)
+    await reporter.work()
+    await world.sql("UPDATE broadcasts SET ended_at = now() - interval '8 days'")
+    await world.sql("INSERT INTO recordings (id, broadcast_id, path, state) "
+                    "VALUES ('r', %s, 'p', 'saved')", broadcast)
+    assert await report_of(worker, broadcast) is None  # 消す処理が動く前でも出さない
+    await world.app.state.recorder.purge()
+    assert (await (await world.sql("SELECT count(*) FROM reports")).fetchone())[0] == 0
+
+
+async def test_deleting_while_the_report_is_made_leaves_nothing(world):
+    reporter = world.app.state.reporter
+    worker, _, broadcast = await ended_call(world)
+
+    async def delete():
+        assert (await worker.request("DELETE", f"/v1/history/{broadcast}")).status_code == 204
+    reporter._model.meanwhile = delete
+    await reporter.work()
+    assert reporter._model.calls
+    assert (await (await world.sql("SELECT count(*) FROM reports")).fetchone())[0] == 0
+
+
+async def test_failed_report_is_tried_again_and_then_given_up(world, caplog):
+    reporter = world.app.state.reporter
+    worker, _, broadcast = await ended_call(world)
+    reporter._model.error = ValueError("配電盤を開けて")
+    for attempt in range(1, 6):
+        await reporter.work()
+        await reporter.work()  # すぐには繰り返さない
+        assert len(reporter._model.calls) == min(attempt, 3)
+        assert (await report_of(worker, broadcast))["state"] == ("working" if attempt < 3 else "failed")
+        await world.sql("UPDATE reports SET changed_at = now() - interval '2 minutes'")
+    assert "配電盤" not in caplog.text  # 会話の内容を記録に出さない
+
+
+async def test_report_left_by_a_crash_is_made_again_only_once(world):
+    reporter, store = world.app.state.reporter, world.app.state.store
+    worker, _, broadcast = await ended_call(world)
+    lost = await store.claim_report()
+    await reporter.work()
+    assert not reporter._model.calls  # ほかのAPIが作っている間は、手を出さない
+    await world.sql("UPDATE reports SET changed_at = now() - interval '6 minutes'")
+    claims = await asyncio.gather(*(store.claim_report() for _ in range(5)))
+    [again] = [c for c in claims if c]
+    assert again["attempts"] == 2
+    assert not await store.finish_report(broadcast, lost["attempts"], {"summary": {}}, "late")
+    assert await store.finish_report(broadcast, 2, {"summary": {"ja": "済み"}, "items": []}, "m")
+    assert (await report_of(worker, broadcast))["summary"] == {"ja": "済み"}
 
 
 async def test_only_the_broadcaster_can_change_or_delete(world):
@@ -810,3 +1084,54 @@ def test_entra_and_the_shared_code_cannot_be_mixed(monkeypatch):
         Config.from_env()
     monkeypatch.delenv("ENTRA_TENANT_ID")
     assert Config.from_env().access_code == "c"
+
+
+@pytest.mark.parametrize("world", [{"reconnect_seconds": 1}], indirect=True)
+async def test_a_phone_that_returns_late_does_not_make_a_third_person(world):
+    """席を次の人に渡した後に、止まっていた端末が手元の許可で入り直しても、通話に加えない。"""
+    worker, a, b = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast()
+    await a.join(broadcast)
+    await a.connect(broadcast, "PA_2")
+    await world.notify("participant_left", broadcast, a.id, "PA_2")
+    await asyncio.sleep(1.1)
+    assert (await b.join(broadcast)).status_code == 200
+    await b.connect(broadcast, "PA_3")
+    await a.connect(broadcast, "PA_4")
+    assert set(world.livekit.present[broadcast]) == {worker.id, b.id}
+    world.livekit.present[broadcast][a.id] = "PA_5"
+    await world.sweep()
+    assert set(world.livekit.present[broadcast]) == {worker.id, b.id}
+    await world.notify("participant_left", broadcast, b.id, "PA_3")
+    await asyncio.sleep(1.1)
+    await a.connect(broadcast, "PA_6")  # 席が空いていれば、戻れる
+    assert a.id in world.livekit.present[broadcast]
+
+
+@pytest.mark.parametrize("world", [{"reserve_seconds": 1}], indirect=True)
+@pytest.mark.parametrize("notified", [True, False])
+async def test_a_supporter_who_connects_late_does_not_make_a_third_person(world, notified):
+    """許可を受け取ったままつながらず、席を次の人に渡した後につながっても、通話に加えない。"""
+    worker, a, b = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast()
+    assert (await a.join(broadcast)).status_code == 200
+    await asyncio.sleep(1.1)
+    assert (await b.join(broadcast)).status_code == 200
+    await b.connect(broadcast, "PA_3")
+    if notified:
+        await a.connect(broadcast, "PA_4")
+    else:  # 通知が届かなくても、見回りで気づく
+        world.livekit.present[broadcast][a.id] = "PA_4"
+        await world.sweep()
+    assert set(world.livekit.present[broadcast]) == {worker.id, b.id}
+
+
+@pytest.mark.parametrize("world", [{"reserve_seconds": 1}], indirect=True)
+async def test_a_supporter_who_connects_late_can_enter_a_free_seat(world):
+    worker, a, b = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast()
+    await a.join(broadcast)
+    await asyncio.sleep(1.1)
+    await a.connect(broadcast, "PA_2")
+    assert a.id in world.livekit.present[broadcast]
+    assert (await b.join(broadcast)).status_code == 409

@@ -1,9 +1,10 @@
 """起動中のサーバー一式を使い、実際に音声を送って確かめるテスト。
 
-E2E_API_URL、E2E_ACCESS_CODE、LIVEKIT_URL、LIVEKIT_API_KEY、LIVEKIT_API_SECRET を設定して実行する。TRANSLATION_ENGINE=fake が前提。
+E2E_API_URL、E2E_ACCESS_CODE、LIVEKIT_URL、LIVEKIT_API_KEY、LIVEKIT_API_SECRET を設定して実行する。TRANSLATION_ENGINE=fake と ASSIST_ENGINE=fake が前提。
 """
 
 import asyncio
+import base64
 import contextlib
 import io
 import json
@@ -30,6 +31,7 @@ class Phone:
         self.http = httpx.AsyncClient(base_url=API, trust_env=False)
         self.room = rtc.Room()
         self.captions, self.heard, self.voice = {}, {}, []
+        self.asked = 0
         self.talking = False
         self.tasks = []
 
@@ -77,6 +79,8 @@ class Phone:
         elif packet.topic == "voice":
             v = json.loads(packet.data)
             self.voice.append((v["speaker"], v["language"], v["playing"]))
+        elif packet.topic == "assist" and packet.participant is None:  # サーバーからの通知
+            self.asked += 1
 
     def _on_track(self, track, publication, participant):
         if track.kind == rtc.TrackKind.KIND_AUDIO:
@@ -169,6 +173,19 @@ async def test_speech_is_translated_both_ways():
         await until(lambda: worker.heard.get(f"tr|{supporter.id}|ja", 0) > 0.8)
 
 
+async def test_worker_is_told_when_the_supporter_asks_the_ai():
+    """ASSIST_ENGINE=fake が前提。"""
+    async with call() as (worker, supporter):
+        await until(lambda: supporter.room.remote_participants)
+        r = await supporter.http.post(f"/v1/broadcasts/{worker.broadcast}/questions", json={
+            "image": base64.b64encode(b"\xff\xd8\xff").decode(), "question": "型番は？"})
+        assert r.status_code == 200
+        answer = [json.loads(line) for line in r.text.splitlines()]
+        assert (len(answer), answer[-1]) == (3, {"done": True})
+        await until(lambda: worker.asked == 1)
+        assert supporter.asked == 0
+
+
 async def test_translation_can_be_switched_off_and_on():
     async with call() as (worker, supporter):
         await until(lambda: supporter.state() == "on")
@@ -206,10 +223,11 @@ async def test_other_languages_are_translated_both_ways(ours, theirs):
 
 async def test_same_language_needs_no_translation():
     async with call("zh", "zh-Hant") as (worker, supporter):  # 文字が違うだけなら、訳さずに通じる
-        await until(lambda: supporter.state() == "idle")
+        await until(lambda: supporter.heard.keys() >= {"mic"})
         await worker.say()
-        await until(lambda: supporter.heard.get("mic", 0) > 0.5)
-        assert supporter.captions == {}
+        await until(lambda: supporter.heard["mic"] > 0.5)
+        await asyncio.sleep(3)  # 見回りが済んでも、翻訳エージェントは呼ばれない
+        assert supporter.interpreter is None and supporter.captions == {}
 
 
 async def test_translation_follows_a_supporter_who_reconnects():

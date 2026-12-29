@@ -63,6 +63,7 @@ docker compose exec api python -m api.admin add 株式会社サンプル   # 会
 docker compose exec api python -m api.admin invite <組織ID>       # コードを作り直す（前のコードは無効）
 docker compose exec api python -m api.admin list                  # 会社と利用者の一覧
 docker compose exec api python -m api.admin remove <利用者ID>     # 会社から外す
+docker compose exec api python -m api.admin assist-on <組織ID>    # 「AIに聞く」を使えるようにする（戻すときは assist-off）
 ```
 
 招待コードを知っている人は、誰でもその会社に参加できます。漏れたおそれがあれば、作り直してください。

@@ -80,6 +80,12 @@ class Glossary:
         lines += [line for t in self._terms if (line := _rule(t, src, tgt))]
         return "\n".join(lines)
 
+    def vocabulary(self, language: str) -> list[str]:
+        """ほかの言語の呼び方と、その言語での呼び方。"""
+        return [f'{" / ".join(others)} = {t[language]}' for t in self._terms if t.get(language)
+                and (others := [t[code] for code in ("ja", "en", "zh")
+                                if code != language and t.get(code) and t[code] != t[language]])]
+
     def find(self, text: str, src: str, tgt: str) -> list[dict]:
         """原文に出てきた用語と、登録済みの訳を返す（用語カード）。"""
         found = []
