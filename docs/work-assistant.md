@@ -7,7 +7,7 @@
 | 通話中の支援者 | 通話の画面の「AIに聞く」 | 相手から届いている映像の1枚 |
 | 1人で作業する人（通話は不要） | 最初の画面の「AIに聞く」 | その場で撮る写真 |
 
-**初期設定では使えません。** 画像を国外のAIに送る機能なので、顧客の画像を国外で処理してよいと決めてから有効にします。それまでは、テスト用の答えか、[手元のPCで動かすAI](#手元のpcで無料で試す)で試せます。モデルの正しさは、まだ写真で確かめていません（[確かめる道具](../poc/vision/README.md)）。
+**初期設定では使えません。** 本物のAIは、[画像を国外に保存しないもの](#画像をどこで処理するか)を選んでからつなぎます。それまでは、テスト用の答えか、[手元のPCで動かすAI](#手元のpcで無料で試す)で試せます。モデルの正しさは、まだ写真で確かめていません（[確かめる道具](../poc/vision/README.md)）。
 
 ## 動き
 
@@ -64,6 +64,33 @@ docker compose exec api python -m api.admin assist-on <組織ID>    # 戻すと�
 
 通話中の「AIに聞く」は次に通話に入ったときから、最初の画面の入口は、アプリを開き直したときに変わります。使えるようになった支援者には、文字を読めるよう、いつも細かい映像（1280×720）が届くので、画面の小さい端末では通信量が増えます。開発用の共通コードでサインインするサーバーには会社の区別がないので、`ASSIST_ENGINE` だけで決まります。
 
+## 画像をどこで処理するか
+
+方針は、**処理はできれば国内、難しければ国外でもよい。保存は国外にしない**、です。公式の資料で比べた結果です（2026-12-29時点）。
+
+| 候補 | 処理の場所 | 保存 | 判断 |
+|---|---|---|---|
+| AWS Bedrock（Claude Sonnet 5.5、Haiku 5.5） | **東京と大阪だけ**[^aws-jp] | 保存しない設定（`none`）を選べる。児童の性的虐待が疑われる画像だけは例外[^aws-keep] | 方針に最も合う。AWSとの契約が増える |
+| Azure東日本（GPT-5.4 miniなど、Data Zone） | アジア太平洋の国のどこか[^az-region] | 不正利用の疑いで抜き出された分だけ。資源を置いた地域に保存[^az-privacy] | いまの契約で使える。**地域が日本だけを指すか、Microsoftに確認が要る** |
+| Azure東日本（GPT-4o、GPT-4.1 mini、Standard） | **日本**[^az-region] | 同上 | 2027-04-14に提供が終わる[^az-retire]ので採らない |
+| Google Cloudの東京（Gemini 3.8 Flash） | **東京** | 疑わしい分だけ、選んだ場所に最大90日[^g-abuse] | 専用の容量の購入が要る[^g-tokyo]。使った分だけの支払いは国外（`global`、`us`、`eu`）だけ |
+| Google Cloudの `global`（いま組み込んである `gemini`） | 世界のどこか | 疑わしい分が、国外に残りうる | **方針に合わないので、顧客の画像には使わない** |
+
+- Azureでは、GPT-5.5以降は、送った内容から作ったキャッシュが、処理した国に最大24時間置かれることがあります。GPT-5.4以前は、初期設定ならメモリの中だけです[^az-cache]。
+- AWSでも、Claude Opus 5.6とClaude Fableは、特別な承認を受けない限り最大30日保存されるので、候補から外しました[^aws-abuse]。
+- Azureで新しいモデルを日本だけで動かすには、専用の容量（Regional Provisioned）の購入が要ります[^az-region]。
+- 答えの正しさは、まだ比べていません。[写真で比べる道具](../poc/vision/README.md)で確かめてから決めます。
+
+[^aws-jp]: [Claude Sonnet 5.5（AWS）](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-sonnet-5-5.html)、[Claude Haiku 5.5（AWS）](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-anthropic-claude-haiku-5-5.html)。`jp.` で始まる名前で呼ぶ。画像の入力に対応
+[^aws-keep]: [Data retention（AWS）](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html)
+[^aws-abuse]: [Amazon Bedrock abuse detection（AWS）](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)
+[^az-region]: [Region availability for Foundry Models（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability)
+[^az-privacy]: [Data, privacy, and security（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy)。上の提供地域のページは、地域を「アジア太平洋」のような広い区分で書いている
+[^az-retire]: [Model retirement schedule（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule)
+[^az-cache]: [Prompt caching（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching)
+[^g-abuse]: [Abuse monitoring（Google Cloud）](https://docs.cloud.google.com/gemini/platform/models/safety/abuse-monitoring)
+[^g-tokyo]: [Gemini 3.8 Flash（Google Cloud）](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash)、[Data residency（Google Cloud）](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/data-residency)
+
 ## 手元のPCで無料で試す
 
 [Ollama](https://ollama.com/download) を入れ、画像を読めるモデルを取り寄せます（約10GB）。
@@ -83,9 +110,9 @@ ASSIST_MODEL=gemma4:e4b
 - つながらないときは、Ollamaがほかからの接続を受けるよう、環境変数 `OLLAMA_HOST=0.0.0.0` を設定してOllamaを起動し直します。同じネットワークのほかの機器からも使えるようになるので、試し終えたら戻します。
 - **手元のAIの答えの正しさは、本番で使うモデルの正しさを示しません。** 画面の動きを確かめるために使います。
 
-## Azureで使う
+## Azureのサーバーで使う
 
-顧客の画像を国外で処理してよいと決めた後に行います。
+いま組み込んである `gemini` の手順です。画像が国外に残りうるので、**顧客の画像には使わず、試すときだけにします。**
 
 1. [本物の翻訳に切り替える手順](setup-terraform.md#4-本物の翻訳に切り替える)で、`google_project` の設定を済ませます。翻訳と同じGoogle Cloudの契約と権限を使うので、鍵の追加は要りません。
 2. `infra/app/settings.auto.tfvars` の `assist_engine` を `"gemini"` にして `main` に入れます。
