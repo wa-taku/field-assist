@@ -1,7 +1,7 @@
 // 試験のときだけアプリに差し込む部品（DYLD_INSERT_LIBRARIES）。配るアプリには関わらない。
 //
 // ・シミュレーターでは起こせない出来事（着信、イヤホンの付け外し）を、OSと同じ通知で起こす
-// ・音声の設定と、受け取った通知を記録する
+// ・音声の設定、受け取った通知、届いた映像の速さを記録する
 // ・音声装置が作り直される瞬間に、画面の効果音が古い装置を使い始めると固まるので、装置を作った後に少し待つ
 // ・声の処理（エコー除去など）をする装置は、GitHubのMacで確かめていないので、しない装置に替える
 #import <AVFAudio/AVFAudio.h>
@@ -10,6 +10,7 @@
 #import <objc/runtime.h>
 #import <os/log.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -156,8 +157,46 @@ static void received(CFNotificationCenterRef center, void *observer, CFStringRef
   if ([order isEqual:@"describe"]) describe(@"音声の設定");
 }
 
+// MARK: - 映像
+
+static _Atomic int shown;  // 前に記録してから、画面に届いた映像の枚数
+
+/// 相手の映像が画面に届く速さと、「AIに聞く」の取り込みにかかった時間を記録する。
+static void watchVideo(void) {
+  SEL render = @selector(renderFrame:);
+  Method screen = class_getInstanceMethod(NSClassFromString(@"FlutterRTCVideoRenderer"), render);
+  Method still = class_getInstanceMethod(NSClassFromString(@"FlutterRTCFrameCapturer"), render);
+  if (!screen || !still) return note(@"映像の部品が見つからない");
+  void (*show)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(screen);
+  method_setImplementation(screen, imp_implementationWithBlock(^(id renderer, id frame) {
+                             shown++;
+                             show(renderer, render, frame);
+                           }));
+  void (*take)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(still);
+  static char taken;
+  method_setImplementation(still, imp_implementationWithBlock(^(id capturer, id frame) {
+                             BOOL first = !objc_getAssociatedObject(capturer, &taken);
+                             objc_setAssociatedObject(capturer, &taken, @YES, OBJC_ASSOCIATION_RETAIN);
+                             NSDate *from = NSDate.date;
+                             if (first) note(@"取り込む1枚が届いた");
+                             take(capturer, render, frame);
+                             if (first) note([NSString stringWithFormat:@"1枚を書き出した（%.1f秒）", -from.timeIntervalSinceNow]);
+                           }));
+  static dispatch_source_t timer;
+  timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, 0);
+  __block BOOL flowing = NO;
+  dispatch_source_set_event_handler(timer, ^{
+    const int count = atomic_exchange(&shown, 0);
+    if (count || flowing) note([NSString stringWithFormat:@"届いた映像 %.1f枚/秒", count / 2.0]);
+    flowing = count > 0;
+  });
+  dispatch_resume(timer);
+}
+
 __attribute__((constructor)) static void start(void) {
   replaceRoute();
+  dispatch_async(dispatch_get_main_queue(), ^{ watchVideo(); });
   for (NSString *order in @[ @"call.begin", @"call.end", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,
                                     (__bridge CFStringRef)[@"assist." stringByAppendingString:order], NULL,
