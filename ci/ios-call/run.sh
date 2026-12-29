@@ -83,6 +83,7 @@ scenario() {
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
     grep -a " F  Runner\[" "$out/$name-app.log" | tail -3 | cut -c1-300
+    find "$out" -name "Runner-*.ips" -newer "$out/$name.start" -exec python crash.py {} \;
   fi
 }
 

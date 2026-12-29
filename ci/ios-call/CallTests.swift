@@ -422,11 +422,21 @@ final class CallTests: XCTestCase {
             CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("assist.\(name)" as CFString), nil, nil, true)
     }
 
-    /// Macの側での操作を、host.py に頼む。
+    /// Macの側での操作を、host.py に頼み、終わるまで待つ。Macが重いと、20秒ほど遅れることがある。
     private func ask(_ order: String) {
+        orders += 1
         say("頼む: \(order)")
         sleep(2)
+        let log = folder.appendingPathComponent("\(scenario)-host.log")
+        for _ in 0..<40 {
+            let done = (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").count ?? 0
+            if done >= orders { return }
+            sleep(1)
+        }
+        say("Macの側での操作が終わらない: \(order)")
     }
+
+    private var orders = 0
 
     // MARK: - 許可
 
