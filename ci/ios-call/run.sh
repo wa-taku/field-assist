@@ -68,8 +68,10 @@ scenario() {
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
   grep -q Traceback "$out/$name-peer.log" && tail -3 "$out/$name-peer.log"
   local stack
+  for _ in $(seq 60); do pgrep -x spindump >/dev/null || break; sleep 1; done
   for stack in "$out/$name"-stack-*; do
-    [ -e "$stack" ] && { echo "--- アプリの中: $stack"; sed '/^Binary Images/,$d' "$stack" | cut -c1-220 | head -1500; }
+    # アプリと、アプリが返事を待つことのあるOSの処理だけを出す
+    [ -e "$stack" ] && { echo "--- アプリの中: $stack"; sudo awk '/^Process: /{on = /(Runner|runningboardd|coreaudiod|audiomxd|SpringBoard|diskimagesiod) \[/} on' "$stack" | cut -c1-200 | head -3000; }
   done
   # 映像がほとんど動かない不具合は、画面の言葉を見るだけでは分からない
   if grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
@@ -116,6 +118,7 @@ for scene in $scenes; do
     long) try long testLong broadcast engine ;;            # 画面を閉じたまま5分半
     phone) try phone testPhone watch engine ;;             # 通話中に電話がかかってくる
     recall) lifecycle=1 try recall testRecall watch engine ;; # 裏にいる間に、短い電話がくり返しかかってくる
+    recalls) lifecycle=1 try recalls testRecalls watch engine ;; # 同じことを30回
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み

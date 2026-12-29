@@ -45,21 +45,31 @@ def set_rate(name, rate):
 
 
 def look_inside():
-    """アプリが固まったときに、どの処理が何を待っているかを残す。"""
+    """アプリが固まったときに、どの処理が何を待っているかを残す。
+
+    アプリがOSの返事を待っていることもあるので、Mac全体を調べる。時間がかかるので、終わるのは待たない。
+    """
+    app = run("pgrep", "-x", "Runner")
+    if not app:
+        return "アプリが動いていない"
     record = folder / f"{name}-stack-{time.strftime('%H%M%S', time.gmtime())}.txt"
-    return run("sudo", "sample", run("pgrep", "-x", "Runner"), "2", "-mayDie", "-file", str(record))[-200:]
+    subprocess.Popen(["sudo", "spindump", app, "2", "10", "-noBinary", "-o", str(record)],
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return f"アプリの中を調べる {record.name}"
 
 
 def voice_returned(seconds=9):
     """電話が切れた後、アプリが裏のままでも、iPhoneの音声が相手に届き始めるか。"""
-    since, limit = time.strftime("%H:%M:%S", time.gmtime()), time.time() + seconds
-    while time.time() < limit:
+    since, start, looked = time.strftime("%H:%M:%S", time.gmtime()), time.time(), ""
+    while time.time() < start + seconds:
+        if not looked and seconds < 10 and time.time() > start + 5:  # 10秒ほどで動き出すことがあるので、早めに調べる
+            looked = " / " + look_inside()
         for line in (folder / f"{name}-peer.log").read_text().splitlines():
             if line[:8] > since and re.search(r"iPhoneから: .*音声 +[1-9]", line):
-                return f"戻った {line[:8]}"
+                return f"戻った {line[:8]}{looked}"
         time.sleep(0.5)
     (folder / f"{name}.bad").touch()
-    return f"戻らない / {look_inside()}"
+    return f"戻らない{looked}"
 
 
 def do(order):
