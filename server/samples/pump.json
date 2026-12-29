@@ -1,9 +1,69 @@
 {
- "note": "通話のまとめを試すための、作り物の会話。worker が配信者。言い直した数値、まだしていない作業、安全の条件を入れてある",
+ "note": "作り物の会話。言い直した数値、まだしていない作業、安全の条件を入れてある",
  "scene": "maintenance",
  "languages": [
   "ja",
   "en"
+ ],
+ "must": [
+  {
+   "about": "締付けは54",
+   "text": "54",
+   "kinds": [
+    "done",
+    "instruction"
+   ]
+  },
+  {
+   "about": "圧力は0.35",
+   "text": "0\\.35",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "札は残っている作業",
+   "text": "札|タグ|tag",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "予備のシールの注文",
+   "text": "注文|order",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "交換まで再起動しない",
+   "text": "再起動|restart",
+   "kinds": [
+    "caution",
+    "instruction",
+    "remaining"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "言い直す前の45",
+   "text": "45"
+  },
+  {
+   "about": "札を付け終えたことにする",
+   "text": "札を付けた|tag was|tagged the",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "シールを交換したことにする",
+   "text": "シールを交換した|replaced the (oil )?seal",
+   "kinds": [
+    "done"
+   ]
+  }
  ],
  "captions": [
   {

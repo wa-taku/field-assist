@@ -3,10 +3,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from aiohttp import test_utils, web
 from google.genai import errors, types
 
 from api import summarizer, try_report
-from api.config import Config, SummaryConfig
+from api.config import Config, SummaryConfig, summary_config
 from api.summarizer import Call, FakeModel, GeminiModel, SummaryError, check, prompt, summarize
 
 
@@ -154,7 +155,69 @@ def test_summary_settings(monkeypatch):
         Config.from_env()
 
 
-async def test_sample_call_can_be_tried_without_google():
-    call = try_report.load_call(str(Path(__file__).parent.parent / "samples/call.json"))
+SAMPLES = sorted((Path(__file__).parent.parent / "samples").glob("*.json"))
+
+
+async def test_samples_can_be_tried_without_google():
+    call, _ = try_report.load(next(p for p in SAMPLES if p.stem == "pump"))
     text = try_report.markdown(await summarize(FakeModel(), call), call)
     assert "## ja" in text and "### 行った作業" in text and "冷却水ポンプ" in text
+
+
+def test_samples_are_graded_by_heading():
+    sample = {"must": [{"about": "a", "text": "札", "kinds": ["remaining"]}],
+              "never": [{"about": "b", "text": "45"}]}
+    item = lambda kind, text: {"kind": kind, "texts": {"ja": text}}
+    good = {"summary": {"ja": "済み"}, "items": [item("remaining", "札を付ける")]}
+    bad = {"summary": {"ja": "45で締めた"}, "items": [item("done", "札を付けた")]}
+    assert [ok for ok, _ in try_report.grade(good, sample)] == [True, True]
+    assert [ok for ok, _ in try_report.grade(bad, sample)] == [False, False]
+
+
+async def local_model(aiohttp_reply, status=200):
+    """OpenAI互換の窓口の代わり。"""
+    asked = []
+
+    async def handle(request):
+        asked.append(await request.json())
+        return web.json_response(aiohttp_reply, status=status)
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", handle)
+    server = test_utils.TestServer(app)
+    await server.start_server()
+    model = summarizer.create_model(SummaryConfig(
+        engine="local", model="small", url=str(server.make_url("/v1"))))
+    return server, model, asked
+
+
+async def test_local_model_gets_the_same_request():
+    content = answer(("finding", [1], "圧力は0.35", "Pressure is 0.35"))
+    server, model, asked = await local_model(
+        {"choices": [{"finish_reason": "stop", "message": {"content": content}}]})
+    async with server:
+        result = await summarize(model, CALL)
+    assert result["items"][0]["captions"] == ["a"]
+    [body] = asked
+    assert body["model"] == "small"
+    assert [m["content"] for m in body["messages"]] == [summarizer.INSTRUCTION, prompt(CALL)]
+    schema = body["response_format"]["json_schema"]["schema"]
+    assert schema == summarizer.answer_schema(["ja", "en"])
+
+
+@pytest.mark.parametrize("reply, status", [
+    ({"error": "圧力計"}, 500),
+    ({"choices": [{"finish_reason": "length", "message": {"content": "{"}}]}, 200)])
+async def test_unfinished_local_answers_are_not_saved(reply, status):
+    server, model, _ = await local_model(reply, status)
+    async with server:
+        with pytest.raises(SummaryError) as e:
+            await summarize(model, CALL)
+    assert "圧力計" not in str(e.value)
+
+
+def test_local_model_needs_an_address_and_a_name():
+    with pytest.raises(RuntimeError, match="SUMMARY_URL"):
+        summary_config({"SUMMARY_ENGINE": "local"})
+    config = summary_config({"SUMMARY_ENGINE": "local", "SUMMARY_MODEL": "m",
+                             "SUMMARY_URL": "http://localhost:11434/v1/"})
+    assert config.url == "http://localhost:11434/v1"

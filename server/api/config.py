@@ -33,22 +33,25 @@ class StorageConfig:
 class SummaryConfig:
     """通話の要約と作業報告を作るモデル。"""
 
-    engine: str = "fake"            # fake か gemini
+    engine: str = "fake"            # fake、gemini、local のどれか
     project: str = ""               # Google Cloudのプロジェクト
     model: str = "gemini-helium"
     location: str = "global"
+    url: str = ""                   # local のときの、OpenAI互換の窓口（http://localhost:11434/v1 など）
 
 
 def summary_config(env: Mapping[str, str]) -> SummaryConfig | None:
     get = lambda name: env.get(name, "").strip()
     engine = get("SUMMARY_ENGINE") or "off"
-    if engine not in ("off", "fake", "gemini"):
-        raise RuntimeError("SUMMARY_ENGINE には off、fake、gemini のどれかを設定してください")
+    if engine not in ("off", "fake", "gemini", "local"):
+        raise RuntimeError("SUMMARY_ENGINE には off、fake、gemini、local のどれかを設定してください")
     if engine == "off":
         return None
     if engine == "gemini" and not get("GOOGLE_CLOUD_PROJECT"):
         raise RuntimeError("Geminiを使うには GOOGLE_CLOUD_PROJECT が必要です")
-    return SummaryConfig(engine=engine, project=get("GOOGLE_CLOUD_PROJECT"),
+    if engine == "local" and not (get("SUMMARY_URL") and get("SUMMARY_MODEL")):
+        raise RuntimeError("ローカルLLMを使うには SUMMARY_URL と SUMMARY_MODEL が必要です")
+    return SummaryConfig(engine=engine, url=get("SUMMARY_URL").rstrip("/"), project=get("GOOGLE_CLOUD_PROJECT"),
                          model=get("SUMMARY_MODEL") or SummaryConfig.model,
                          location=get("SUMMARY_LOCATION") or SummaryConfig.location)
 

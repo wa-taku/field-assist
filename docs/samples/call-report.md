@@ -66,7 +66,7 @@ The worker asked the supporter about water leaking from under the cooling water 
 
 ## もとの字幕
 
-[`server/samples/call.json`](../../server/samples/call.json) と同じものです。
+[`server/samples/pump.json`](../../server/samples/pump.json) と同じものです。
 
 | 番号 | 話した人 | 原文 | 訳文 |
 |---|---|---|---|

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Protocol
 
+import aiohttp
 from pydantic import BaseModel, ValidationError
 
 from agent import languages
@@ -24,6 +25,7 @@ KINDS = ("done", "finding", "instruction", "remaining", "caution")
 MAX_LETTERS = 300_000  # 普通の会話なら、10時間を超える量。これより長い記録は、まとめない
 MAX_OUTPUT_TOKENS = 16_384
 TIMEOUT_SECONDS = 120
+LOCAL_TIMEOUT_SECONDS = 1200  # 手元のPCのCPUだけで動かすと、数分かかる
 
 INSTRUCTION = """\
 You write the record of a finished video call in which a remote supporter helped a worker on site.
@@ -233,5 +235,36 @@ class GeminiModel:
             await self._client.aio.aclose()
 
 
+class LocalModel:
+    """手元で動かすLLM。OllamaやLlama.cppのサーバーなど、OpenAI互換の窓口につなぐ。
+
+    料金がかからず、会話を外に送らない。
+    """
+
+    def __init__(self, config: SummaryConfig) -> None:
+        self.name, self._url = config.model, f"{config.url}/chat/completions"
+
+    async def answer(self, call: Call) -> str:
+        body = {
+            "model": self.name, "temperature": 0, "max_tokens": MAX_OUTPUT_TOKENS,
+            "messages": [{"role": "system", "content": INSTRUCTION},
+                         {"role": "user", "content": prompt(call)}],
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": "report", "strict": True, "schema": answer_schema(call.languages)}}}
+        async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=LOCAL_TIMEOUT_SECONDS)) as http:
+            async with http.post(self._url, json=body) as r:
+                if r.status != 200:
+                    raise SummaryError(f"the local model answered {r.status}")
+                choice = (await r.json())["choices"][0]
+        if choice["finish_reason"] != "stop" or not choice["message"]["content"]:
+            raise SummaryError(f"the local model stopped: {choice['finish_reason']}")
+        return choice["message"]["content"]
+
+    async def aclose(self) -> None:
+        pass
+
+
 def create_model(config: SummaryConfig) -> Model:
-    return FakeModel() if config.engine == "fake" else GeminiModel(config)
+    return {"fake": lambda _: FakeModel(), "gemini": GeminiModel,
+            "local": LocalModel}[config.engine](config)

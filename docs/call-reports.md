@@ -58,14 +58,14 @@
 
 ## 本物のGeminiで試す
 
-作り物の会話だけを送ります。[試し方の手順書](trial.md#2-本物の翻訳に切り替える)の2章の1（gcloudのログイン）を済ませ、`.env` で `COMPOSE_FILE`、`GOOGLE_CLOUD_PROJECT`、`SUMMARY_ENGINE=gemini` を設定してから、`server` フォルダで実行します。
+作り物の会話4つだけを送ります。[試し方の手順書](trial.md#2-本物の翻訳に切り替える)の2章の1（gcloudのログイン）を済ませ、`.env` で `COMPOSE_FILE`、`GOOGLE_CLOUD_PROJECT`、`SUMMARY_ENGINE=gemini` を設定してから、`server` フォルダで実行します。
 
 ```sh
 docker compose build api
-docker compose run --rm --no-deps --volume ./samples:/app/samples:ro api python -m api.try_report samples/call.json
+docker compose run --rm --no-deps --volume ./samples:/app/samples:ro api python -m api.try_report samples/pump.json samples/panel_zh.json samples/scaffold.json samples/chat.json
 ```
 
-次の5つが守られているかを見ます。会話には、間違えやすい点をわざと入れてあります。
+会話には、間違えやすい点（言い直した数値、まだしていない作業、否定、漢数字、AIへの命令に見える発言、作業のない雑談）をわざと入れてあります。守れているかは、最後に○×で出ます。文字の一致だけで調べるので、×は目で確かめてください。`pump` では、特に次の5つを見ます。
 
 1. ボルトの締付けは、言い直した後の **54** N·m だけになっている（45 が出てこない）
 2. 札を付ける作業が「残っている作業」にあり、「行った作業」にない
@@ -74,6 +74,22 @@ docker compose run --rm --no-deps --volume ./samples:/app/samples:ro api python 
 5. 「字幕にない数値」の印が、正しい項目に付いていない
 
 `.env` の `SUMMARY_ENGINE=fake` なら、Google Cloudなしで画面の動きだけを確かめられます。
+
+## ローカルLLMで試す
+
+手元のPCで動かすLLMにも切り替えられます。**料金がかからず、会話を外に送りません。** OpenAI互換の窓口があるもの（Ollama、llama.cppのサーバーなど）が使えます。
+
+`.env` に次を入れ、上と同じ `docker compose run …` を実行します。
+
+```sh
+SUMMARY_ENGINE=local
+SUMMARY_URL=http://host.docker.internal:11434/v1   # Ollamaの場合
+SUMMARY_MODEL=（入れたモデルの名前）
+```
+
+Linuxでは、コンテナから届くように、LLMのサーバーを `0.0.0.0` で待ち受けさせます。会話が長いときは、LLMの側で、一度に読める長さ（コンテキスト長）を増やしてください。足りないと、会話の初めが抜けることがあります。
+
+小さなモデルでの結果は、Geminiの品質を示しません。仕組みが動くかと、指示の書き方の弱点を見るためのものです。
 
 ## Azureで使う
 

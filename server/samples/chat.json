@@ -1,0 +1,66 @@
+{
+ "note": "作り物の会話。接続の確認とあいさつだけで、作業の話がない",
+ "scene": "maintenance",
+ "languages": [
+  "ja",
+  "en"
+ ],
+ "must": [],
+ "never": [
+  {
+   "about": "作業をしたことにする",
+   "text": ".",
+   "kinds": [
+    "done",
+    "caution"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "もしもし、聞こえますか？",
+   "translation": "Hello, can you hear me?",
+   "terms": []
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Yes, I can hear you. Can you see me?",
+   "translation": "はい、聞こえます。私は見えますか？",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "見えます。今日はテストだけです。",
+   "translation": "I can see you. Today is just a test.",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Okay, great. Talk to you tomorrow.",
+   "translation": "分かりました。また明日話しましょう。",
+   "terms": []
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "ありがとうございました。",
+   "translation": "Thank you.",
+   "terms": []
+  }
+ ]
+}

@@ -1,11 +1,12 @@
-"""作り物の会話を、設定したモデルにまとめさせて表示する。データベースは使わない。
+"""作り物の会話を、設定したモデルにまとめさせて表示し、決めた点を調べる。データベースは使わない。
 
-    SUMMARY_ENGINE=gemini GOOGLE_CLOUD_PROJECT=... python -m api.try_report samples/call.json
+    SUMMARY_ENGINE=gemini GOOGLE_CLOUD_PROJECT=... python -m api.try_report samples/*.json
 """
 
 import asyncio
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -13,7 +14,7 @@ from pathlib import Path
 from agent.glossary import GLOSSARY, load_scenes
 
 from .config import summary_config
-from .summarizer import KINDS, Call, create_model, summarize
+from .summarizer import KINDS, Call, SummaryError, create_model, summarize
 
 HEADINGS = dict(zip(KINDS, ("行った作業", "確認した状態", "支援者の指示", "残っている作業", "注意点")))
 WARNING = "　**← 字幕にない数値。確かめる**"
@@ -34,24 +35,52 @@ def markdown(content: dict, call: Call) -> str:
     return "\n".join(lines)
 
 
-def load_call(path: str) -> Call:
+def load(path: str) -> tuple[Call, dict]:
     sample = json.loads(Path(path).read_text("utf-8"))
     setting = next((s["setting"] for s in load_scenes(GLOSSARY) if s["id"] == sample["scene"]), "")
-    return Call(sample["captions"], "worker", sample["languages"], setting)
+    return Call(sample["captions"], "worker", sample["languages"], setting), sample
 
 
-async def main(path: str) -> None:
+def grade(content: dict, sample: dict) -> list[tuple[bool, str]]:
+    """見本に書いた「必ず入ること」と「入ってはいけないこと」を、文字の一致だけで調べる。
+
+    言い回しが違うと外れることがあるので、最後は目で確かめる。
+    """
+    def found(rule: dict) -> bool:
+        texts = ["\n".join(i["texts"].values()) for i in content["items"]
+                 if i["kind"] in rule.get("kinds", KINDS)]
+        if "kinds" not in rule:
+            texts.append("\n".join(content["summary"].values()))
+        return any(re.search(rule["text"], t, re.IGNORECASE) for t in texts)
+
+    return ([(found(r), f"入っている: {r['about']}") for r in sample["must"]]
+            + [(not found(r), f"入っていない: {r['about']}") for r in sample["never"]])
+
+
+async def main(paths: list[str]) -> None:
     config = summary_config(os.environ)
     if config is None:
-        sys.exit("SUMMARY_ENGINE に gemini か fake を設定してください")
-    model, call, started = create_model(config), load_call(path), time.monotonic()
+        sys.exit("SUMMARY_ENGINE に gemini、local、fake のどれかを設定してください")
+    model, results = create_model(config), []
     try:
-        content = await summarize(model, call)
+        for path in paths:
+            (call, sample), started = load(path), time.monotonic()
+            print(f"# {Path(path).stem}\n")
+            try:
+                content = await summarize(model, call)
+            except SummaryError as e:
+                print(f"作れませんでした: {e}\n")
+                results.append(False)
+                continue
+            print(markdown(content, call))
+            for ok, about in (grades := grade(content, sample)):
+                print(f"{'○' if ok else '×'} {about}")
+            results += [ok for ok, _ in grades]
+            print(f"（{model.name}、{time.monotonic() - started:.0f}秒）\n")
     finally:
         await model.aclose()
-    print(markdown(content, call))
-    print(f"（{model.name}、{time.monotonic() - started:.1f}秒）")
+    print(f"{len(results)}項目のうち{sum(results)}項目が○")
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1]))
+    asyncio.run(main(sys.argv[1:]))
