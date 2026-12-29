@@ -80,12 +80,14 @@ jobs:
       - name: 音声装置を用意する
         run: |
           sudo apt-get -qq update && sudo apt-get -qq install -y pulseaudio pulseaudio-utils >/dev/null
+          # 仮想端末は、このフォルダの pulse/pid を見て、PulseAudioが動いているかを決める
+          export XDG_RUNTIME_DIR=/tmp/runtime
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >>"$GITHUB_ENV"
           pulseaudio --start --exit-idle-time=-1
+          ls "$XDG_RUNTIME_DIR/pulse"
           pactl load-module module-null-sink sink_name=speaker
           pactl load-module module-null-sink sink_name=mic
-          # 仮想端末は、この接続口を PULSE_SERVER で見つける
-          pactl load-module module-native-protocol-unix socket=/tmp/pulse.sock auth-anonymous=1
-          echo PULSE_SERVER=unix:/tmp/pulse.sock >>"$GITHUB_ENV"
           pactl set-default-sink speaker
           pactl set-default-source mic.monitor
           nohup python3 ci/android-call/voice.py mic >"$OUT/voice.log" 2>&1 &
