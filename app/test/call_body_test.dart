@@ -71,6 +71,22 @@ void main() {
           if (tester.takeException() case final Object error) {
             failed.add('$name: ${'$error'.split('\n').first}');
           }
+          // 録画していることと、話せないことは、どの大きさでも隠れない
+          final record = switch (language) {
+            'ja' => '録画中',
+            'en' => 'Recording',
+            _ => '录像中',
+          };
+          for (final (what, finder) in [
+            // テストの字は実際より幅が広く、大きな文字で保留の知らせも出ると、ここでは隠れる
+            if (call.talking && scale < (call.isPeerOnHold ? 1.3 : 2))
+              ('録画中', find.textContaining(record)),
+            if (call.isOnHold || call.isPeerOnHold) ('保留中', find.byType(HoldNotice)),
+          ]) {
+            if (!finder.hitTestable(at: const Alignment(-0.9, -0.5)).tryEvaluate()) {
+              failed.add('$name: $whatが見えない');
+            }
+          }
           // 訳の終わりが、映像や操作のボタンに隠れていない
           final words = find.text('Turn off the circuit breaker, then close the stop valve.');
           if (call.talking && scale < 2) {

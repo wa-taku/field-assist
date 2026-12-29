@@ -601,8 +601,11 @@ class _CallBodyState extends State<CallBody> {
             const Positioned(left: 12, right: 12, bottom: 12, child: _PictureSent()),
         ],
       );
+      final short = constraints.maxHeight < 400;
+      // 話せないことは、文字が大きくて場所が足りないときも、必ず見えるようにする
+      final hold = call.isOnHold || call.isPeerOnHold ? HoldNotice(call: call) : null;
       Widget panel({double? videoHeight}) => CustomMultiChildLayout(
-        delegate: _CallLayout(videoHeight),
+        delegate: _CallLayout(videoHeight, onHold: hold != null),
         children: [
           LayoutId(
             id: _Part.top,
@@ -610,9 +613,8 @@ class _CallBodyState extends State<CallBody> {
               primary: false,
               child: Column(
                 children: [
-                  // 話せないことは、文字が大きくて場所が足りないときも、必ず見えるようにする
-                  if (call.isOnHold || call.isPeerOnHold) HoldNotice(call: call),
-                  _Header(call: call, broadcasterName: broadcasterName),
+                  if (videoHeight != null) ?hold,
+                  _Header(call: call, broadcasterName: broadcasterName, short: short),
                 ],
               ),
             ),
@@ -628,12 +630,7 @@ class _CallBodyState extends State<CallBody> {
             id: _Part.controls,
             child: SingleChildScrollView(
               primary: false,
-              child: _Controls(
-                call: call,
-                short: constraints.maxHeight < 400,
-                onHangUp: onHangUp,
-                onAsk: onAsk,
-              ),
+              child: _Controls(call: call, short: short, onHangUp: onHangUp, onAsk: onAsk),
             ),
           ),
         ],
@@ -644,7 +641,18 @@ class _CallBodyState extends State<CallBody> {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: video),
+          Expanded(
+            child: Column(
+              children: [
+                if (hold != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.5),
+                    child: SingleChildScrollView(primary: false, child: hold),
+                  ),
+                Expanded(child: video),
+              ],
+            ),
+          ),
           SizedBox(width: (constraints.maxWidth * 0.36).clamp(320, 520), child: panel()),
         ],
       );
@@ -658,13 +666,16 @@ enum _Part { top, video, captions, controls }
 ///
 /// 狭い画面や大きな文字でも、ボタンは必ず見えるようにし、残りをほかで分ける。
 class _CallLayout extends MultiChildLayoutDelegate {
-  _CallLayout(this.videoHeight);
+  _CallLayout(this.videoHeight, {required this.onHold});
 
   /// 新しい訳が、映像に押されて隠れないようにする高さ。映像を左に置くときは、訳の2行分だけ。
   static const _captionsHeight = 170.0, _twoLines = 96.0;
 
   /// 映像に使いたい高さ。横長の画面では、映像を左に置くのでnull。
   final double? videoHeight;
+
+  /// どちらかが保留中か。映像も会話も止まっているので、上の知らせに場所を多く渡す。
+  final bool onHold;
 
   @override
   void performLayout(Size size) {
@@ -685,7 +696,7 @@ class _CallLayout extends MultiChildLayoutDelegate {
     final rest = size.height - place(_Part.controls, 0, most: size.height * 0.7);
     positionChild(_Part.controls, Offset(0, rest));
     final wanted = videoHeight;
-    final most = wanted == null ? max(rest * 0.4, rest - _twoLines) : rest * 0.5;
+    final most = wanted == null ? max(rest * 0.4, rest - _twoLines) : rest * (onHold ? 0.6 : 0.5);
     var y = place(_Part.top, 0, most: most);
     if (wanted != null) {
       final left = rest - y;
@@ -695,14 +706,17 @@ class _CallLayout extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_CallLayout old) => old.videoHeight != videoHeight;
+  bool shouldRelayout(_CallLayout old) => old.videoHeight != videoHeight || old.onHold != onHold;
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.call, required this.broadcasterName});
+  const _Header({required this.call, required this.broadcasterName, required this.short});
 
   final CallController call;
   final String? broadcasterName;
+
+  /// 高さの足りない画面か。録画していることが隠れないよう、余白を減らす。
+  final bool short;
 
   @override
   Widget build(BuildContext context) {
@@ -729,10 +743,10 @@ class _Header extends StatelessWidget {
       TranslationStatus.stopped => (strings.translationStopped, false),
     };
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      padding: EdgeInsets.symmetric(horizontal: 16, vertical: short ? 4 : 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 2,
+        spacing: short ? 0 : 2,
         children: [
           Row(
             spacing: 8,
@@ -763,6 +777,8 @@ class _Header extends StatelessWidget {
                 ),
             ],
           ),
+          // 場所が足りないと下の行から隠れるので、録画していることを先に書く
+          _RecordLine(call: call),
           if (label != null)
             Text(
               label,
@@ -770,7 +786,6 @@ class _Header extends StatelessWidget {
                 color: active ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
               ),
             ),
-          _RecordLine(call: call),
           if (active && call.isFakeTranslation)
             Text(
               strings.fakeTranslation,
