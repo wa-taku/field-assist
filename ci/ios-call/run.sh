@@ -14,12 +14,7 @@ xcodebuild build-for-testing -quiet -project CallTests.xcodeproj -scheme CallTes
   -destination "id=$phone" -derivedDataPath "$out/build" || exit 1
 ./probe.sh "$out" || exit 1
 # シミュレーターは、動き始めの数分は準備で重く、通信も操作も間に合わないことがある
-for _ in $(seq 30); do
-  load=$(sysctl -n vm.loadavg | cut -d' ' -f2)
-  [ "${load%.*}" -lt 6 ] && break
-  sleep 10
-done
-echo "Macの混み具合: $load"
+sleep 300
 
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
