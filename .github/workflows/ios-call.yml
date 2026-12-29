@@ -113,7 +113,7 @@ jobs:
 
       - name: 通話する
         env:
-          SCENES: ${{ inputs.scenes || 'phone camera headset' }}
+          SCENES: ${{ inputs.scenes || 'phone camera headset long' }}
         run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT" "$SCENES"
 
       - name: 記録をログに出す（作っている間だけ）

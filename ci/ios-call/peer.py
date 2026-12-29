@@ -16,7 +16,8 @@ import numpy as np
 from livekit import rtc
 
 RATE = 48000
-CYCLE = 8  # この秒数ごとに1秒話す。iPhone側の声（audio.py）とは、4秒ずらす
+CYCLE = 8  # この秒数ごとに1秒話す。iPhone側の声（audio.py）は、6秒ずらしてある
+TONE = 450  # 訳の声の高さ（audio.py と同じ）
 
 
 def say(*words):
@@ -108,8 +109,8 @@ async def main(role, language="ja"):
             rest = np.concatenate([rest, np.frombuffer(event.frame.data, np.int16)])
             while len(rest) >= 1600:
                 block, rest = rest[:1600], rest[1600:]
-                if name == "声" and strength(block, 440) > max(100, strength(block, 300) / 2):
-                    count["回り込み"] += 0.1  # iPhoneが再生した訳の声（440Hz）が、マイクから戻ってきた
+                if name == "声" and strength(block, TONE) > max(100, strength(block, 300) / 2):
+                    count["回り込み"] += 0.1  # iPhoneが再生した訳の声が、マイクから戻ってきた
                 elif np.mean(np.abs(block)) > 300:
                     count[name] += 0.1
 

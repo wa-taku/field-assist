@@ -16,6 +16,7 @@ import numpy as np
 import sounddevice as sd
 
 RATE, CYCLE = 48000, 8
+TONE = 450  # 訳の声の高さ。擬似翻訳は、440Hzの音を20ミリ秒ずつつなぐので、この高さが一番強い
 LAG = RATE // 8  # スピーカーの音がマイクに戻るまでの遅れ
 folder = pathlib.Path(sys.argv[1])
 
@@ -51,14 +52,14 @@ def strength(x, hz):
 
 
 def voice(loop=None):
-    """4〜5秒の間だけ鳴らす。相手（peer.py）が話すのは0〜1秒。"""
+    """6〜7秒の間だけ鳴らす。相手（peer.py）が話すのは0〜1秒で、その訳は、5秒ごろまでに再生が終わる。"""
     phase = 0
 
     def play(out, frames, *_):
         nonlocal phase
         t = (phase + np.arange(frames)) / RATE
         phase += frames
-        level = 0.3 if 4 <= time.time() % CYCLE < 5 else 0
+        level = 0.3 if 6 <= time.time() % CYCLE < 7 else 0
         x = level * np.sin(2 * np.pi * 300 * t)
         out[:] = (x + loop.take(frames) if loop else x)[:, None]
 
@@ -89,7 +90,7 @@ def measure(heard):
     chunk = np.concatenate(heard) if heard else np.zeros(1)
     heard.clear()
     blocks = [chunk[i:i + RATE // 10] for i in range(0, len(chunk) - RATE // 10 + 1, RATE // 10)]
-    return (sum(strength(b, 440) > 0.002 for b in blocks) / 10,
+    return (sum(strength(b, TONE) > 0.002 for b in blocks) / 10,
             sum(np.sqrt(np.mean(b * b)) > 0.0005 for b in blocks) / 10)
 
 

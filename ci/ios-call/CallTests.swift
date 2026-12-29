@@ -139,8 +139,10 @@ final class CallTests: XCTestCase {
         wait(4)
         describe("前面カメラの確認画面")
         try tap("label == 'Switch camera'", "カメラを切り替える")
-        wait(3)
-        try tap("label == 'Start broadcast'", "配信を始める")
+        wait(4)
+        describe("背面に戻した確認画面")
+        try tap("label == 'Switch camera'", "カメラを切り替える")
+        try tap("label == 'Start broadcast'", "切り替えてすぐに、前面カメラで配信を始める")
         try begin()
 
         let turns: [(UIDeviceOrientation, String)] = [
@@ -153,17 +155,16 @@ final class CallTests: XCTestCase {
             describe(what)
         }
         try tap("label == 'Switch camera'", "カメラを切り替える")
-        say("★ 前面カメラにした")
+        say("★ 背面カメラにした")
         wait(8)
-        describe("前面カメラ")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        say("★ 前面カメラのまま、左に倒した")
-        wait(8)
-        describe("前面カメラで左に倒した")
-        XCUIDevice.shared.orientation = .portrait
-        wait(2)
+        describe("背面カメラ")
+        for (orientation, what) in turns {
+            XCUIDevice.shared.orientation = orientation
+            say("★ 背面カメラで、\(what)")
+            wait(8)
+        }
         try tap("label == 'Switch camera'", "カメラを切り替える")
-        say("★ 背面カメラに戻した")
+        say("★ 前面カメラに戻した")
         wait(8)
         try end()
     }
