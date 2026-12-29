@@ -1,0 +1,32 @@
+# 一時的なもの：試験の記録から、ログに出していない部分を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ios-call
+          run-id: 52445379028
+          github-token: ${{ github.token }}
+      - run: |
+          find . -name "*.ips" | while read -r f; do echo "##### $f"; python3 - "$f" <<'P'
+          import json, sys
+          head, body = open(sys.argv[1], encoding="utf-8").read().split("\n", 1)
+          d = json.loads(body); images = d["usedImages"]
+          print({k: d.get(k) for k in ("procLaunch", "captureTime", "exception", "termination", "asi", "faultingThread", "lastExceptionBacktrace")})
+          for i, t in enumerate(d["threads"]):
+              print("---", i, t.get("name"), t.get("queue"), "★" if t.get("triggered") else "")
+              for f in t["frames"][:22]:
+                  print("   ", images[f["imageIndex"]].get("name"), f.get("symbol"), f.get("imageOffset"))
+          P
+          done
+          echo "##### headset-app.log"
+          grep -a "Runner\[" headset-app.log | grep -aE "^[^ ]* ?04:(20:3[5-9]|20:4|21:0|21:1)" | cut -c1-260 | head -150
