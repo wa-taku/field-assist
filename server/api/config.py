@@ -1,4 +1,5 @@
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -29,6 +30,30 @@ class StorageConfig:
 
 
 @dataclass(frozen=True)
+class SummaryConfig:
+    """通話の要約と作業報告を作るモデル。"""
+
+    engine: str = "fake"            # fake か gemini
+    project: str = ""               # Google Cloudのプロジェクト
+    model: str = "gemini-helium"
+    location: str = "global"
+
+
+def summary_config(env: Mapping[str, str]) -> SummaryConfig | None:
+    get = lambda name: env.get(name, "").strip()
+    engine = get("SUMMARY_ENGINE") or "off"
+    if engine not in ("off", "fake", "gemini"):
+        raise RuntimeError("SUMMARY_ENGINE には off、fake、gemini のどれかを設定してください")
+    if engine == "off":
+        return None
+    if engine == "gemini" and not get("GOOGLE_CLOUD_PROJECT"):
+        raise RuntimeError("Geminiを使うには GOOGLE_CLOUD_PROJECT が必要です")
+    return SummaryConfig(engine=engine, project=get("GOOGLE_CLOUD_PROJECT"),
+                         model=get("SUMMARY_MODEL") or SummaryConfig.model,
+                         location=get("SUMMARY_LOCATION") or SummaryConfig.location)
+
+
+@dataclass(frozen=True)
 class Config:
     database_url: str
     livekit_url: str       # アプリが接続するURL (wss://...)
@@ -44,6 +69,7 @@ class Config:
     # なければ、常に動いている録画係に任せる
     recorder_job: str | None = None
     identity_client_id: str = ""
+    summary: SummaryConfig | None = None  # なければ、要約と作業報告を作らない
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
     allowed_origins: tuple[str, ...] = ()
     agent_name: str = "translator"
@@ -52,6 +78,8 @@ class Config:
     sweep_seconds: float = 10      # 通知の漏れを補う見回りの間隔
     settle_seconds: float = 10     # 状態が変わった直後は、通知の行き違いを避けるため見回りで触らない
     purge_seconds: float = 300     # 期限の過ぎた録画と字幕を消す間隔
+    report_seconds: float = 10     # まとめる通話がないかを見る間隔
+    report_wait_seconds: float = 30  # 通話が終わってから、残りの字幕が届くのを待つ時間
 
     @property
     def can_record(self) -> bool:
@@ -82,6 +110,7 @@ class Config:
             ) if get("AZURE_STORAGE_ACCOUNT") else None,
             recorder_job=get("RECORDER_JOB") or None,
             identity_client_id=need("AZURE_CLIENT_ID") if get("RECORDER_JOB") else "",
+            summary=summary_config(os.environ),
             max_supporters=int(get("MAX_SUPPORTERS") or 1),
             allowed_origins=tuple(
                 o.strip() for o in get("ALLOWED_ORIGINS").split(",") if o.strip()),

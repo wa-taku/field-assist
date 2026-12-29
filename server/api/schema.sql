@@ -86,3 +86,13 @@ CREATE TABLE IF NOT EXISTS captions (
     spoken_at       timestamptz NOT NULL,
     PRIMARY KEY (broadcast_id, id)
 );
+
+-- 通話の要約と作業報告。字幕から作るので、字幕と一緒に消す
+CREATE TABLE IF NOT EXISTS reports (
+    broadcast_id text PRIMARY KEY REFERENCES broadcasts (id) ON DELETE CASCADE,
+    state        text NOT NULL CHECK (state IN ('working', 'saved', 'failed')),
+    attempts     integer NOT NULL DEFAULT 1,
+    changed_at   timestamptz NOT NULL DEFAULT now(),
+    model        text,   -- 作ったモデル
+    content      jsonb   -- 言語ごとの文と、もとになった字幕のID
+);

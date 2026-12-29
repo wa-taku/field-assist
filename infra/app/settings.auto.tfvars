@@ -11,6 +11,10 @@ livekit_cloud = {
 # fake = テスト用の決まった文を返す / gemini = 本物の翻訳
 translation_engine = "gemini"
 
+# ---- 通話後の要約と作業報告（先に docs/call-reports.md の「Azureで使う」を行う） ----
+# off = 作らない / fake = テスト用 / gemini = 本物
+summary_engine = "off"
+
 # ---- 台数 ----
 running        = true # falseにすると止まる
 api_replicas   = 1    # 2にすると、1つが落ちても使える

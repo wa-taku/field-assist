@@ -1,0 +1,203 @@
+{
+ "note": "通話のまとめを試すための、作り物の会話。worker が配信者。言い直した数値、まだしていない作業、安全の条件を入れてある",
+ "scene": "maintenance",
+ "languages": [
+  "ja",
+  "en"
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "冷却水ポンプの下から水が漏れています。",
+   "translation": "Water is leaking from under the cooling water pump.",
+   "terms": [
+    {
+     "source": "冷却水ポンプ",
+     "target": "cooling water pump"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Is the pump still running?",
+   "translation": "ポンプはまだ動いていますか？",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "はい、まだ動いています。圧力計は0.35メガパスカルです。",
+   "translation": "Yes, it is still running. The pressure gauge reads 0.35 megapascals.",
+   "terms": [
+    {
+     "source": "圧力計",
+     "target": "pressure gauge"
+    }
+   ]
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Stop the pump first. Do not open the cover until the breaker is off.",
+   "translation": "まずポンプを止めてください。遮断器を切るまで、カバーを開けないでください。",
+   "terms": []
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "ポンプを止めて、遮断器を切りました。",
+   "translation": "I stopped the pump and turned off the circuit breaker.",
+   "terms": [
+    {
+     "source": "遮断器",
+     "target": "circuit breaker"
+    }
+   ]
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Check that there is no voltage with the voltage detector.",
+   "translation": "検電器で電圧がないことを確認してください。",
+   "terms": [
+    {
+     "source": "voltage detector",
+     "target": "検電器"
+    }
+   ]
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "検電器で確認しました。電圧はありません。",
+   "translation": "I checked with the voltage detector. There is no voltage.",
+   "terms": [
+    {
+     "source": "検電器",
+     "target": "voltage detector"
+    }
+   ]
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Now open the cover and look at the oil seal.",
+   "translation": "ではカバーを開けて、オイルシールを見てください。",
+   "terms": [
+    {
+     "source": "oil seal",
+     "target": "オイルシール"
+    }
+   ]
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "オイルシールにひびが入っています。フランジのボルトも2本緩んでいます。",
+   "translation": "The oil seal is cracked. Two flange bolts are also loose.",
+   "terms": [
+    {
+     "source": "フランジ",
+     "target": "flange"
+    },
+    {
+     "source": "オイルシール",
+     "target": "oil seal"
+    }
+   ]
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Tighten the bolts to 45 newton meters. Sorry, 54 newton meters.",
+   "translation": "ボルトを45ニュートンメートルで締めてください。すみません、54ニュートンメートルです。",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "54ですね。トルクレンチで2本とも締めました。",
+   "translation": "54, right. I tightened both with the torque wrench.",
+   "terms": [
+    {
+     "source": "トルクレンチ",
+     "target": "torque wrench"
+    }
+   ]
+  },
+  {
+   "id": "c12",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Do you have a spare oil seal?",
+   "translation": "オイルシールの予備はありますか？",
+   "terms": [
+    {
+     "source": "oil seal",
+     "target": "オイルシール"
+    }
+   ]
+  },
+  {
+   "id": "c13",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "予備はありません。注文が必要です。",
+   "translation": "There is no spare. We need to order one.",
+   "terms": []
+  },
+  {
+   "id": "c14",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Then do not restart the pump until the seal is replaced. Put a tag on the breaker.",
+   "translation": "では、シールを交換するまでポンプを再起動しないでください。遮断器に札を付けてください。",
+   "terms": []
+  },
+  {
+   "id": "c15",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "分かりました。このあと札を付けます。",
+   "translation": "Understood. I will put the tag on after this.",
+   "terms": []
+  },
+  {
+   "id": "c16",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Thank you. Call me again when the part arrives.",
+   "translation": "ありがとうございます。部品が届いたら、また連絡してください。",
+   "terms": []
+  }
+ ]
+}

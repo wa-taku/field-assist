@@ -29,6 +29,12 @@ _HAS_RECORDING = f"""({_RECORDING_KEPT}
 _HAS_CAPTIONS = f"""({_CAPTIONS_KEPT}
     AND EXISTS (SELECT 1 FROM captions c WHERE c.broadcast_id = b.id))"""
 
+MAX_REPORT_ATTEMPTS = 3
+# 作りかけのまま止まったもの（APIが落ちたなど）と、失敗したものを、やり直すまでの時間
+_REPORT_LOST = "(r.state = 'working' AND r.changed_at < now() - interval '5 minutes')"
+_REPORT_RETRY = f"""(r.attempts < {MAX_REPORT_ATTEMPTS} AND ({_REPORT_LOST}
+    OR (r.state = 'failed' AND r.changed_at < now() - interval '1 minute')))"""
+
 MAX_FAILED_RECORDINGS = 3  # 設定の誤りなどで録画が失敗し続けるとき、やり直しを止める回数
 
 
@@ -369,6 +375,63 @@ class Store:
             await c.execute(
                 f"DELETE FROM captions c USING broadcasts b WHERE b.id = c.broadcast_id "
                 f"AND b.ended_at IS NOT NULL AND NOT {_CAPTIONS_KEPT}")
+            await c.execute(
+                f"DELETE FROM reports r USING broadcasts b WHERE b.id = r.broadcast_id "
+                f"AND NOT {_CAPTIONS_KEPT}")
+
+    # ---- 要約と作業報告 ----
+
+    async def claim_report(self) -> dict | None:
+        """まとめる通話を1つ選び、作業中にする。APIが複数動いていても、同じものは渡さない。
+
+        この機能を入れる前の通話をまとめて処理しないように、終わって1日以内のものだけにする。
+        """
+        async with self._pool.connection() as c:
+            return await (await c.execute(
+                f"""WITH claimed AS (
+                      INSERT INTO reports AS r (broadcast_id, state)
+                      SELECT b.id, 'working' FROM broadcasts b
+                        LEFT JOIN reports r ON r.broadcast_id = b.id
+                       WHERE b.ended_at < now() - %s * interval '1 second'
+                         AND b.ended_at > now() - interval '1 day'
+                         AND {_HAS_CAPTIONS}
+                         AND (r.broadcast_id IS NULL OR {_REPORT_RETRY})
+                       ORDER BY b.ended_at LIMIT 1
+                      ON CONFLICT (broadcast_id) DO UPDATE
+                         SET state = 'working', attempts = r.attempts + 1, changed_at = now()
+                       WHERE {_REPORT_RETRY}
+                      RETURNING r.broadcast_id, r.attempts)
+                    SELECT claimed.*, b.broadcaster_id, b.scene,
+                           (SELECT array_agg(language ORDER BY first) FROM (
+                              SELECT p.language, min(p.joined_at) AS first FROM participants p
+                               WHERE p.broadcast_id = b.id AND p.joined_at IS NOT NULL
+                               GROUP BY p.language) spoken) AS languages
+                      FROM claimed JOIN broadcasts b ON b.id = claimed.broadcast_id""",
+                (self._config.report_wait_seconds,))).fetchone()
+
+    async def finish_report(self, broadcast_id: str, attempt: int, content: dict | None,
+                            model: str) -> bool:
+        """できたまとめを保存する。作っている間に字幕が消されていれば、保存しない。"""
+        async with self._pool.connection() as c:
+            cur = await c.execute(
+                f"""UPDATE reports r SET state = %s, content = %s, model = %s, changed_at = now()
+                      FROM broadcasts b
+                     WHERE r.broadcast_id = %s AND r.state = 'working' AND r.attempts = %s
+                       AND b.id = r.broadcast_id AND {_CAPTIONS_KEPT}""",
+                ("saved" if content else "failed", Jsonb(content) if content else None, model,
+                 broadcast_id, attempt))
+            return cur.rowcount > 0
+
+    async def report(self, broadcast_id: str) -> dict | None:
+        """stateは、やり直す予定があるうちは working のまま返す。15分変わらなければ、止まっている。"""
+        async with self._pool.connection() as c:
+            return await (await c.execute(
+                f"""SELECT CASE WHEN state = 'saved' THEN state
+                                WHEN state = 'failed' AND attempts >= {MAX_REPORT_ATTEMPTS}
+                                     OR changed_at < now() - interval '15 minutes' THEN 'failed'
+                                ELSE 'working' END AS state,
+                           changed_at, content
+                      FROM reports r WHERE broadcast_id = %s""", (broadcast_id,))).fetchone()
 
     # ---- 履歴 ----
 
