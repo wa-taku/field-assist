@@ -76,10 +76,22 @@ jobs:
           path: /tmp/app.apk
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+      # 仮想端末のマイクに、仮想の音声装置から声を入れる。スピーカーは別の装置にして、回り込ませない
+      - name: 音声装置を用意する
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y pulseaudio pulseaudio-utils >/dev/null
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=speaker
+          pactl load-module module-null-sink sink_name=mic
+          pactl set-default-sink speaker
+          pactl set-default-source mic.monitor
+          python3 ci/android-call/voice.py /tmp/voice.wav
+          nohup bash -c 'while true; do paplay --device=mic /tmp/voice.wav; done' >"$OUT/voice.log" 2>&1 &
+
       - name: 仮想端末を動かし、アプリを入れる
         run: |
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -noaudio \
-            -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -allow-host-audio \
+            -audio pa -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell settings put system screen_off_timeout 1800000
           adb shell cmd locale set-app-locales com.example.remote_assist --locales en-US || true
@@ -89,6 +101,8 @@ jobs:
           done
           adb reverse tcp:8000 tcp:8000
           adb reverse tcp:7880 tcp:7880
+          pactl list short source-outputs
+          pactl list short sink-inputs
 
       - name: 通話する
         env:
@@ -100,7 +114,8 @@ jobs:
         run: |
           cd server
           docker compose --file compose.yaml --env-file "$OUT/settings" logs --tail 60 api agent
-          tail -20 "$OUT/emulator.log"
+          tail -20 "$OUT/emulator.log" "$OUT/voice.log"
+          pactl list source-outputs
 
       - name: 記録を残す
         if: always()

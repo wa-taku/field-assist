@@ -1,6 +1,6 @@
 """Androidの仮想端末に入れたアプリを操作し、通話中に起きることを試す。
 
-電話は、仮想端末の機能で本当にかける。相手役は、iPhoneの試験と同じもの（ci/ios-call/peer.py）を使う。
+電話は、仮想端末の機能で本当にかける。マイクには、voice.py の音を入れる。相手役は、iPhoneの試験と同じもの（ci/ios-call/peer.py）を使う。
 使い方: call.py 記録を置くフォルダ [試す場面]
 """
 
@@ -126,16 +126,17 @@ class Peer:
         say("○ 相手の記録:", found[-1])
 
     def flowing(self, since, video=True, seconds=20):
-        """相手に、映像と音声が続けて届くか。"""
-        limit = time.time() + seconds
+        """相手に、映像と、マイクに入れた声（voice.py）が届くか。声は8秒に1回で、無言の間の音声はほとんど送られない。"""
+        limit, seen = time.time() + seconds, []
         while time.time() < limit:
-            time.sleep(2)
-            recent = [re.search(r"映像 +([\d.]+)枚/秒 音声 +(\d+)個/秒", x) for x in self.lines(since)]
-            recent = [(float(m[1]), int(m[2])) for m in recent if m][-2:]
-            if len(recent) == 2 and all(sound > 20 and (picture > 3 or not video) for picture, sound in recent):
-                say("○ 相手に届いている（映像の枚数、音声の個数）:", recent)
+            time.sleep(1)
+            seen = [re.search(r"^(\S+) .*映像 +([\d.]+)枚/秒 .* 声 ([\d.]+)秒 訳", x) for x in self.lines(since)]
+            seen = [(m[1], float(m[2]), float(m[3])) for m in seen if m][1:]  # 1行目には、前の分が混ざる
+            heard = [time_ for time_, _, voice in seen if voice >= 0.3]
+            if heard and (not video or seen[-1][1] > 3):
+                say(f"○ 相手に届いている: 映像 {seen[-1][1]}枚/秒、声は {heard[0]} から")
                 return
-        raise Failed(f"相手に届いていない: {recent}")
+        raise Failed(f"相手に届いていない（時刻、映像の枚数、声の秒数）: {seen}")
 
     def close(self):
         self.process.kill()
