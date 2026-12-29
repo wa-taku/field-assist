@@ -79,7 +79,8 @@ jobs:
       # 仮想端末のマイクに、仮想の音声装置から声を入れる。スピーカーは別の装置にして、回り込ませない
       - name: 音声装置を用意する
         run: |
-          sudo apt-get -qq update && sudo apt-get -qq install -y pulseaudio pulseaudio-utils >/dev/null
+          sudo apt-get -qq update && sudo apt-get -qq install -y pulseaudio pulseaudio-utils libasound2-plugins >/dev/null
+          printf 'pcm.!default pulse\nctl.!default pulse\n' >~/.asoundrc # ALSAの音も、PulseAudioに流す
           # 仮想端末は、このフォルダの pulse/pid を見て、PulseAudioが動いているかを決める
           export XDG_RUNTIME_DIR=/tmp/runtime
           mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -94,8 +95,15 @@ jobs:
 
       - name: 仮想端末を動かし、アプリを入れる
         run: |
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -allow-host-audio \
-            -audio pa -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
+          find "$ANDROID_HOME/emulator" -name "*pulse*" -o -name "*asound*" | head; ldconfig -p | grep -E "pulse|asound"
+          for driver in alsa pa; do
+            PULSE_LOG=4 nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -allow-host-audio \
+              -audio $driver -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
+            sleep 20
+            grep -iE "audio|pulse|alsa|pcm" "$OUT/emulator.log" | head -40
+            grep -q "Could not init" "$OUT/emulator.log" || break
+            kill %% && sleep 5
+          done
           timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell settings put system screen_off_timeout 1800000
           adb shell cmd locale set-app-locales com.example.remote_assist --locales en-US || true
