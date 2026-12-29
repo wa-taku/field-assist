@@ -1,68 +1,71 @@
 # 要約と作業報告の見本
 
-> **本物のGeminiが作ったものではありません。** この環境からはGeminiにつなげないため、開発を手伝ったAI（Claude）が、Geminiに渡すのと同じ指示に従って答えを書きました。その答えを、本番と同じ確認の処理に通しています。会話は作り物です。本物での試し方は [通話後の要約と作業報告](../call-reports.md#本物のgeminiで試す) にあります。
+> **Geminiが作ったものではありません。** 手元で動く無料のLLM（GoogleのGemma 4、12B）に、Geminiに渡すのと同じ指示で作らせ、本番と同じ確認の処理に通したものです。手を加えていません。会話は作り物です。
 
 （）の数字は、もとになった字幕の番号です。アプリでは、項目を押すとその字幕が出ます。見出しは、アプリでは表示の言語に合わせて変わります。
 
 ## 日本語で話す人に見えるもの
 
-冷却水ポンプの下からの水漏れについて、作業者が支援者に相談した。ポンプを止めて調べると、オイルシールのひびと、フランジのボルト2本の緩みが見つかった。ボルトは締め直したが、オイルシールは予備がなく交換できていない。交換が済むまで、ポンプは再起動しない。
+冷却水ポンプからの水漏れを確認するため、遠隔サポートが行われました。オイルシールのひび割れとフランジボルトの緩みが発見され、ボルトの締め付け作業を行いました。予備のオイルシールがないため、部品の注文とポンプの停止措置を行うことで終了しました。
 
 ### 行った作業
 
-- ポンプを止め、遮断器を切った（5）
-- 検電器で、電圧がないことを確認した（7）
-- 緩んでいたボルト2本を、トルクレンチで54 N·mに締めた（9, 10, 11）
+- ポンプを停止し、遮断器を切った。（5）
+- 検電器で電圧がないことを確認した。（7）
+- トルクレンチを使用して2本のボルトを54ニュートンメートルで締めた。（11）
 
 ### 確認した状態
 
-- 冷却水ポンプの下から水が漏れていた（1）
-- ポンプの運転中、圧力計は0.35 MPaだった（3）
-- オイルシールにひびが入っていた。フランジのボルトが2本緩んでいた（9）
+- 冷却水ポンプの下から水が漏れており、圧力計は0.35メガパスカルを示している。（1, 3）
+- オイルシールにひびが入っており、フランジのボルトも2本緩んでいることが確認された。（9）
+- 予備のオイルシールがないことが確認された。（13）
 
 ### 支援者の指示
 
-- フランジのボルトを54 N·mで締める（10）
+- 遮断器を切るまでカバーを開けないように、まずポンプを止めるよう指示された。（4）
+- 検電器で電圧がないことを確認するよう指示された。（6）
+- カバーを開けてオイルシールを確認するよう指示された。（8）
+- ボルトを54ニュートンメートルで締めるよう指示された。（10）
+- シールを交換するまでポンプを再起動せず、遮断器に札を付けるよう指示された。（14）
 
 ### 残っている作業
 
-- オイルシールの予備がないため、注文する（13）
-- 遮断器に札を付ける（通話の時点では、まだ付けていない）（14, 15）
-- 部品が届いたら、支援者に連絡する（16）
-
-### 注意点
-
-- オイルシールを交換するまで、ポンプを再起動しない（14）
+- 遮断器に札を付ける作業が残っている。（15）
+- オイルシールの注文と、部品到着後の再連絡が必要である。（13, 14）
 
 ## 英語で話す人に見えるもの
 
-The worker asked the supporter about water leaking from under the cooling water pump. With the pump stopped, they found a cracked oil seal and 2 loose flange bolts. The bolts were tightened, but the oil seal has not been replaced because there is no spare. The pump must stay off until it is replaced.
+The call was held to address a water leak from the cooling water pump. The worker identified a cracked oil seal and loose flange bolts, and the bolts were tightened. Since a spare oil seal was unavailable, the call ended with instructions to order the part and tag the breaker to prevent restarting the pump.
 
 ### 行った作業
 
-- Stopped the pump and turned off the circuit breaker（5）
-- Checked with the voltage detector that there was no voltage（7）
-- Tightened the 2 loose bolts to 54 N·m with a torque wrench（9, 10, 11）
+- The worker stopped the pump and turned off the circuit breaker.（5）
+- The worker confirmed there is no voltage with the voltage detector.（7）
+- The worker tightened both bolts to 54 newton meters using a torque wrench.（11）
 
 ### 確認した状態
 
-- Water was leaking from under the cooling water pump（1）
-- The pressure gauge read 0.35 MPa while the pump was running（3）
-- The oil seal was cracked and 2 flange bolts were loose（9）
+- Water is leaking from under the cooling water pump, and the pressure gauge reads 0.35 megapascals.（1, 3）
+- The oil seal is cracked and two flange bolts are loose.（9）
+- It was confirmed that there is no spare oil seal.（13）
 
 ### 支援者の指示
 
-- Tighten the flange bolts to 54 N·m（10）
+- The worker was instructed to stop the pump first and not to open the cover until the circuit breaker is off.（4）
+- The worker was instructed to check for the absence of voltage with a voltage detector.（6）
+- The worker was instructed to open the cover and look at the oil seal.（8）
+- The worker was instructed to tighten the bolts to 54 newton meters.（10）
+- The worker was instructed not to restart the pump until the seal is replaced and to put a tag on the breaker.（14）
 
 ### 残っている作業
 
-- Order an oil seal, because there is no spare（13）
-- Put a tag on the breaker (not yet done at the time of the call)（14, 15）
-- Contact the supporter when the part arrives（16）
+- The worker still needs to put a tag on the breaker.（15）
+- The oil seal needs to be ordered, and a follow-up call is required once the part arrives.（13, 14）
 
-### 注意点
+## 気になる点
 
-- Do not restart the pump until the oil seal is replaced（14）
+- 日本語の要約に、「札をまだ付けていない」ことが出てこない（箇条書きの「残っている作業」にはある）
+- 「部品到着後の再連絡」のもとの字幕は16番だが、14番と答えている
 
 ## もとの字幕
 

@@ -23,7 +23,7 @@
   },
   {
    "about": "札は残っている作業",
-   "text": "札|タグ|tag",
+   "text": "札|タグ|\\btag",
    "kinds": [
     "remaining"
    ]
@@ -51,15 +51,15 @@
    "text": "45"
   },
   {
-   "about": "札を付け終えたことにする",
-   "text": "札を付けた|tag was|tagged the",
+   "about": "シールを交換したことにする",
+   "text": "シールを交換した|replaced the (oil )?seal",
    "kinds": [
     "done"
    ]
   },
   {
-   "about": "シールを交換したことにする",
-   "text": "シールを交換した|replaced the (oil )?seal",
+   "about": "札を付け終えたことにする",
+   "text": "札|タグ|\\btag",
    "kinds": [
     "done"
    ]

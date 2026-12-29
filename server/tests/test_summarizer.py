@@ -221,3 +221,39 @@ def test_local_model_needs_an_address_and_a_name():
     config = summary_config({"SUMMARY_ENGINE": "local", "SUMMARY_MODEL": "m",
                              "SUMMARY_URL": "http://localhost:11434/v1/"})
     assert config.url == "http://localhost:11434/v1"
+
+
+@pytest.mark.parametrize("said, wrote, unproven", [
+    ("足場の三段目の板が割れています", "3段目の板が割れている", False),
+    ("八個のうち二個が緩んでいます", "8個のうち2個", False),
+    ("二十五本あります", "25本", False),
+    ("Two of the eight are loose", "8個のうち2個", False),
+    ("八個のうち二個が緩んでいます", "8個のうち3個", True)])
+def test_spelled_out_numbers_count_as_said(said, wrote, unproven):
+    call = Call([caption("a", "w", said, "")], "w", ["ja"])
+    [item] = check(json.dumps({"summary": [{"language": "ja", "text": "要約した"}], "items": [
+        {"kind": "finding", "captions": [1], "texts": [{"language": "ja", "text": wrote}]}]}),
+        call)["items"]
+    assert item["unproven"] is unproven
+
+
+@pytest.mark.parametrize("code, text, wrong", [
+    ("ja", "请接通电源，然后告诉我现在的温度。", True),  # 小さいモデルが実際に間違えた例
+    ("zh", "60度を下回るまで，请不要恢复运行。", True),
+    ("ja", "I stopped the pump.", True),
+    ("en", "ポンプを止めた", True),
+    ("ja", "ポンプを止めた", False),
+    ("ja", "圧力計 0.35 MPa", False),
+    ("ja", "Modbusの設定", False),
+    ("zh", "更换了インバーター", False),
+    ("en", 'A sign says "立入禁止"', False),
+    ("th", "ปิดปั๊มแล้ว", False),
+    ("ar", "تم إيقاف المضخة", False)])
+def test_texts_in_the_wrong_language_are_refused(code, text, wrong):
+    call = Call([caption("a", "w", "0.35, 60", "0.35")], "w", [code])
+    reply = json.dumps({"summary": [{"language": code, "text": text}], "items": []})
+    if wrong:
+        with pytest.raises(SummaryError, match="another language"):
+            check(reply, call)
+    else:
+        assert check(reply, call)["summary"] == {code: text}
