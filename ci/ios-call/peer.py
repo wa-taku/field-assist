@@ -151,7 +151,8 @@ async def main(role, language="ja"):
     def left(p):
         if is_phone(p):
             say("★ iPhoneが抜けた")
-            gone.set()
+            if role == "broadcast":
+                gone.set()  # 見る側のiPhoneが通話を終えた。配信する側のiPhoneなら、戻ってくるのを待つ
 
     room.on("disconnected", lambda *_: (say("★ 通話が終わった"), gone.set()))
     await room.connect(r.json()["livekit_url"], r.json()["token"])

@@ -23,6 +23,13 @@ def switch(kind, name):
     return run("SwitchAudioSource", "-t", kind, "-s", name)
 
 
+def switch_both(microphone, speaker):
+    """続けて替えると、シミュレーターの音声の部品がまれに固まるので、間を空ける。"""
+    first = switch("input", microphone)
+    time.sleep(3)
+    return f"{first} / {switch('output', speaker)}"
+
+
 def set_rate(name, rate):
     """音声装置の周波数を変える。Bluetoothのイヤホンでマイクを使うと、16000Hzなどになる。"""
     listed = subprocess.run(["SwitchAudioSource", "-a", "-f", "json"], capture_output=True, text=True).stdout
@@ -47,9 +54,9 @@ def do(order):
             result = f"周波数の変更 {set_rate('BlackHole 64ch', 16000)}"
             time.sleep(1)
             (folder / "other").write_text("16000")
-            return " / ".join([result, switch("input", "BlackHole 64ch"), switch("output", "BlackHole 64ch")])
+            return f"{result} / {switch_both('BlackHole 64ch', 'BlackHole 64ch')}"
         case "元に戻す":
-            return " / ".join([switch("input", "BlackHole 2ch"), switch("output", "BlackHole 16ch")])
+            return switch_both("BlackHole 2ch", "BlackHole 16ch")
         case "アプリを止める":
             return run("pkill", "-STOP", "-x", "Runner")
         case "アプリを動かす":

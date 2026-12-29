@@ -23,6 +23,7 @@ scenario() {
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
   [ "$test" = testCamera ] && xcrun simctl uninstall "$phone" $id
   xcrun simctl install "$phone" "$app"
+  touch "$out/$name.start"
   python peer.py "$role" >"$out/$name-peer.log" 2>&1 &
   local peer=$!
   python -u host.py "$out/$name-steps.log" "$out" >"$out/$name-host.log" 2>&1 &
@@ -54,7 +55,10 @@ scenario() {
     awk -v first="${first:-99}" '$1 >= first' "$out/audio.log" | sed 's/^\([0-9:]*\) /\1 [音] /'
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
-  ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i runner
+  # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
+  if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
+    grep -a " F  Runner\[" "$out/$name-app.log" | tail -3 | cut -c1-300
+  fi
 }
 
 # 通話の始まりで固まったときだけ、2回までやり直す

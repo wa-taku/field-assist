@@ -3,7 +3,7 @@
 仮想の音声装置（BlackHole）を使う。ふだんは、Macの入力を2ch、出力を16chにしておく。
 64chは、通話中に替える先（イヤホンの代わり）で、入力と出力の両方に使う。
 使い方: audio.py 合図のファイルを置くフォルダ usual（ふだんの装置）か other（替える先）
-  echo   があると、スピーカーの音を小さくしてマイクに戻す（イヤホンなしで使うときの回り込み）
+  echo   があると、スピーカーの音をマイクに戻す（イヤホンなしで使うときの回り込み）
   other  の中身が変わると、64chを開き直す（周波数を変えた後に使う）
 """
 
@@ -18,6 +18,7 @@ import sounddevice as sd
 RATE, CYCLE = 48000, 8
 TONE = 450  # 訳の声の高さ。擬似翻訳は、440Hzの音を20ミリ秒ずつつなぐので、この高さが一番強い
 LAG = RATE // 8  # スピーカーの音がマイクに戻るまでの遅れ
+ECHO = 0.1  # 戻す音の大きさ。声は0.3
 folder = pathlib.Path(sys.argv[1])
 
 
@@ -38,7 +39,9 @@ class Loop:
             self.read = max(self.wrote - LAG - frames, 0)
         x = self.ring[(self.read + np.arange(frames)) % len(self.ring)]
         self.read += frames
-        return x * 0.5
+        # シミュレーターの音は小さい。相手に届けば必ず測れるよう、大きさをそろえて戻す
+        loudest = np.abs(self.ring).max()
+        return x * ECHO / loudest if loudest > 0.0005 else 0
 
 
 def device(name, key):
@@ -91,7 +94,7 @@ def measure(heard):
     heard.clear()
     blocks = [chunk[i:i + RATE // 10] for i in range(0, len(chunk) - RATE // 10 + 1, RATE // 10)]
     return (sum(strength(b, TONE) > 0.002 for b in blocks) / 10,
-            sum(np.sqrt(np.mean(b * b)) > 0.0005 for b in blocks) / 10)
+            sum(np.sqrt(np.mean(b * b)) > 0.0005 for b in blocks) / 10, np.abs(chunk).max())
 
 
 def report(*words):
@@ -104,8 +107,8 @@ def usual():
     while streams:
         time.sleep(2)
         loop.on = (folder / "echo").exists()
-        translated, any_sound = measure(heard)
-        report(f"iPhoneのスピーカー: 訳の声 {translated:3.1f}秒 何かの音 {any_sound:3.1f}秒"
+        translated, any_sound, loudest = measure(heard)
+        report(f"iPhoneのスピーカー: 訳の声 {translated:3.1f}秒 何かの音 {any_sound:3.1f}秒 最大 {loudest:.3f}"
                f"{' | 回り込みあり' if loop.on else ''}")
 
 

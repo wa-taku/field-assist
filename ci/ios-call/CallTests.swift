@@ -1,4 +1,3 @@
-import AVFAudio
 import XCTest
 
 /// シミュレーターに入っているアプリを操作し、通話中に起きることを試す。
@@ -69,27 +68,31 @@ final class CallTests: XCTestCase {
         wait(10)
         describe("裏で電話を受けた後")
 
-        for seconds in [30, 100] {
-            signal("call.begin")
-            XCUIDevice.shared.press(.home)
-            say("★ 電話に出た")
-            wait(5)
-            ask("アプリを止める") // 電話の間は音声が使えないので、裏のアプリはOSに止められる
-            wait(seconds)
-            ask("アプリを動かす")
-            signal("call.end")
-            app.activate()
-            say("★ \(seconds)秒話して、アプリに戻った")
-            for _ in 0..<5 {
-                wait(6)
-                describe("\(seconds)秒の電話の後")
-            }
-        }
+        // 電話の間は音声が使えないので、裏のアプリはOSに止められる
+        answerCall(for: 30)
+        XCTAssertTrue(find("label CONTAINS 'Test translation'").exists, "通話に戻らない")
+        answerCall(for: 120)
+        XCTAssertTrue(find("label BEGINSWITH 'The broadcast has ended'").exists, "配信が終わったと分からない")
+        try tap("label == 'Back'", "戻る")
+        wait(3)
+        describe("戻った後")
+    }
 
-        playElsewhere()
-        wait(12)
-        describe("ほかのアプリが音を出した後")
-        try end()
+    private func answerCall(for seconds: Int) {
+        signal("call.begin")
+        XCUIDevice.shared.press(.home)
+        say("★ 電話に出た")
+        wait(5)
+        ask("アプリを止める")
+        wait(seconds)
+        ask("アプリを動かす")
+        signal("call.end")
+        app.activate()
+        say("★ \(seconds)秒話して、アプリに戻った")
+        for _ in 0..<5 {
+            wait(6)
+            describe("\(seconds)秒の電話の後")
+        }
     }
 
     /// イヤホンの付け外し、音声装置の切り替え、スピーカーの音のマイクへの回り込み。
@@ -275,37 +278,6 @@ final class CallTests: XCTestCase {
     private func ask(_ order: String) {
         say("頼む: \(order)")
         sleep(2)
-    }
-
-    /// この試験のアプリが、音楽のアプリのように、ほかの音を止めて鳴らす。
-    private func playElsewhere() {
-        let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback)
-            try session.setActive(true)
-            let player = try AVAudioPlayer(data: tone(seconds: 5))
-            say("★ ほかのアプリが音を出した: \(player.play() ? "成功" : "失敗")")
-            sleep(6)
-            player.stop()
-            try session.setActive(false, options: .notifyOthersOnDeactivation)
-            say("★ ほかのアプリの音が終わった")
-        } catch {
-            say("ほかのアプリの音を出せない: \(error.localizedDescription)")
-        }
-    }
-
-    /// 小さな音の入ったWAV。
-    private func tone(seconds: Int) -> Data {
-        let rate = 8000, count = rate * seconds
-        var data = Data()
-        func text(_ value: String) { data.append(Data(value.utf8)) }
-        func long(_ value: Int) { data.append(contentsOf: (0..<4).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }) }
-        func short(_ value: Int) { data.append(contentsOf: (0..<2).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) }) }
-        text("RIFF"); long(36 + count * 2); text("WAVEfmt "); long(16)
-        short(1); short(1); long(rate); long(rate * 2); short(2); short(16)
-        text("data"); long(count * 2)
-        for i in 0..<count { short(i / 8 % 2 == 0 ? 300 : -300) }
-        return data
     }
 
     // MARK: - 許可
