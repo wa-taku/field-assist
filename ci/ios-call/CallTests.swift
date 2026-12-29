@@ -313,7 +313,9 @@ final class CallTests: XCTestCase {
         try type("label BEGINSWITH 'Your name'", "iPhone")
         try type("label BEGINSWITH 'Access code'", "dev-code\n")
         if !find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) {
-            try tap("label == 'Sign in'", "サインイン")
+            // 遅れてサインインできていることもある
+            let button = find("label == 'Sign in'")
+            if button.exists { press(button) }
             _ = find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 20)
         }
         picture("home")

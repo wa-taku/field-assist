@@ -17,7 +17,7 @@ xcodebuild build-for-testing -quiet -project CallTests.xcodeproj -scheme CallTes
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
   local name=$1 test=$2 role=$3 engine=${4:-}
-  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/echo" "${out:?}/other" "${out:?}/hold"
+  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.slow" "${out:?}/echo" "${out:?}/other" "${out:?}/hold"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
@@ -65,6 +65,17 @@ scenario() {
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
   grep -q Traceback "$out/$name-peer.log" && tail -3 "$out/$name-peer.log"
+  # 映像がほとんど動かない不具合は、画面の言葉を見るだけでは分からない
+  if grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
+    local fast
+    if [ "$role" = broadcast ]; then
+      fast=$(grep -cE "届いた映像 ([5-9]|[1-9][0-9])" "$out/$name-probe.log")
+    else
+      fast=$(grep -cE "iPhoneから: 映像 +([5-9]|[1-9][0-9])" "$out/$name-peer.log")
+    fi
+    echo "滑らかな映像（毎秒5枚以上）が届いた記録: ${fast}行"
+    [ "$fast" -ge 5 ] || { echo "映像が、滑らかに届いていない"; touch "$out/$name.slow"; }
+  fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
     grep -a " F  Runner\[" "$out/$name-app.log" | tail -3 | cut -c1-300
@@ -76,7 +87,10 @@ try() {
   local _
   for _ in 1 2 3; do
     scenario "$@"
-    grep -q "TEST EXECUTE SUCCEEDED" "$out/$1-test.log" && return
+    if grep -q "TEST EXECUTE SUCCEEDED" "$out/$1-test.log"; then
+      [ -e "$out/$1.slow" ] && failed=1
+      return
+    fi
     grep -qE "通話が始まった|見つからない" "$out/$1-steps.log" && break
   done
   failed=1

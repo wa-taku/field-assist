@@ -6,6 +6,7 @@
 // ・声の処理（エコー除去など）をする装置は、GitHubのMacで確かめていないので、しない装置に替える
 #import <AVFAudio/AVFAudio.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <os/log.h>
@@ -194,6 +195,27 @@ static void watchVideo(void) {
   dispatch_resume(timer);
 }
 
+// MARK: - 画面に触れた指
+
+/// 試験が押した場所が、アプリに届いているか。
+static void watchTouches(void) {
+  Class application = NSClassFromString(@"UIApplication");
+  SEL send = NSSelectorFromString(@"sendEvent:");
+  Method method = class_getInstanceMethod(application, send);
+  if (!method) return note(@"画面の部品が見つからない");
+  void (*original)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(method);
+  method_setImplementation(method, imp_implementationWithBlock(^(id app, id event) {
+                             for (id touch in [[event valueForKey:@"allTouches"] allObjects]) {
+                               const long phase = [[touch valueForKey:@"phase"] longValue];
+                               if (phase != 0 && phase != 3 && phase != 4) continue;  // 触れた、離した、取り消された
+                               SEL place = NSSelectorFromString(@"locationInView:");
+                               CGPoint at = ((CGPoint (*)(id, SEL, id))[touch methodForSelector:place])(touch, place, nil);
+                               note([NSString stringWithFormat:@"指が%@ (%.0f, %.0f)", phase == 0 ? @"触れた" : phase == 3 ? @"離れた" : @"取り消された", at.x, at.y]);
+                             }
+                             original(app, send, event);
+                           }));
+}
+
 /// 通信の部品が数えている、映像の届き方と送り方を記録する。
 static void watchNetwork(void) {
   static NSHashTable *connections;
@@ -243,6 +265,7 @@ __attribute__((constructor)) static void start(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     watchVideo();
     watchNetwork();
+    watchTouches();
   });
   for (NSString *order in @[ @"call.begin", @"call.end", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,

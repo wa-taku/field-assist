@@ -1,6 +1,7 @@
 """Androidの仮想端末に入れたアプリを操作し、通話中に起きることを試す。
 
-電話は、仮想端末の機能で本当にかける。マイクには、voice.py の音を入れる。相手役は、iPhoneの試験と同じもの（ci/ios-call/peer.py）を使う。
+電話は、仮想端末の機能で本当にかける。相手役は、iPhoneの試験と同じもの（ci/ios-call/peer.py）を使う。
+GitHubのマシンでは仮想端末のマイクに音を入れられないので、声は、端末の録音が続いている（OSに止められていない）ことで確かめる。
 使い方: call.py 記録を置くフォルダ [試す場面]
 """
 
@@ -22,7 +23,7 @@ PEER_HOLD = "The other person is on hold"
 ANSWERED = "AI answer, for reference"
 
 
-missing = []  # 映像か声が届かなかった場面
+missing = []  # 映像が届かなかったか、録音が止まっていた場面
 
 
 class Failed(Exception):
@@ -108,6 +109,24 @@ def start_app():
     raise Failed("アプリが始まらない")
 
 
+def recordings(since):
+    """[since] の後に始まった（または続いている）、このアプリの録音の記録。"""
+    after = time.strftime("%H:%M:%S", time.gmtime(since))
+    found = re.findall(rf"^\S+ [\d:]+ rec (?:start|update) .*{APP}", adb("shell", "dumpsys", "audio"), re.M)
+    return [x for x in found if x.split()[1] >= after]
+
+
+def moving():
+    """見る側で、相手の映像が動いているか。相手役の映像は、明るさが変わり続ける。"""
+    shades = set()
+    for _ in range(12):
+        image = phone.screenshot()
+        shades.add(image.convert("L").getpixel((image.width // 2, image.height * 3 // 10)))
+    say(("○ 相手の映像が動いている" if len(shades) >= 6 else "× 相手の映像がほとんど動かない") + f"（12枚の画面で、明るさが{len(shades)}通り）")
+    if len(shades) < 6:
+        missing.append("watch")
+
+
 class Peer:
     def __init__(self, role, scene):
         self.log = out / f"{scene}-peer.log"
@@ -129,21 +148,18 @@ class Peer:
         say("○ 相手の記録:", found[-1])
 
     def flowing(self, since, video=True, seconds=20):
-        """相手に、映像と、マイクに入れた声（voice.py）が届くか。声は8秒に1回で、無言の間の音声はほとんど送られない。"""
-        limit, seen = time.time() + seconds, []
+        """相手に映像が届き、端末がマイクを録音しているか。アプリは、相手の訳を流す間だけ録音を止め、8秒ごとに始め直す。"""
+        limit, frames, records = time.time() + seconds, [], []
         while time.time() < limit:
             time.sleep(1)
-            seen = [re.search(r"^(\S+) .*映像 +([\d.]+)枚/秒 .* 声 ([\d.]+)秒 訳", x) for x in self.lines(since)]
-            seen = [(m[1], float(m[2]), float(m[3])) for m in seen if m][1:]  # 1行目には、前の分が混ざる
-            heard = [time_ for time_, _, voice in seen if voice >= 0.3]
-            if heard and (not video or seen[-1][1] > 3):
-                say(f"○ 相手に届いている: 映像 {seen[-1][1]}枚/秒、声は {heard[0]} から")
+            seen = [re.search(r"映像 +([\d.]+)枚/秒", x) for x in self.lines(since)]
+            frames = [float(m[1]) for m in seen if m][1:]  # 1行目には、前の分が混ざる
+            records = recordings(since)
+            if any("not silenced" in x for x in records) and (not video or (frames and frames[-1] > 3)):
+                say(f"○ 映像 {frames[-1] if frames else 0}枚/秒が届き、{records[0].split()[1]} からマイクを録音している")
                 return
         # 続きの場面も確かめられるように、ここでは止めず、最後に失敗にする
-        say("× 相手に届いていない（時刻、映像の枚数、声の秒数）:", seen)
-        records = re.findall(rf"\S+ rec \w+ .*{APP}", adb("shell", "dumpsys", "audio"))
-        errors = adb("shell", "logcat", "-d", "-t", "2000", "*:E").count("pcmRead")
-        say("  端末の録音:", " | ".join(x.split(" uid")[0] + (" 止められた" if " silenced" in x.replace("not silenced", "") else "") for x in records[-3:]), f"、マイクの読み取りの失敗 {errors}回")
+        say("× 映像が届かないか、録音が止まっている:", frames, records)
         missing.append(self.log.stem)
 
     def close(self):
@@ -252,6 +268,7 @@ def watch(peer):
     expect("Test translation", seconds=60)
     time.sleep(15)
     describe("通話中")
+    moving()
     ask_ai()
 
     (out / "hold").touch()
@@ -297,7 +314,7 @@ for scene in scenes:
     peer = Peer("watch" if scene == "broadcast" else "broadcast", scene)
     try:
         {"broadcast": broadcast, "watch": watch}[scene](peer)
-        say(f"結果: {scene} " + ("映像か声が届かない所があった" if missing else "成功"))
+        say(f"結果: {scene} " + ("映像か録音が止まった所があった" if missing else "成功"))
     except Exception as error:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")
         failed.append(scene)
