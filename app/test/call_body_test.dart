@@ -69,6 +69,14 @@ void main() {
           if (tester.takeException() case final Object error) {
             failed.add('$name: ${'$error'.split('\n').first}');
           }
+          // 訳の終わりが、映像や操作のボタンに隠れていない
+          final words = find.text('Turn off the circuit breaker, then close the stop valve.');
+          if (call.talking && scale < 2) {
+            final last = tester.getRect(words).bottomCenter - const Offset(0, 8);
+            if (!words.hitTestable(at: const Alignment(0, 0.9)).tryEvaluate()) {
+              failed.add('$name: 訳が見えない $last');
+            }
+          }
           await tester.pumpWidget(const SizedBox());
           call.dispose();
         }

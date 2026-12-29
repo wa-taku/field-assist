@@ -1,6 +1,7 @@
 """録画ファイル（MP4）を作る。映像と、左に原音・右に翻訳音声を書く。"""
 
 import asyncio
+import itertools
 import queue
 import threading
 from fractions import Fraction
@@ -145,8 +146,21 @@ def _to_av(frame: rtc.VideoFrame) -> av.VideoFrame:
     return picture
 
 
+def _turned(size: tuple[int, int], frame: rtc.VideoFrame, rotation: int) -> tuple[int, int]:
+    """録画の大きさを、映像に合わせて縦長か横長にする。"""
+    sideways = rotation in (rtc.VideoRotation.VIDEO_ROTATION_90,
+                            rtc.VideoRotation.VIDEO_ROTATION_270)
+    width, height = (frame.height, frame.width) if sideways else (frame.width, frame.height)
+    if width == height:
+        return size
+    return (max(size), min(size)) if width > height else (min(size), max(size))
+
+
 class Movie:
-    """別のスレッドで圧縮しながら、output に書く。"""
+    """別のスレッドで圧縮しながら、output に書く。
+
+    縦長か横長かは、最初の映像で決める。幅と高さの指定は、カメラが止まっているときに使う。
+    """
 
     def __init__(self, width: int, height: int) -> None:
         self.output = Output()
@@ -181,7 +195,11 @@ class Movie:
             self.error = e
 
     def _encode(self) -> None:
+        items = iter(self._queue.get, None)
+        first = next(items, None)
         width, height = self._size
+        if first and isinstance(first[1], rtc.VideoFrame):
+            width, height = _turned(self._size, *first[1:])
         fit = Fit(width, height)
         with av.open(self.output, "w", format="mp4", options={"movflags": MOVFLAGS}) as file:
             video, audio = file.add_stream("libx264", rate=FPS), file.add_stream("aac", rate=RATE)
@@ -192,8 +210,7 @@ class Movie:
             v.bit_rate = 0
             v.options = {"preset": "veryfast", "crf": "24", "maxrate": "2500k", "bufsize": "5000k"}
             a.layout, a.bit_rate = "stereo", 128_000
-            while (item := self._queue.get()) is not None:
-                at, data, rotation = item
+            for at, data, rotation in itertools.chain([first] if first else [], items):
                 if rotation is None:
                     frame = av.AudioFrame.from_ndarray(data.reshape(1, -1), "s16", "stereo")
                     frame.sample_rate, frame.time_base = RATE, Fraction(1, RATE)

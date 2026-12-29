@@ -341,7 +341,7 @@ class _CallScreenState extends State<CallScreen> {
                     portrait: MediaQuery.orientationOf(context) == Orientation.portrait,
                     about: _about,
                   ),
-                  child: Text(strings.beginBroadcast),
+                  child: Text(strings.beginBroadcast, textAlign: TextAlign.center),
                 ),
               ),
             ],
@@ -610,8 +610,9 @@ class _CallBodyState extends State<CallBody> {
               primary: false,
               child: Column(
                 children: [
-                  _Header(call: call, broadcasterName: broadcasterName),
+                  // 話せないことは、文字が大きくて場所が足りないときも、必ず見えるようにする
                   if (call.isOnHold || call.isPeerOnHold) HoldNotice(call: call),
+                  _Header(call: call, broadcasterName: broadcasterName),
                 ],
               ),
             ),
@@ -627,7 +628,12 @@ class _CallBodyState extends State<CallBody> {
             id: _Part.controls,
             child: SingleChildScrollView(
               primary: false,
-              child: _Controls(call: call, onHangUp: onHangUp, onAsk: onAsk),
+              child: _Controls(
+                call: call,
+                short: constraints.maxHeight < 400,
+                onHangUp: onHangUp,
+                onAsk: onAsk,
+              ),
             ),
           ),
         ],
@@ -654,6 +660,9 @@ enum _Part { top, video, captions, controls }
 class _CallLayout extends MultiChildLayoutDelegate {
   _CallLayout(this.videoHeight);
 
+  /// 新しい訳が、映像に押されて隠れないようにする高さ。映像を左に置くときは、訳の2行分だけ。
+  static const _captionsHeight = 170.0, _twoLines = 96.0;
+
   /// 映像に使いたい高さ。横長の画面では、映像を左に置くのでnull。
   final double? videoHeight;
 
@@ -676,8 +685,12 @@ class _CallLayout extends MultiChildLayoutDelegate {
     final rest = size.height - place(_Part.controls, 0, most: size.height * 0.7);
     positionChild(_Part.controls, Offset(0, rest));
     final wanted = videoHeight;
-    var y = place(_Part.top, 0, most: rest * (wanted == null ? 0.8 : 0.5));
-    if (wanted != null) y = place(_Part.video, y, height: min(wanted, (rest - y) * 0.7));
+    final most = wanted == null ? max(rest * 0.4, rest - _twoLines) : rest * 0.5;
+    var y = place(_Part.top, 0, most: most);
+    if (wanted != null) {
+      final left = rest - y;
+      y = place(_Part.video, y, height: max(left * 0.45, min(wanted, left - _captionsHeight)));
+    }
     place(_Part.captions, y, height: rest - y);
   }
 
@@ -726,12 +739,7 @@ class _Header extends StatelessWidget {
             children: [
               // 大きな文字でも、相手の名前の場所を残す
               if (call.isBroadcaster)
-                Flexible(
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.3,
-                    child: const _LiveBadge(),
-                  ),
-                ),
+                MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: const _LiveBadge()),
               Expanded(
                 child: Text(
                   title,
@@ -913,6 +921,7 @@ class _LiveBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 104),
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(color: liveColor, borderRadius: BorderRadius.circular(6)),
     child: Text(
@@ -1021,9 +1030,17 @@ class _CompactPreview extends StatelessWidget {
 }
 
 class _Controls extends StatelessWidget {
-  const _Controls({required this.call, required this.onHangUp, required this.onAsk});
+  const _Controls({
+    required this.call,
+    required this.short,
+    required this.onHangUp,
+    required this.onAsk,
+  });
 
   final CallController call;
+
+  /// 高さが足りない画面。「押して話す」のボタンと重なる説明を省く。
+  final bool short;
   final VoidCallback onHangUp;
   final ValueChanged<BuildContext> onAsk;
 
@@ -1040,7 +1057,10 @@ class _Controls extends StatelessWidget {
       child: Column(
         spacing: 10,
         children: [
-          if (canTranslate && !call.isOnHold && !call.isPeerOnHold)
+          if (canTranslate &&
+              !call.isOnHold &&
+              !call.isPeerOnHold &&
+              (!short || !call.pushToTalk || call.shouldSpeakAgain))
             MicStatus(mic: mic, heard: call.isHeard, again: call.shouldSpeakAgain),
           if (call.pushToTalk) _TalkButton(call: call),
           Row(
@@ -1176,11 +1196,14 @@ class _RoundButton extends StatelessWidget {
               child: SizedBox.square(dimension: 60, child: Icon(icon, color: foreground, size: 28)),
             ),
           ),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            style: Theme.of(context).textTheme.labelMedium,
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.5, // 丸いボタンの幅に収める
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
           ),
         ],
       ),
