@@ -112,6 +112,9 @@ class Settings extends ChangeNotifier {
   /// サーバーに録画の保存先があるか。
   bool get recordingAvailable => _recordingAvailable;
 
+  /// 通話をせずに、写真についてAIに聞けるか。
+  bool get canAskAlone => _prefs.getBool('assist') ?? false;
+
   /// 配信を始める前に選べる、作業の場面。
   List<Scene> get scenes => _scenes;
 
@@ -176,6 +179,9 @@ class Settings extends ChangeNotifier {
       _scenes = info.scenes;
       _languages = info.languages;
       notifyListeners();
+      if (!signedIn || needsOrganization) return;
+      final assist = (await api.me()).assist; // 会社ごとに、後から変わることがある
+      if (assist != canAskAlone) await _set(() => _prefs.setBool('assist', assist));
     } on ApiException catch (error) {
       debugPrint('could not get the server info: $error');
     }
@@ -221,6 +227,7 @@ class Settings extends ChangeNotifier {
     await (organization == null
         ? _prefs.remove('organization')
         : _prefs.setString('organization', organization));
+    await _prefs.setBool('assist', me.assist);
     notifyListeners();
   }
 

@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/settings.dart';
+import '../devices/phone.dart';
 import '../l10n/strings.dart';
+import 'ask_alone_screen.dart';
 import 'broadcast_list_screen.dart';
 import 'call_screen.dart';
 import 'history_screen.dart';
@@ -9,7 +11,7 @@ import 'language_picker.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
 
-/// 配信するか、配信を見るかを選ぶ。
+/// 配信するか、配信を見るか、1人でAIに聞くかを選ぶ。
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.settings});
 
@@ -79,6 +81,19 @@ class HomeScreen extends StatelessWidget {
                         )
                       else
                         ...choices,
+                      if (settings.canAskAlone)
+                        _Choice(
+                          icon: Icons.photo_camera_rounded,
+                          title: strings.askAi,
+                          hint: strings.askAloneHint,
+                          background: scheme.secondaryContainer,
+                          foreground: scheme.onSecondaryContainer,
+                          small: true,
+                          onTap: () => open(
+                            // 外部機器に対応するときは、ここで使うカメラを選ぶ
+                            AskAloneScreen(settings: settings, camera: PhonePhoto()),
+                          ),
+                        ),
                       const SizedBox(height: 8),
                       LanguagePicker(settings: settings),
                     ],
@@ -101,6 +116,7 @@ class _Choice extends StatelessWidget {
     required this.background,
     required this.foreground,
     required this.onTap,
+    this.small = false,
   });
 
   final IconData icon;
@@ -110,9 +126,26 @@ class _Choice extends StatelessWidget {
   final Color foreground;
   final VoidCallback onTap;
 
+  /// 絵と文字を横に並べて、低くする。
+  final bool small;
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(
+          title,
+          style: (small ? text.titleLarge : text.headlineMedium)?.copyWith(
+            color: foreground,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Text(hint, style: (small ? text.bodyMedium : text.bodyLarge)?.copyWith(color: foreground)),
+      ],
+    );
     return Semantics(
       button: true,
       child: Material(
@@ -121,25 +154,28 @@ class _Choice extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 48, color: foreground),
-                const SizedBox(height: 28),
-                Text(
-                  title,
-                  style: text.headlineMedium?.copyWith(
-                    color: foreground,
-                    fontWeight: FontWeight.w700,
+          child: small
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  child: Row(
+                    spacing: 20,
+                    children: [
+                      Icon(icon, size: 40, color: foreground),
+                      Expanded(child: words),
+                    ],
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 28,
+                    children: [
+                      Icon(icon, size: 48, color: foreground),
+                      words,
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(hint, style: text.bodyLarge?.copyWith(color: foreground)),
-              ],
-            ),
-          ),
         ),
       ),
     );

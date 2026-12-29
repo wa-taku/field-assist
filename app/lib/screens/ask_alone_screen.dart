@@ -1,0 +1,365 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
+import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart' show openAppSettings;
+
+import '../core/settings.dart';
+import '../devices/devices.dart';
+import '../l10n/strings.dart';
+import 'ask_sheet.dart';
+import 'theme.dart';
+
+/// 通話をせずに、写真を撮ってAIに聞く。
+class AskAloneScreen extends StatefulWidget {
+  const AskAloneScreen({super.key, required this.settings, required this.camera});
+
+  final Settings settings;
+  final PhotoInput camera;
+
+  @override
+  State<AskAloneScreen> createState() => _AskAloneScreenState();
+}
+
+class _AskAloneScreenState extends State<AskAloneScreen> {
+  Completer<ui.Image?> _photo = Completer();
+  bool _shooting = true;
+  bool _hasPhoto = false;
+
+  Future<ui.Image?> _shoot() {
+    if (!_shooting) {
+      setState(() {
+        _photo = Completer();
+        _shooting = true;
+      });
+    }
+    return _photo.future;
+  }
+
+  /// [photo] がnullなら、撮るのをやめて、前の写真と答えに戻る。
+  void _shot(ui.Image? photo) {
+    if (photo == null && !_hasPhoto) return Navigator.of(context).pop();
+    _photo.complete(photo);
+    setState(() {
+      _shooting = false;
+      _hasPhoto = true;
+    });
+  }
+
+  Stream<String> _ask(Uint8List image, String question) => widget.settings.api.askAlone(
+    image: image,
+    question: question,
+    language: widget.settings.language,
+    scene: widget.settings.scene,
+  );
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_shooting || !_hasPhoto,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _shot(null);
+    },
+    child: Stack(
+      children: [
+        Visibility(
+          visible: !_shooting,
+          maintainState: true, // 撮り直すのをやめたときに、前の答えに戻れるようにする
+          child: Scaffold(
+            body: SafeArea(
+              child: AskSheet(capture: _shoot, ask: _ask, alone: true),
+            ),
+          ),
+        ),
+        // カメラは、撮る間だけ使う
+        if (_shooting)
+          Theme(
+            data: appTheme(Brightness.dark),
+            child: _Shutter(settings: widget.settings, camera: widget.camera, onShot: _shot),
+          ),
+      ],
+    ),
+  );
+}
+
+/// 写真を1枚撮る。
+class _Shutter extends StatefulWidget {
+  const _Shutter({required this.settings, required this.camera, required this.onShot});
+
+  final Settings settings;
+  final PhotoInput camera;
+  final ValueChanged<ui.Image?> onShot;
+
+  @override
+  State<_Shutter> createState() => _ShutterState();
+}
+
+class _ShutterState extends State<_Shutter> {
+  lk.VideoTrack? _finder;
+  bool _opening = false, _ready = false, _unavailable = false;
+
+  /// 撮影か、カメラの切り替えの途中。
+  bool _busy = false;
+  bool _missed = false;
+
+  /// アプリを離れている間は、カメラを放す。
+  bool _hidden = false;
+  late final _lifecycle = AppLifecycleListener(
+    onHide: () {
+      _hidden = true;
+      if (!_ready || _busy) return;
+      setState(() => _ready = false);
+      unawaited(widget.camera.close());
+    },
+    onShow: () {
+      _hidden = false;
+      if (!_ready) unawaited(_open());
+    },
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+    unawaited(_open());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    if (_ready) unawaited(widget.camera.close());
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    if (_opening) return;
+    _opening = true;
+    if (_unavailable) setState(() => _unavailable = false);
+    try {
+      final finder = await widget.camera.open();
+      if (!mounted || _hidden) return await widget.camera.close();
+      setState(() {
+        _finder = finder;
+        _ready = true;
+      });
+    } on Object catch (error) {
+      debugPrint('could not open the camera: $error');
+      if (mounted) setState(() => _unavailable = true);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _take() => _work(() async {
+    final photo = await widget.camera.take();
+    if (!mounted) return photo.dispose();
+    widget.onShot(photo);
+  });
+
+  Future<void> _switch() => _work(() async {
+    final finder = await widget.camera.switchCamera();
+    if (mounted) setState(() => _finder = finder);
+  });
+
+  Future<void> _work(Future<void> Function() work) async {
+    setState(() {
+      _busy = true;
+      _missed = false;
+    });
+    try {
+      await work();
+    } on Object catch (error) {
+      debugPrint('could not use the camera: $error');
+      if (mounted) setState(() => _missed = true);
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: _unavailable
+            ? _Unavailable(onRetry: _open, onBack: () => widget.onShot(null))
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  final wide = constraints.maxWidth > constraints.maxHeight;
+                  final controls = [
+                    IconButton.filledTonal(
+                      tooltip: strings.back,
+                      constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+                      onPressed: () => widget.onShot(null),
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                    _ShutterButton(
+                      label: strings.takePhoto,
+                      busy: _busy || !_ready,
+                      onPressed: _take,
+                    ),
+                    if (widget.camera.canSwitch)
+                      IconButton.filledTonal(
+                        tooltip: strings.switchCamera,
+                        constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+                        onPressed: _busy || !_ready ? null : _switch,
+                        icon: const Icon(Icons.cameraswitch_outlined),
+                      )
+                    else
+                      const SizedBox(width: 56, height: 56),
+                  ];
+                  return Flex(
+                    direction: wide ? Axis.horizontal : Axis.vertical,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _finderView(strings, wide: wide)),
+                      Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Flex(
+                          direction: wide ? Axis.vertical : Axis.horizontal,
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: controls,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+      ),
+    );
+  }
+
+  Widget _finderView(Strings strings, {required bool wide}) {
+    final finder = _finder;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: ColoredBox(
+            color: Colors.black,
+            child: !_ready
+                ? const Center(child: CircularProgressIndicator())
+                : finder == null
+                ? const Center(child: Icon(Icons.photo_camera_outlined, size: 64))
+                : lk.VideoTrackRenderer(finder, fit: lk.VideoViewFit.contain),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, wide ? 12 : 0),
+          child: Column(
+            spacing: 8,
+            children: [
+              Text(
+                _missed ? strings.photoMissed : strings.photoGuide,
+                textAlign: TextAlign.center,
+                style: _missed ? TextStyle(color: liveColorOn(Brightness.dark)) : null,
+              ),
+              if (widget.settings.scenes.isNotEmpty) _ScenePicker(settings: widget.settings),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 手袋をしたままでも押せる、大きなシャッター。
+class _ShutterButton extends StatelessWidget {
+  const _ShutterButton({required this.label, required this.busy, required this.onPressed});
+
+  final String label;
+  final bool busy;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: label,
+    child: Semantics(
+      button: true,
+      enabled: !busy,
+      label: label,
+      excludeSemantics: true,
+      onTap: busy ? null : onPressed,
+      child: Material(
+        color: busy ? Colors.white38 : Colors.white,
+        shape: const CircleBorder(side: BorderSide(color: Colors.white54, width: 6)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: busy ? null : onPressed,
+          child: const SizedBox.square(
+            dimension: 88,
+            child: Icon(Icons.photo_camera, size: 36, color: Colors.black87),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// 作業の場面。AIは、その場面の用語で答える。
+class _ScenePicker extends StatelessWidget {
+  const _ScenePicker({required this.settings});
+
+  final Settings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), locale = Localizations.localeOf(context).languageCode;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => MenuAnchor(
+        menuChildren: [
+          for (final (id, name) in [
+            (null, strings.sceneNone),
+            for (final scene in settings.scenes) (scene.id, scene.name(locale)),
+          ])
+            MenuItemButton(
+              leadingIcon: Icon(settings.scene == id ? Icons.check : null),
+              onPressed: () => unawaited(settings.setScene(id)),
+              child: Text(name),
+            ),
+        ],
+        builder: (context, menu, _) => ActionChip(
+          avatar: const Icon(Icons.work_outline),
+          label: Text(
+            settings.scenes.where((s) => s.id == settings.scene).firstOrNull?.name(locale) ??
+                strings.chooseScene,
+          ),
+          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        ),
+      ),
+    );
+  }
+}
+
+class _Unavailable extends StatelessWidget {
+  const _Unavailable({required this.onRetry, required this.onBack});
+
+  final VoidCallback onRetry;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), text = Theme.of(context).textTheme;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [
+              Text(strings.cameraUnavailable, style: text.titleLarge, textAlign: TextAlign.center),
+              Text(strings.cameraUnavailableHint, textAlign: TextAlign.center),
+              FilledButton(onPressed: onRetry, child: Text(strings.retry)),
+              if (!kIsWeb)
+                OutlinedButton(onPressed: openAppSettings, child: Text(strings.openSettings)),
+              TextButton(onPressed: onBack, child: Text(strings.back)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

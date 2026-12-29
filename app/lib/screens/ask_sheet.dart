@@ -14,11 +14,15 @@ import 'theme.dart';
 /// 映像の長い辺がこれより短いと、銘板などの細かい文字を読み違えやすい。
 const _coarse = 960;
 
-/// 映像の1枚について、AIに質問する。答えは、質問した支援者だけに見える。
+/// 映像の1枚か、撮った写真について、AIに質問する。答えは、質問した人だけに見える。
 class AskSheet extends StatefulWidget {
-  const AskSheet({super.key, required this.capture, required this.ask});
+  const AskSheet({super.key, required this.capture, required this.ask, this.alone = false});
 
-  final Future<ui.Image> Function() capture;
+  /// 質問する1枚を取り込む。nullなら取りやめで、いまの1枚を残す。
+  final Future<ui.Image?> Function() capture;
+
+  /// 通話をせずに、1人で使っている。
+  final bool alone;
 
   /// JPEGと質問を送り、答えをできた分から受け取る。
   final Stream<String> Function(Uint8List image, String question) ask;
@@ -63,7 +67,8 @@ class _AskSheetState extends State<AskSheet> {
     setState(() => _captureFailed = false);
     try {
       final still = await widget.capture();
-      if (!mounted) return still.dispose();
+      if (!mounted) return still?.dispose();
+      if (still == null) return;
       setState(() {
         _still?.dispose();
         _still = still;
@@ -125,7 +130,8 @@ class _AskSheetState extends State<AskSheet> {
     setState(() {
       _busy = false;
       _error = switch (error) {
-        ApiException(code: 'assist_limit') => strings.askLimit,
+        ApiException(code: 'assist_limit') =>
+          widget.alone ? strings.askLimitAlone : strings.askLimit,
         ApiException(code: 'assist_unavailable') => strings.askUnavailable,
         ApiException(code: 'assist_timeout') => strings.askTimeout,
         ApiException(code: 'assist_failed') => strings.askFailed,
@@ -229,16 +235,20 @@ class _AskSheetState extends State<AskSheet> {
         // 質問した後に、動かさなくても答えが見えるよう、上に出す
         if (_asked.isNotEmpty) ...[_answerCard(strings, theme, quiet), const SizedBox(height: 16)],
         if (_still case final still? when max(still.width, still.height) < _coarse) ...[
-          Text(strings.coarsePicture, style: TextStyle(color: liveColorOn(theme.brightness))),
+          Text(
+            widget.alone ? strings.coarsePhoto : strings.coarsePicture,
+            style: TextStyle(color: liveColorOn(theme.brightness)),
+          ),
           const SizedBox(height: 8),
         ],
-        Text(strings.askHint, style: quiet),
+        Text(widget.alone ? strings.askHintAlone : strings.askHint, style: quiet),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
           runSpacing: 4,
           children: [
             for (final question in [
+              if (widget.alone) strings.askWhat,
               strings.askModel,
               strings.askGauge,
               strings.askSign,

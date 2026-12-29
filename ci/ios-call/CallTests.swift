@@ -257,6 +257,35 @@ final class CallTests: XCTestCase {
         describe("AIの答え")
     }
 
+    /// 通話をせずに、写真を撮ってAIに聞く。
+    func testAlone() throws {
+        try signIn()
+        try tap("label BEGINSWITH 'Ask AI'", "AIに聞く")
+        allow()
+        expect("label == 'Take photo'", shown: true)
+        wait(4)
+        describe("撮る前")
+        XCUIDevice.shared.press(.home)
+        say("★ ホームに戻った")
+        wait(5)
+        app.activate()
+        say("★ アプリに戻った")
+        wait(5)
+        describe("ホームから戻った後")
+        try tap("label == 'Take photo'", "撮影する")
+        try tap("label == 'Read the gauge'", "質問")
+        expect(answered, shown: true)
+        wait(3)
+        describe("1人で聞いた答え")
+        try tap("label == 'Capture again'", "撮り直す")
+        wait(3)
+        try tap("label == 'Back'", "撮り直すのをやめる")
+        expect(answered, shown: true)
+        describe("前の答えに戻った")
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        expect("label BEGINSWITH 'Broadcast'", shown: true)
+    }
+
     /// イヤホンの付け外し、音声装置の切り替え、スピーカーの音のマイクへの回り込み。
     func testHeadset() throws {
         try startWatching()
@@ -468,7 +497,8 @@ final class CallTests: XCTestCase {
     private func allow() {
         for _ in 0..<10 {
             if answer(["Allow", "OK", "Allow While Using App"]) { continue }
-            if find("label CONTAINS 'Test translation'").exists || find("label == 'Start broadcast'").exists { return }
+            if find("label CONTAINS 'Test translation'").exists || find("label == 'Start broadcast'").exists
+                || find("label == 'Take photo'").exists { return }
         }
     }
 

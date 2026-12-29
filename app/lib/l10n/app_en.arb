@@ -231,5 +231,16 @@
   "askUnavailable": "Asking the AI is not available. Contact your administrator.",
   "askTimeout": "The answer did not arrive in time. Send it again.",
   "askFailed": "Could not get an answer. Send it again.",
-  "pictureSentToAi": "The supporter sent a picture to the AI"
+  "pictureSentToAi": "The supporter sent a picture to the AI",
+  "askAloneHint": "Take a photo and ask about it on your own",
+  "askHintAlone": "The part you see in the frame is sent to the AI. Pinch to zoom in on what matters. The photo is not kept on this device or the server.",
+  "coarsePhoto": "The photo has low detail, so small text is easily misread. Move closer and take it again.",
+  "askLimitAlone": "You have used all your questions for today. You can ask again tomorrow.",
+  "askWhat": "Tell me what this is",
+  "takePhoto": "Take photo",
+  "photoGuide": "Get close to what you want to know about",
+  "photoMissed": "Could not take the photo. Press the button again.",
+  "chooseScene": "Choose the type of work",
+  "cameraUnavailable": "The camera is not available",
+  "cameraUnavailableHint": "Allow this app to use the camera in the device settings. If another app is using the camera, close it and try again."
 }

@@ -17,8 +17,10 @@ import 'package:remote_assist/core/api_client.dart';
 import 'package:remote_assist/core/languages.dart';
 import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
+import 'package:remote_assist/devices/devices.dart' show PhotoInput;
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
+import 'package:remote_assist/screens/ask_alone_screen.dart';
 import 'package:remote_assist/screens/ask_sheet.dart';
 import 'package:remote_assist/screens/broadcast_list_screen.dart';
 import 'package:remote_assist/screens/call_context.dart';
@@ -42,6 +44,7 @@ class FakeServer {
     this.entra = false,
     this.recording = true,
     this.scenes = false,
+    this.assist = false,
     this.organization = '山田工業',
     this.serverLanguages = const ['ja', 'en', 'zh', 'vi', 'th', 'pt-BR'],
     this.report = savedReport,
@@ -69,6 +72,7 @@ class FakeServer {
 
   final bool entra;
   final bool scenes;
+  bool assist;
   final List<String>? serverLanguages;
 
   /// nullなら、まとめを返さない古いサーバー。
@@ -79,6 +83,7 @@ class FakeServer {
   bool deleted = false;
   List<Map<String, dynamic>> broadcasts = [];
   final requests = <String>[];
+  String answer = '{"text":"型番は"}\n{"text":"A-1です。"}\n{"done":true}\n';
 
   late final client = MockClient((request) async {
     final body = request.body.isEmpty ? null : jsonDecode(request.body);
@@ -111,8 +116,8 @@ class FakeServer {
             ],
         };
       case (_, '/v1/me'):
-        expect(request.headers['authorization'], startsWith('Bearer '));
-        reply = {'user_id': 'me', 'name': '山田', 'organization': organization};
+        expectSync(request.headers['authorization'], startsWith('Bearer '));
+        reply = {'user_id': 'me', 'name': '山田', 'organization': organization, 'assist': assist};
       case (_, '/v1/organization'):
         if (body['invite'] == 'GOOD') {
           organization = '山田工業';
@@ -121,6 +126,8 @@ class FakeServer {
           status = 403;
           reply = {'detail': 'invalid_invite'};
         }
+      case ('POST', '/v1/questions'):
+        return http.Response.bytes(utf8.encode(answer), 200);
       case ('GET', '/v1/broadcasts'):
         reply = broadcasts;
       case ('GET', '/v1/history'):
@@ -206,6 +213,43 @@ class FakeEntra extends EntraAuth {
       login: old.login,
     );
   }
+}
+
+/// 撮る前の映像を見せられない機器。スマートグラスのように、写真だけを撮る。
+class FakePhoto implements PhotoInput {
+  FakePhoto(this.photo);
+
+  final ui.Image photo;
+  final done = <String>[];
+  bool denied = false;
+  bool fails = false;
+  Completer<void>? opening;
+
+  /// 開いたままのカメラの数。
+  int get held => done.where((d) => d == 'open').length - done.where((d) => d == 'close').length;
+
+  @override
+  bool get canSwitch => false;
+
+  @override
+  Future<Null> open() async {
+    await opening?.future;
+    if (denied) throw StateError('denied');
+    done.add('open');
+  }
+
+  @override
+  Future<Null> switchCamera() => fail('切り替えられない');
+
+  @override
+  Future<ui.Image> take() async {
+    if (fails) throw StateError('no photo');
+    done.add('take');
+    return photo.clone();
+  }
+
+  @override
+  Future<void> close() async => done.add('close');
 }
 
 const login = EntraLogin(discoveryUrl: 'https://login.test', clientId: 'app', scopes: ['openid']);
@@ -897,6 +941,111 @@ void main() {
     expect(find.textContaining('映像が粗く'), findsOneWidget);
   });
 
+  testWidgets('通話をせずに、写真を撮ってAIに聞ける', (tester) async {
+    final server = FakeServer(assist: true, scenes: true);
+    final s = await settings(server: server);
+    await s.refreshServerInfo();
+    final camera = FakePhoto((await tester.runAsync(halves))!);
+    await tester.pumpWidget(app(AskAloneScreen(settings: s, camera: camera)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('作業の場面を選ぶ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('工事現場'));
+    await tester.pumpAndSettle();
+    expect((s.scene, find.text('工事現場').evaluate().length), ('construction', 1));
+
+    // 撮れなければ知らせ、もう一度押せる
+    camera.fails = true;
+    await tester.tap(find.byTooltip('撮影する'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('撮影できませんでした'), findsOneWidget);
+    camera.fails = false;
+    await tester.tap(find.byTooltip('撮影する'));
+    await tester.pumpAndSettle();
+    expect(camera.done, ['open', 'take', 'close']);
+    expect(find.textContaining('相手にも'), findsNothing);
+    expect(find.textContaining('端末にもサーバーにも残しません'), findsOneWidget);
+
+    await tester.tap(find.text('これが何かを教えてください'));
+    await settle(tester);
+    await settle(tester); // 通信の終わりも、テストの時計では進まない
+    await tester.pumpAndSettle();
+    final sent = server.requests.single;
+    expect(sent, startsWith('POST /v1/questions {"image":"/9j/'));
+    expect(sent, endsWith('"question":"これが何かを教えてください","language":"ja","scene":"construction"}'));
+    expect(find.text('型番はA-1です。'), findsOneWidget);
+    expect(find.textContaining('間違うことがあります'), findsOneWidget);
+
+    // 撮り直すのをやめると、前の答えに戻る
+    await tester.tap(find.byTooltip('撮り直す'));
+    await tester.pumpAndSettle();
+    expect(find.text('型番はA-1です。'), findsNothing);
+    expect(camera.held, 1);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('型番はA-1です。'), findsOneWidget);
+    expect(camera.held, 0);
+
+    server.answer = '{"error":"assist_failed"}\n';
+    await tester.tap(find.byTooltip('撮り直す'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('撮影する'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('計器の値を読んでください'));
+    await settle(tester);
+    await settle(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('答えを受け取れませんでした'), findsOneWidget);
+    expect(camera.held, 0);
+  });
+
+  testWidgets('写真を撮る画面は、使わない間カメラを放す', (tester) async {
+    final camera = FakePhoto((await tester.runAsync(halves))!);
+    final screen = AskAloneScreen(settings: await settings(), camera: camera..denied = true);
+    await tester.pumpWidget(app(screen));
+    await tester.pumpAndSettle();
+    expect(find.text('カメラを使えません'), findsOneWidget);
+    camera.denied = false;
+    await tester.tap(find.text('もう一度試す'));
+    await tester.pumpAndSettle();
+    expect(camera.held, 1);
+
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    const leave = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+    go(leave);
+    await tester.pump();
+    expect(camera.held, 0);
+    go(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await tester.pumpAndSettle();
+    expect(camera.held, 1);
+
+    // 開いている途中で閉じても、開いたままにしない
+    go(leave);
+    await tester.pump();
+    camera.opening = Completer();
+    go(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+    camera.opening!.complete();
+    await tester.pump();
+    expect((camera.done.last, camera.held), ('close', 0));
+  });
+
+  testWidgets('AIに聞けるかどうかは、サーバーと会社の設定で決まる', (tester) async {
+    final server = FakeServer(assist: true);
+    final s = await settings(server: server);
+    await s.refreshServerInfo();
+    await tester.pumpWidget(RemoteAssistApp(settings: s));
+    await tester.pumpAndSettle();
+    expect(find.text('AIに聞く'), findsOneWidget);
+    server.assist = false;
+    await s.refreshServerInfo();
+    await tester.pumpAndSettle();
+    expect(find.text('AIに聞く'), findsNothing);
+    expect(find.text('配信する'), findsOneWidget);
+  });
+
   testWidgets('終わった理由に合わせて、やり直しか履歴を選べる', (tester) async {
     final pressed = <String>[];
     Future<void> show(EndReason reason, {bool inHistory = false}) => tester.pumpWidget(
@@ -943,7 +1092,10 @@ void main() {
         addTearDown(tester.view.reset);
         final choosing = await settings(language: language);
         await choosing.changeServer();
-        final s = await settings(language: language);
+        final s = await settings(
+          language: language,
+          server: FakeServer(assist: true, scenes: true),
+        );
         await s.refreshServerInfo();
         await s.setKeepRecording(true);
         await s.setKeepCaptions(true);
@@ -990,6 +1142,20 @@ void main() {
                 onBack: () {},
               ),
             ),
+          Scaffold(
+            body: AskSheet(
+              key: const Key('alone'),
+              capture: () async => still.clone(),
+              ask: (_, _) => const Stream.empty(),
+              alone: true,
+            ),
+          ),
+          AskAloneScreen(settings: s, camera: FakePhoto(still)),
+          AskAloneScreen(
+            key: const Key('denied'),
+            settings: s,
+            camera: FakePhoto(still)..denied = true,
+          ),
           HomeScreen(settings: s),
           SettingsScreen(settings: s),
           SignInScreen(settings: s),

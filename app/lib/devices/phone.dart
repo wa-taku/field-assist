@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show EventChannel;
@@ -7,10 +8,14 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show NativeAudioManagement;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../call/still.dart';
 import 'devices.dart';
 
 /// スマートフォン本体のカメラ。
 class PhoneCamera implements VideoInput {
+  PhoneCamera({this._size = VideoParametersPresets.h720_169});
+
+  final VideoParameters _size;
   CameraPosition _position = CameraPosition.back;
   LocalVideoTrack? _track;
 
@@ -21,7 +26,7 @@ class PhoneCamera implements VideoInput {
 
   @override
   Future<LocalVideoTrack> open() async => _track = await LocalVideoTrack.createCameraTrack(
-    CameraCaptureOptions(cameraPosition: _position, params: VideoParametersPresets.h720_169),
+    CameraCaptureOptions(cameraPosition: _position, params: _size),
   );
 
   @override
@@ -62,6 +67,39 @@ class PhoneCamera implements VideoInput {
     }
     await track.stop();
     return open();
+  }
+}
+
+/// スマートフォン本体のカメラで、写真を1枚撮る。
+class PhonePhoto implements PhotoInput {
+  /// 一部だけを広げて送っても文字が読めるよう、通話の映像より細かくする。
+  final _camera = PhoneCamera(size: VideoParametersPresets.h1080_169);
+  LocalVideoTrack? _track;
+
+  @override
+  bool get canSwitch => _camera.canSwitch;
+
+  @override
+  Future<VideoTrack?> open() async {
+    // ブラウザとiPhoneは、カメラを開くときに自分で確認を出す
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (!await Permission.camera.request().isGranted) throw StateError('the camera is denied');
+    }
+    return _track = await _camera.open();
+  }
+
+  @override
+  Future<VideoTrack?> switchCamera() async => _track = await _camera.switchCamera();
+
+  @override
+  Future<ui.Image> take() => captureStill(_track!);
+
+  @override
+  Future<void> close() async {
+    final track = _track;
+    _track = null;
+    await track?.stop();
+    await track?.dispose();
   }
 }
 

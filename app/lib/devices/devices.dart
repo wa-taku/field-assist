@@ -4,6 +4,8 @@
 /// 外部機器に対応するときは、機器ごとの実装を追加して [CallDevices] に渡す。
 library;
 
+import 'dart:ui' as ui;
+
 import 'package:livekit_client/livekit_client.dart';
 
 enum CameraState {
@@ -32,6 +34,24 @@ abstract interface class VideoInput {
 
   /// 止まった映像を、同じカメラで開き直す。返すものは [switchCamera] と同じ。
   Future<LocalVideoTrack> reopen();
+}
+
+/// 写真を1枚撮る入り口。通話をせずにAIに聞くときに使う。
+///
+/// 映像を送り続けられず、写真だけを撮れる機器もあるので、[VideoInput] とは分けておく。
+abstract interface class PhotoInput {
+  /// カメラを開き、写っているものを見せる映像を返す。見せられない機器ではnull。
+  /// 使用許可が要る機器では、先に求める。
+  Future<VideoTrack?> open();
+
+  /// 前後のカメラなど、切り替えられるカメラがあるか。
+  bool get canSwitch;
+
+  /// 切り替えて、その後の映像を返す。
+  Future<VideoTrack?> switchCamera();
+
+  Future<ui.Image> take();
+  Future<void> close();
 }
 
 abstract interface class AudioInput {

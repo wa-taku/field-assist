@@ -16,7 +16,7 @@ import uiautomator2
 APP = "com.example.remote_assist"
 PEER = pathlib.Path(__file__).parents[1] / "ios-call" / "peer.py"
 out = pathlib.Path(sys.argv[1])
-scenes = sys.argv[2].split() if len(sys.argv) > 2 else ["broadcast", "watch"]
+scenes = sys.argv[2].split() if len(sys.argv) > 2 else ["broadcast", "watch", "alone"]
 phone = uiautomator2.connect()
 MY_HOLD = "The other person can see this"
 PEER_HOLD = "The other person is on hold"
@@ -327,12 +327,57 @@ def watch(peer):
     describe("履歴の要約")
 
 
+def camera_users():
+    """カメラを開いているアプリ。"""
+    return re.findall(r"Client Package Name: (\S+)", adb("shell", "dumpsys", "media.camera"))
+
+
+def expect_camera(used, seconds=10):
+    limit = time.time() + seconds
+    while (APP in camera_users()) != used:
+        if time.time() > limit:
+            raise Failed(f"カメラを{'開いていない' if used else '放していない'}: {camera_users()}")
+        time.sleep(0.5)
+    say(f"○ カメラを{'開いている' if used else '放した'}")
+
+
+def alone(_):
+    """通話をせずに、写真を撮ってAIに聞く。"""
+    start_app()
+    tap("^Ask AI")
+    expect("^Take photo$")
+    expect_camera(True)
+    time.sleep(3)
+    describe("撮る前")
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    say("★ ホームに戻った")
+    expect_camera(False)
+    back_to_app()
+    expect_camera(True)
+    time.sleep(3)
+    describe("ホームから戻った後")
+    tap("^Take photo$")
+    tap("^Read the gauge$")
+    expect(ANSWERED, seconds=20)
+    expect_camera(False)
+    describe("1人で聞いた答え")
+    tap("^Capture again$")
+    expect("^Take photo$")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    say("★ 撮り直すのをやめた")
+    expect(ANSWERED)
+    expect_camera(False)
+    tap("^Close$")
+    expect("^Broadcast")
+
+
 failed = []
 for scene in scenes:
     say(f"== {scene}")
-    peer = Peer("watch" if scene == "broadcast" else "broadcast", scene)
+    # 1人で使う場面では、相手役は配信を待ち続けるだけになる
+    peer = Peer("broadcast" if scene == "watch" else "watch", scene)
     try:
-        {"broadcast": broadcast, "watch": watch}[scene](peer)
+        {"broadcast": broadcast, "watch": watch, "alone": alone}[scene](peer)
         say(f"結果: {scene} " + ("映像か録音が止まった所があった" if missing else "成功"))
     except Exception as error:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")

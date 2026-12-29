@@ -231,5 +231,16 @@
   "askUnavailable": "无法使用AI提问。请联系管理员。",
   "askTimeout": "未能及时收到回答。请重新发送。",
   "askFailed": "无法获取回答。请重新发送。",
-  "pictureSentToAi": "支援者已将画面发送给AI"
+  "pictureSentToAi": "支援者已将画面发送给AI",
+  "askAloneHint": "拍摄照片，独自向AI提问",
+  "askHintAlone": "框内显示的部分会发送给AI。用手指放大，可以只发送需要的部分。照片不会保留在手机或服务器上。",
+  "coarsePhoto": "照片较模糊，小字容易读错。请靠近后重新拍摄。",
+  "askLimitAlone": "今天的提问次数已用完。明天可以继续使用。",
+  "askWhat": "请告诉我这是什么",
+  "takePhoto": "拍摄",
+  "photoGuide": "请靠近拍摄想了解的物体",
+  "photoMissed": "拍摄失败。请再按一次。",
+  "chooseScene": "选择作业场景",
+  "cameraUnavailable": "无法使用相机",
+  "cameraUnavailableHint": "请在手机设置中允许此应用使用相机。如果其他应用正在使用相机，请先关闭，然后重试。"
 }

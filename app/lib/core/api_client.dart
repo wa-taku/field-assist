@@ -79,13 +79,21 @@ class ServerInfo {
 }
 
 class Me {
-  const Me({required this.userId, required this.name, required this.organization});
+  const Me({
+    required this.userId,
+    required this.name,
+    required this.organization,
+    this.assist = false,
+  });
 
   final String userId;
   final String name;
 
   /// 所属する会社の名前。nullなら、招待コードの入力が必要。
   final String? organization;
+
+  /// 通話をせずに、写真についてAIに質問できるか。
+  final bool assist;
 }
 
 /// 録画と字幕を残すか、終了から何日残すか。日数がnullなら自動では消さない。
@@ -344,6 +352,7 @@ class ApiClient {
       userId: body['user_id'] as String,
       name: body['name'] as String,
       organization: body['organization'] as String?,
+      assist: body['assist'] as bool? ?? false, // 古いサーバーは返さない
     );
   }
 
@@ -447,11 +456,27 @@ class ApiClient {
   );
 
   /// 映像の1枚（JPEG）について、AIに質問する。答えは、できた分から届く。
-  Stream<String> ask(String id, {required Uint8List image, required String question}) async* {
+  Stream<String> ask(String id, {required Uint8List image, required String question}) =>
+      _answer('/v1/broadcasts/$id/questions', {'image': base64Encode(image), 'question': question});
+
+  /// 通話をせずに、写真1枚（JPEG）について、AIに質問する。
+  Stream<String> askAlone({
+    required Uint8List image,
+    required String question,
+    required String language,
+    String? scene,
+  }) => _answer('/v1/questions', {
+    'image': base64Encode(image),
+    'question': question,
+    'language': language,
+    'scene': scene,
+  });
+
+  Stream<String> _answer(String path, Object question) async* {
     final response = await _open(
       'POST',
-      '/v1/broadcasts/$id/questions',
-      body: {'image': base64Encode(image), 'question': question},
+      path,
+      body: question,
       patience: const Duration(seconds: 30), // 画像を送り終えるまで
     );
     if (response.statusCode >= 400) {
