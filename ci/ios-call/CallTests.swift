@@ -327,6 +327,8 @@ final class CallTests: XCTestCase {
         try type("label BEGINSWITH 'Access code'", "dev-code\n")
         // 試験のMacが重いと、サーバーの返事が間に合わないことがある。人と同じように、もう一度押す
         for _ in 0..<4 where !find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 15) {
+            // 打った字が、入力欄に入っていないこともある
+            if find("label CONTAINS 'Required'").exists { try type("label BEGINSWITH 'Your name'", "iPhone") }
             let button = find("label == 'Sign in'")
             if button.exists { press(button) }
         }

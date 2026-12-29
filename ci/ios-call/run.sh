@@ -13,6 +13,13 @@ xcodegen generate --quiet
 xcodebuild build-for-testing -quiet -project CallTests.xcodeproj -scheme CallTests \
   -destination "id=$phone" -derivedDataPath "$out/build" || exit 1
 ./probe.sh "$out" || exit 1
+# シミュレーターは、動き始めの数分は準備で重く、通信も操作も間に合わないことがある
+for _ in $(seq 30); do
+  load=$(sysctl -n vm.loadavg | cut -d' ' -f2)
+  [ "${load%.*}" -lt 6 ] && break
+  sleep 10
+done
+echo "Macの混み具合: $load"
 
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
@@ -87,7 +94,7 @@ scenario() {
   fi
 }
 
-# 通話の始まりで固まったときだけ、2回までやり直す
+# 通話が始まる前に止まったときだけ、2回までやり直す
 try() {
   local _
   for _ in 1 2 3; do
@@ -96,7 +103,7 @@ try() {
       [ -e "$out/$1.bad" ] && failed=1
       return
     fi
-    grep -qE "通話が始まった|見つからない" "$out/$1-steps.log" && break
+    grep -q "通話が始まった" "$out/$1-steps.log" && break
   done
   failed=1
 }
