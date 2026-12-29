@@ -335,6 +335,15 @@ final class CallTests: XCTestCase {
     /// 端末の設定で、カメラとマイクを許可する。
     private func allowInSettings() {
         let preferences = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        if !preferences.switches["Camera"].waitForExistence(timeout: 5) {
+            say("アプリの設定ではなく、設定の一番上の画面が開いた")
+            for name in ["Apps", "Remote Assist"] {
+                let row = preferences.descendants(matching: .any).matching(NSPredicate(format: "label == %@", name)).firstMatch
+                for _ in 0..<8 where !(row.exists && row.isHittable) { preferences.swipeUp() }
+                row.tap()
+                sleep(2)
+            }
+        }
         for name in ["Camera", "Microphone"] {
             let row = preferences.switches[name]
             guard row.waitForExistence(timeout: 10) else {

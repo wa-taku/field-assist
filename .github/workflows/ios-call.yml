@@ -71,6 +71,16 @@ jobs:
             sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceMicrophone', '$client', 0, 2, 4, 1, 'UNUSED', 0)"
           done
 
+      - name: 音の測定が動くか確かめる
+        run: |
+          for which in usual other; do
+            python -u ci/ios-call/audio.py "$OUT" $which >"$OUT/check-$which.log" 2>&1 &
+          done
+          sleep 20
+          kill $(jobs -p) || true
+          head -40 "$OUT"/check-*.log
+          grep -q "iPhoneのスピーカー" "$OUT/check-usual.log"
+
       - name: サーバーを動かす
         run: ci/ios-call/server.sh "$OUT"
 
@@ -103,7 +113,7 @@ jobs:
 
       - name: 通話する
         env:
-          SCENES: ${{ inputs.scenes || 'camera phone headset' }}
+          SCENES: ${{ inputs.scenes || 'phone camera headset' }}
         run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT" "$SCENES"
 
       - name: 記録をログに出す（作っている間だけ）

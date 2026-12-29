@@ -20,13 +20,14 @@ scenario() {
   rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/echo" "${out:?}/other"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
-  # 最初の許可の確認から試すときは、入れ直して、前の答えを忘れさせる
+  # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
   [ "$test" = testCamera ] && xcrun simctl uninstall "$phone" $id
   xcrun simctl install "$phone" "$app"
   python peer.py "$role" >"$out/$name-peer.log" 2>&1 &
   local peer=$!
   python -u host.py "$out/$name-steps.log" "$out" >"$out/$name-host.log" 2>&1 &
-  local host=$!
+  local host=$! moved=
+  [ "$test" = testHeadset ] && { python -u audio.py "$out" other >>"$out/audio.log" 2>&1 & moved=$!; }
   xcrun simctl spawn "$phone" log stream --level debug --style compact \
     --predicate 'process == "Runner" OR (process == "runningboardd" AND eventMessage CONTAINS "remoteAssist")' >"$out/$name-app.log" 2>&1 &
   local log=$!
@@ -39,9 +40,10 @@ scenario() {
     -derivedDataPath "$out/build" -only-testing "CallTests/CallTests/$test" >"$out/$name-test.log" 2>&1
   echo "結果: $(grep -oE "TEST EXECUTE (SUCCEEDED|FAILED)" "$out/$name-test.log")"
   sleep 4
-  kill $peer $host $log 2>/dev/null
+  kill $peer $host $log $moved 2>/dev/null
   SwitchAudioSource -t input -s "BlackHole 2ch" >/dev/null
   SwitchAudioSource -t output -s "BlackHole 16ch" >/dev/null
+  [ "$test" = testCamera ] && xcrun simctl uninstall "$phone" $id
   # 操作、アプリの中の出来事、相手に届いた量、スピーカーから出た音を、時刻の順に並べる
   {
     sed 's/^\([0-9:]*\) /\1 [操作] /' "$out/$name-steps.log"
@@ -68,8 +70,9 @@ try() {
 
 failed=0
 : >"$out/audio.log"
-python -u audio.py "$out" >>"$out/audio.log" 2>&1 &
-trap 'kill $! 2>/dev/null' EXIT
+python -u audio.py "$out" usual >>"$out/audio.log" 2>&1 &
+audio=$!
+trap 'kill $audio 2>/dev/null' EXIT
 
 for scene in $scenes; do
   case $scene in

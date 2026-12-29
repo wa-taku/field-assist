@@ -2,11 +2,12 @@
 
 仮想の音声装置（BlackHole）を使う。ふだんは、Macの入力を2ch、出力を16chにしておく。
 64chは、通話中に替える先（イヤホンの代わり）で、入力と出力の両方に使う。
-使い方: audio.py 合図のファイルを置くフォルダ
+使い方: audio.py 合図のファイルを置くフォルダ usual（ふだんの装置）か other（替える先）
   echo   があると、スピーカーの音を小さくしてマイクに戻す（イヤホンなしで使うときの回り込み）
   other  の中身が変わると、64chを開き直す（周波数を変えた後に使う）
 """
 
+import faulthandler
 import pathlib
 import sys
 import time
@@ -92,24 +93,35 @@ def measure(heard):
             sum(np.sqrt(np.mean(b * b)) > 0.0005 for b in blocks) / 10)
 
 
-def main():
-    loop, usual, other = Loop(), [], []
-    opened(("BlackHole 2ch", "BlackHole 16ch"), usual, loop)
-    streams, order = opened(("BlackHole 64ch", "BlackHole 64ch"), other), ""
-    while True:
+def report(*words):
+    print(time.strftime("%H:%M:%S", time.gmtime()), *words, flush=True)
+
+
+def usual():
+    loop, heard = Loop(), []
+    streams = opened(("BlackHole 2ch", "BlackHole 16ch"), heard, loop)
+    while streams:
         time.sleep(2)
         loop.on = (folder / "echo").exists()
+        translated, any_sound = measure(heard)
+        report(f"iPhoneのスピーカー: 訳の声 {translated:3.1f}秒 何かの音 {any_sound:3.1f}秒"
+               f"{' | 回り込みあり' if loop.on else ''}")
+
+
+def other():
+    heard, order, name = [], "", ("BlackHole 64ch", "BlackHole 64ch")
+    streams = opened(name, heard)
+    while True:
+        time.sleep(2)
         wanted = (folder / "other").read_text() if (folder / "other").exists() else ""
         if wanted != order:
             for stream in streams:
                 stream.close()
-            other.clear()
-            streams, order = opened(("BlackHole 64ch", "BlackHole 64ch"), other), wanted
-        (translated, any_sound), (moved, _) = measure(usual), measure(other)
-        print(time.strftime("%H:%M:%S", time.gmtime()),
-              f"iPhoneのスピーカー: 訳の声 {translated:3.1f}秒 何かの音 {any_sound:3.1f}秒 | 替えた先: 訳の声 {moved:3.1f}秒"
-              f"{' | 回り込みあり' if loop.on else ''}", flush=True)
+            heard.clear()
+            streams, order = opened(name, heard), wanted
+        report(f"替えた先のスピーカー: 訳の声 {measure(heard)[0]:3.1f}秒")
 
 
 if __name__ == "__main__":
-    main()
+    faulthandler.dump_traceback_later(15)  # 装置を開くところで固まったら、どこで止まったかを残す
+    {"usual": usual, "other": other}[sys.argv[2]]()
