@@ -1,0 +1,29 @@
+# 一時的なもの：iPhoneの試験の記録から、原因が分かっていない場面のアプリの記録を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          for run in 52524975273 52528650988 52528225306 52535138817; do gh run download $run --name ios-call --dir $run & done; wait
+          ls -la *
+          # 記録、名前、から、まで
+          cut_out() { awk -v from="$2" -v to="$3" 'substr($2,1,8)>=from && substr($2,1,8)<=to' "$1" | grep -av "runningboardd" | cut -c1-420 | gzip -9 | base64 -w 3000 | sed "s/^/$4 /"; }
+          cut_out 52524975273/recall-app.log 13:10:34 13:10:48 OK
+          cut_out 52524975273/recall-app.log 13:10:58 13:11:21 NG
+          cut_out 52528650988/recall-app.log 13:26:02 13:26:39 CRASH
+          cut_out 52528225306/hold-app.log 13:23:53 13:23:59 TAP1
+          cut_out 52535138817/camera-app.log 14:04:50 14:04:55 TAP2
+          cut_out 52535138817/camera-app.log 14:05:27 14:05:31 TAP3
+          cut_out 52535138817/camera-app.log 14:05:37 14:05:41 TAPOK
+          for f in */Runner-*.ips; do gzip -9 <$f | base64 -w 3000 | sed "s/^/IPS_${f%%/*} /"; done
