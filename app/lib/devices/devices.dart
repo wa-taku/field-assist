@@ -11,7 +11,10 @@ abstract interface class VideoInput {
 
   /// 前後のカメラなど、切り替えられる映像があるか。
   bool get canSwitch;
-  Future<void> switchCamera();
+
+  /// 切り替えて、その後の映像を返す。まだ送っていない映像は、新しいものに替わることがある。
+  /// 替わったときは、前の映像を止めてある。
+  Future<LocalVideoTrack> switchCamera();
 }
 
 abstract interface class AudioInput {

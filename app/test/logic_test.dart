@@ -204,6 +204,7 @@ void main() {
     expect(playsOnHeadset([speaker, device('Built-In Receiver', 'レシーバー', 'Receiver')]), isFalse);
     expect(playsOnHeadset([speaker, device('Wired Headphones', 'ヘッドフォン', 'Headphones')]), isTrue);
     expect(playsOnHeadset([speaker, device('00:11:22-tsco', '現場用', 'BluetoothHFP')]), isTrue);
+    expect(playsOnHeadset([speaker, device('usb-1', 'EarPods', 'USBAudio')]), isTrue);
   });
 
   test('iPhoneでは、カメラとマイクの確認をOSに任せる', () async {

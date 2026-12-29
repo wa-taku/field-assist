@@ -105,6 +105,7 @@ class CallController extends ChangeNotifier {
   Room? _room;
   EventsListener<RoomEvent>? _events;
   LocalVideoTrack? _camera;
+  Future<void>? _switching;
   LocalAudioTrack? _microphone;
   StreamSubscription<void>? _speakerChanges;
 
@@ -292,13 +293,20 @@ class CallController extends ChangeNotifier {
     _refresh();
   }
 
-  Future<void> switchCamera() async {
+  /// 切り替えている間に、もう一度押されても何もしない。
+  Future<void> switchCamera() =>
+      _switching ??= _switchCamera().whenComplete(() => _switching = null);
+
+  Future<void> _switchCamera() async {
+    final before = _camera;
+    if (before == null) return;
     try {
-      await devices.camera.switchCamera();
+      _camera = await devices.camera.switchCamera();
     } on Object catch (error) {
       debugPrint('could not switch the camera: $error');
     }
     _refresh();
+    if (_camera != before) await before.dispose();
   }
 
   /// 翻訳のオンとオフ。通話している全員に効く。
@@ -365,6 +373,7 @@ class CallController extends ChangeNotifier {
       if (_phase == CallPhase.ended) throw StateError('ended while connecting');
       _room = room;
       _events = events;
+      await _switching; // 切り替えで止まる前の映像を送らないように
       await room.localParticipant!.publishAudioTrack(_microphone!);
       if (_muted) await _microphone!.mute(stopOnMute: false);
       if (_camera != null) await room.localParticipant!.publishVideoTrack(_camera!);
@@ -493,6 +502,7 @@ class CallController extends ChangeNotifier {
 
   Future<void> _closeDevices() async {
     await _speakerChanges?.cancel();
+    await _switching; // 切り替えの後に開いたカメラも止める
     final camera = _camera, microphone = _microphone;
     _camera = null;
     _microphone = null;
