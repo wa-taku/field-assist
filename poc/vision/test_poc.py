@@ -91,6 +91,37 @@ class Engines(unittest.TestCase):
         self.assertEqual(sent["reasoning"], {"effort": "none"})
         self.assertTrue(sent["input"][0]["content"][0]["image_url"].startswith("data:image/jpeg"))
 
+    def local(self, finish_reason):
+        self.sent = {}
+
+        def reply(request):
+            self.sent.update(json.loads(request.content), path=request.url.path)
+            chunk = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "x"}
+            events = [
+                chunk | {"choices": [{"index": 0, "delta": {"content": "200V"},
+                                      "finish_reason": None}]},
+                chunk | {"choices": [{"index": 0, "delta": {}, "finish_reason": finish_reason}]},
+                chunk | {"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 9,
+                                                  "total_tokens": 1009}}]
+            return httpx2.Response(
+                200, headers={"content-type": "text/event-stream"},
+                text="".join(f"data: {json.dumps(e)}\n\n" for e in events) + "data: [DONE]\n\n")
+
+        async def go():
+            http = httpx2.AsyncClient(transport=httpx2.MockTransport(reply))
+            client = AsyncOpenAI(base_url="http://x/v1", api_key="x", http_client=http)
+            return await engines.ask(client, engines.local_model("gemma4:e4b"), b"j", "電圧は？")
+
+        return asyncio.run(go())
+
+    def test_local(self):
+        o = self.local("stop")
+        self.assertEqual((o.text, o.usage.input, o.usage.output), ("200V", 1000, 9))
+        self.assertEqual((self.sent["path"], self.sent["model"], self.sent["reasoning_effort"]),
+                         ("/v1/chat/completions", "gemma4:e4b", "none"))
+        with self.assertRaises(RuntimeError):
+            self.local("length")
+
     def claude(self, stop_reason):
         from anthropic import AsyncAnthropic
         self.sent = {}
@@ -184,10 +215,15 @@ class Run(unittest.TestCase):
 
         engines.ask = ask
 
-    def go(self, repeat=2):
+    def go(self, repeat=2, model=HYDROGEN):
         with contextlib.redirect_stdout(io.StringIO()):
-            return asyncio.run(run.run_all({"gemini": None}, [HYDROGEN], self.ITEMS, repeat,
+            return asyncio.run(run.run_all({model.provider: None}, [model], self.ITEMS, repeat,
                                            self.dir, self.out))
+
+    def test_local_model_never_passes(self):
+        self.go(model=engines.local_model("gemma4:e4b"))
+        text = run.report(self.ITEMS, self.out)
+        self.assertIn("| $0.0000 | 0/8 | 参考（ローカル） |", text)
 
     def test_only_failures_run_again(self):
         self.broken = "電圧は？"

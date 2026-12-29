@@ -56,6 +56,11 @@ MODELS = {m.id: m for m in [
 ]}
 
 
+def local_model(name: str) -> Model:
+    """自分のPCで動かすモデル。利用料はかからない。"""
+    return Model(name, "local", "none", 0, 0)
+
+
 def load_image(path: Path) -> bytes:
     """通話と同じ大きさのJPEGにする。撮影場所などの付加情報は、ここで落ちる。"""
     from PIL import Image, ImageOps
@@ -70,6 +75,10 @@ def load_image(path: Path) -> bytes:
 
 
 def make_client(provider: str):
+    if provider == "local":  # Ollamaやllama.cppの、OpenAI互換の窓口
+        from openai import AsyncOpenAI
+        return AsyncOpenAI(base_url=os.environ.get("LOCAL_LLM_URL", "http://localhost:11434/v1"),
+                           api_key="local", max_retries=0, timeout=None)
     if provider == "openai":
         from openai import AsyncOpenAI
         return AsyncOpenAI()
@@ -140,8 +149,29 @@ async def _claude(client, model: Model, image: bytes, question: str, usage: Usag
         raise RuntimeError(f"答えが最後まで届きませんでした: {message.stop_reason}")
 
 
+async def _local(client, model: Model, image: bytes, question: str, usage: Usage):
+    url = "data:image/jpeg;base64," + base64.b64encode(image).decode()
+    stream = await client.chat.completions.create(
+        model=model.id, reasoning_effort=model.effort, max_tokens=MAX_OUTPUT,
+        stream=True, stream_options={"include_usage": True},
+        messages=[{"role": "system", "content": PROMPT},
+                  {"role": "user", "content": [
+                      {"type": "image_url", "image_url": {"url": url}},
+                      {"type": "text", "text": question}]}])
+    reason = None
+    async for chunk in stream:
+        if chunk.usage:
+            usage.input, usage.output = chunk.usage.prompt_tokens, chunk.usage.completion_tokens
+        for choice in chunk.choices:
+            reason = choice.finish_reason or reason
+            if choice.delta.content:
+                yield choice.delta.content
+    if reason != "stop":
+        raise RuntimeError(f"答えが最後まで届きませんでした: {reason}")
+
+
 ASK: dict[str, Callable[..., AsyncIterator[str]]] = {
-    "gemini": _gemini, "openai": _openai, "claude": _claude}
+    "gemini": _gemini, "openai": _openai, "claude": _claude, "local": _local}
 
 
 async def ask(client, model: Model, image: bytes, question: str) -> Outcome:

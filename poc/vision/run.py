@@ -15,6 +15,7 @@ import scoring
 
 HERE = Path(__file__).parent
 MAX_RUN_S = 90
+MAX_LOCAL_RUN_S = 900  # PCの性能によっては、1問に数分かかる
 MARKS = {"○": True, "〇": True, "×": False, "✕": False}
 # 組み込みに進む条件（設計案の「合格の基準」）
 PASS_RATE = 0.9
@@ -65,13 +66,14 @@ async def run_all(clients, models, items, repeats, photo_dir: Path, out_dir: Pat
     failed = 0
     with (out_dir / "results.jsonl").open("a", encoding="utf-8") as f:
         for n, (rep, item, model) in enumerate(jobs, 1):  # 速さを測るので、1つずつ送る
-            row = {"model": model.id, "id": item["id"], "repeat": rep, "error": None}
+            row = {"model": model.id, "id": item["id"], "repeat": rep, "error": None,
+                   "local": model.provider == "local"}
             if key(row) in done:
                 continue
             label = f"[{n}/{len(jobs)}] {model.id} {item['id']}"
             try:
                 image = engines.load_image(photo_dir / item["file"])
-                async with asyncio.timeout(MAX_RUN_S):
+                async with asyncio.timeout(MAX_LOCAL_RUN_S if row["local"] else MAX_RUN_S):
                     o = await engines.ask(clients[model.provider], model, image, item["question"])
             except Exception as e:  # 1件の失敗で全体を止めず、失敗として記録する
                 failed += 1
@@ -150,6 +152,7 @@ def report(items: list[dict], out_dir: Path) -> str:
             verdicts.append(None)
             cells += ["−", "−"]
         cells += [f"{len(group) - len(good)}/{len(group)}",
+                  "参考（ローカル）" if group[0][0].get("local") else
                   "届かない" if False in verdicts else "未判定" if None in verdicts else "**合格**"]
         lines.append(f"| {model} | " + " | ".join(cells) + " |")
     lines += ["", "- 数字は写真の枚数。何回か聞いたうち、1回でも誤れば、その写真は誤りと数える。",
@@ -167,31 +170,41 @@ def report(items: list[dict], out_dir: Path) -> str:
     return text
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["run", "report"])
-    p.add_argument("--models", help=f"モデルを絞る ({','.join(engines.MODELS)})")
-    p.add_argument("--ids", help="写真を絞る (例: r01,u01)")
-    p.add_argument("--repeat", type=int, default=3)
-    p.add_argument("--photos", type=Path, default=HERE / "photos.csv")
-    p.add_argument("--photo-dir", type=Path, default=HERE / "photos")
-    p.add_argument("--out-dir", type=Path, default=HERE / "out")
-    a = p.parse_args()
-
-    items = load(a.photos)
-    if a.command == "report":
-        print(report(items, a.out_dir))
-        return
-    chosen = a.models.split(",") if a.models else list(engines.MODELS)
+def paid_models(p: argparse.ArgumentParser, names: str | None) -> list[engines.Model]:
+    chosen = names.split(",") if names else list(engines.MODELS)
     if unknown := set(chosen) - set(engines.MODELS):
         p.error(f"知らないモデルです: {', '.join(sorted(unknown))}")
-    if not a.models and not os.environ.get("OPENAI_API_KEY"):
+    if not names and not os.environ.get("OPENAI_API_KEY"):
         print("OPENAI_API_KEY がないので、gpt-6-luna は飛ばします")
         chosen.remove("gpt-6-luna")
     models = [engines.MODELS[m] for m in chosen]
     if (any(m.provider != "openai" for m in models)
             and not os.environ.get("GOOGLE_CLOUD_PROJECT")):
         sys.exit("環境変数 GOOGLE_CLOUD_PROJECT に、Google CloudのプロジェクトIDを設定してください")
+    return models
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("command", choices=["run", "report"])
+    p.add_argument("--models", help=f"モデルを絞る ({','.join(engines.MODELS)})")
+    p.add_argument("--local", help="有料のモデルの代わりに、PCで動かすモデルの名前 (例: gemma4:e4b)")
+    p.add_argument("--ids", help="写真を絞る (例: r01,u01)")
+    p.add_argument("--repeat", type=int, default=3)
+    p.add_argument("--photos", type=Path, default=HERE / "photos.csv")
+    p.add_argument("--photo-dir", type=Path, default=HERE / "photos")
+    p.add_argument("--out-dir", type=Path, help="省略時は out。--local のときは out-local")
+    a = p.parse_args()
+    if a.local and a.models:
+        p.error("--local と --models は、別々に実行してください")
+    a.out_dir = a.out_dir or HERE / ("out-local" if a.local else "out")
+
+    items = load(a.photos)
+    if a.command == "report":
+        print(report(items, a.out_dir))
+        return
+    models = ([engines.local_model(m) for m in a.local.split(",")] if a.local
+              else paid_models(p, a.models))
     ids = set(a.ids.split(",")) if a.ids else None
     if ids and (unknown := ids - {i["id"] for i in items}):
         p.error(f"photos.csv にないidです: {', '.join(sorted(unknown))}")
