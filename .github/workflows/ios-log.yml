@@ -1,0 +1,28 @@
+# 一時的なもの：試験の記録から、ログに出していない部分を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ios-call
+          run-id: 52496498380
+          github-token: ${{ github.token }}
+      - run: |
+          set +e +o pipefail
+          ls -la
+          pick() { grep -aE "^2026-12-29 $2" "$1" | grep -avE "CFBundle|User Defaults|useractivity|AXRuntime|TCC:"; }
+          echo "##### recall runner task and suspension"
+          pick recall-app.log "10:1[89]:" | grep -aiE "runningboard|assertion|background ?task|suspend|expir|Terminat|call audio" | cut -c12-330 | head -90
+          echo "##### recall audio after end of call"
+          pick recall-app.log "10:18:5[4-9]" | grep -a "Runner\[" | grep -aE "avfaudio|aurioc|aqme|AMCP|WebRTC|webrtc|Flutter|flutter|RTC|remoteAssist" | grep -avE "SetProperty|MEDeviceStreamClient|AggregateDevice" | cut -c12-260 | head -170
+          echo "##### recall errors"
+          pick recall-app.log "10:(18:[45]|19|2)" | grep -a "Runner\[" | grep -aE " (E|F) +Runner" | cut -c12-300 | head -60
