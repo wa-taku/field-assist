@@ -26,6 +26,7 @@ jobs:
     env:
       OUT: /tmp/android-call
       SDK: system-images;android-35;google_apis;x86_64
+      ANDROID_AVD_HOME: /tmp/avd # 作る道具と動かす道具で、決まりの置き場所が違う
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -33,7 +34,7 @@ jobs:
 
       - name: 仮想端末を用意する
         run: |
-          mkdir -p "$OUT"
+          mkdir -p "$OUT" "$ANDROID_AVD_HOME"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -50,14 +51,30 @@ jobs:
           ci/android-call/server.sh "$OUT"
           wait $!
 
+      - name: 前に作ったアプリがあれば使う
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: /tmp/app.apk
+          key: android-call-${{ hashFiles('app/lib/**', 'app/android/**', 'app/pubspec.lock') }}
+
       - name: アプリを作る
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           ci/install-flutter.sh
           export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
           cd app
           flutter build apk --release --target-platform android-x64
+          cp build/app/outputs/flutter-apk/app-release.apk /tmp/app.apk
         env:
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.compiler.execution.strategy=in-process
+
+      - name: 作ったアプリをとっておく
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: /tmp/app.apk
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: 仮想端末を動かし、アプリを入れる
         run: |
@@ -66,7 +83,7 @@ jobs:
           timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell settings put system screen_off_timeout 1800000
           adb shell cmd locale set-app-locales com.example.remote_assist --locales en-US || true
-          adb install app/build/app/outputs/flutter-apk/app-release.apk
+          adb install /tmp/app.apk
           for name in CAMERA RECORD_AUDIO POST_NOTIFICATIONS BLUETOOTH_CONNECT; do
             adb shell pm grant com.example.remote_assist android.permission.$name
           done
