@@ -928,3 +928,32 @@ async def test_a_phone_that_returns_late_does_not_make_a_third_person(world):
     await asyncio.sleep(1.1)
     await a.connect(broadcast, "PA_6")  # 席が空いていれば、戻れる
     assert a.id in world.livekit.present[broadcast]
+
+
+@pytest.mark.parametrize("world", [{"reserve_seconds": 1}], indirect=True)
+@pytest.mark.parametrize("notified", [True, False])
+async def test_a_supporter_who_connects_late_does_not_make_a_third_person(world, notified):
+    """許可を受け取ったままつながらず、席を次の人に渡した後につながっても、通話に加えない。"""
+    worker, a, b = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast()
+    assert (await a.join(broadcast)).status_code == 200
+    await asyncio.sleep(1.1)
+    assert (await b.join(broadcast)).status_code == 200
+    await b.connect(broadcast, "PA_3")
+    if notified:
+        await a.connect(broadcast, "PA_4")
+    else:  # 通知が届かなくても、見回りで気づく
+        world.livekit.present[broadcast][a.id] = "PA_4"
+        await world.sweep()
+    assert set(world.livekit.present[broadcast]) == {worker.id, b.id}
+
+
+@pytest.mark.parametrize("world", [{"reserve_seconds": 1}], indirect=True)
+async def test_a_supporter_who_connects_late_can_enter_a_free_seat(world):
+    worker, a, b = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast()
+    await a.join(broadcast)
+    await asyncio.sleep(1.1)
+    await a.connect(broadcast, "PA_2")
+    assert a.id in world.livekit.present[broadcast]
+    assert (await b.join(broadcast)).status_code == 409
