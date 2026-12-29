@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show NativeAudioManagement;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -32,13 +33,22 @@ class PhoneCamera implements VideoInput {
 /// スマートフォンのマイク。イヤホンをつなぐと、OSがそちらのマイクに切り替える。
 class PhoneMicrophone implements AudioInput {
   @override
-  Future<LocalAudioTrack> open() => LocalAudioTrack.create(
-    const AudioCaptureOptions(
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    ),
-  );
+  Future<LocalAudioTrack> open() async {
+    final track = await LocalAudioTrack.create(
+      const AudioCaptureOptions(
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      ),
+    );
+    // livekit_clientは、送る準備ができる前に録音を始めておく。AndroidのWebRTC（m150）は、録音中に
+    // 送る準備をすると、まれにアプリごと異常終了する。先に始めて止めておくと、準備の後に録音が始まる
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await track.start();
+      await NativeAudioManagement.stopLocalRecording();
+    }
+    return track;
+  }
 }
 
 /// スマートフォンのスピーカー。イヤホンをつなぐと、OSがそちらに切り替える。
