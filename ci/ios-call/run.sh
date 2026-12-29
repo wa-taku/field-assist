@@ -23,8 +23,14 @@ scenario() {
   xcrun simctl spawn "$phone" log stream --level debug --style compact \
     --predicate 'process == "Runner"' >"$out/$name-app.log" 2>&1 &
   local log=$!
+  # 固まったときに、どこで待っているかを残す
+  (
+    for _ in $(seq 120); do grep -q "plain audio unit" "$out/$name-app.log" && break; sleep 1; done
+    sleep 4
+    sample "$(pgrep -x Runner | tail -1)" 1 -mayDie -file "$out/$name-threads.log" >/dev/null 2>&1
+  ) &
   sleep 3
-  TEST_RUNNER_SCENARIO=$name TEST_RUNNER_AWAY=$away TEST_RUNNER_OUTPUT=$out TEST_RUNNER_INSERT=$out/plain_audio.dylib \
+  TEST_RUNNER_SHORT=${short:-0} TEST_RUNNER_SCENARIO=$name TEST_RUNNER_AWAY=$away TEST_RUNNER_OUTPUT=$out TEST_RUNNER_INSERT=$out/plain_audio.dylib \
     xcodebuild test-without-building -project CallTests.xcodeproj -scheme CallTests -destination "id=$phone" \
     -derivedDataPath "$out/build" -only-testing "CallTests/CallTests/$test" >"$out/$name-test.log" 2>&1
   echo "結果: $(grep -oE "TEST EXECUTE (SUCCEEDED|FAILED)" "$out/$name-test.log")"
@@ -43,12 +49,40 @@ scenario() {
 
 xcrun --sdk iphonesimulator clang -dynamiclib -target arm64-apple-ios15.0-simulator -framework AudioToolbox \
   plain_audio.c -o "$out/plain_audio.dylib" || exit 1
-: >"$out/audio.log"
-python -u audio.py >>"$out/audio.log" 2>&1 &
-trap 'kill $! 2>/dev/null' EXIT
+# 音声装置の組み合わせを、短い通話で確かめて選ぶ
+for sound in keyboard keyboard-audio lock-sounds; do
+  xcrun simctl spawn "$phone" defaults write com.apple.preferences.sounds $sound -bool false
+done
+listener=
+trap 'kill $listener 2>/dev/null' EXIT
+chosen=
+number=0
+for pair in "BlackHole 2ch:BlackHole 16ch" "BlackHole 16ch:BlackHole 2ch" "BlackHole 2ch:BlackHole 2ch"; do
+  number=$((number + 1)) mic=${pair%:*} speaker=${pair#*:}
+  SwitchAudioSource -t input -s "$mic"
+  SwitchAudioSource -t output -s "$speaker"
+  kill $listener 2>/dev/null
+  : >"$out/audio.log"
+  python -u audio.py "$mic" "$speaker" >>"$out/audio.log" 2>&1 &
+  listener=$!
+  sleep 2
+  python -c 'import sys, numpy as np, sounddevice as sd
+d = next(i for i, d in enumerate(sd.query_devices()) if sys.argv[1] in d["name"])
+sd.play(0.3 * np.sin(2 * np.pi * 440 * np.arange(48000 * 3) / 48000), 48000, device=d, blocking=True)' "$speaker"
+  sleep 2
+  echo "Macだけで鳴らして測った音: $(tail -2 "$out/audio.log" | tr '\n' ' ')"
+  short=1 scenario "try$number" "$app" testWatch broadcast 0
+  if grep -q "通話が始まった" "$out/try$number-steps.log"; then
+    chosen=$pair
+    break
+  fi
+done
+log show --last 6m --info --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS "Microphone"' 2>/dev/null |
+  grep -iE "sim|runner|python|coreaudio" | cut -c1-330 | tail -12
+echo "使う組み合わせ: ${chosen:-なし}"
+[ -n "$chosen" ] || exit 1
 
 scenario watch "$app" testWatch broadcast 60
-grep -q "通話が始まった" "$out/watch-steps.log" || { echo "通話を始められないので、ここで終わります"; exit 1; }
 scenario broadcast "$app" testBroadcast watch 60
 
 # 比較：裏で音声を続ける指定（UIBackgroundModes）を外したアプリ

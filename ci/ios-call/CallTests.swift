@@ -54,8 +54,10 @@ final class CallTests: XCTestCase {
             return XCTFail("翻訳が始まらない")
         }
         say("★ 通話が始まった")
-        wait(30)
+        let short = settings["SHORT"] == "1"
+        wait(short ? 16 : 30)
         describe("通話中")
+        if short { return }
         leave("ホームに戻った", by: { XCUIDevice.shared.press(.home) }, back: {})
         leave("画面を閉じた", by: { _ = XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) }, back: {
             XCUIDevice.shared.press(.home)

@@ -3,6 +3,7 @@
 仮想の音声装置（BlackHole）を2つ使う。Macの入力を2ch、出力を16chにしておく。
 """
 
+import sys
 import time
 
 import numpy as np
@@ -38,8 +39,8 @@ def strength(x, hz):
     return 2 * abs(np.mean(x * np.exp(-2j * np.pi * hz * t)))
 
 
-with (sd.OutputStream(RATE, device=device("BlackHole 2ch", "max_output_channels"), channels=2, callback=play),
-      sd.InputStream(RATE, device=device("BlackHole 16ch", "max_input_channels"), channels=2, callback=record)):
+with (sd.OutputStream(RATE, device=device(sys.argv[1], "max_output_channels"), channels=2, callback=play),
+      sd.InputStream(RATE, device=device(sys.argv[2], "max_input_channels"), channels=2, callback=record)):
     while True:
         time.sleep(2)
         chunk, heard = np.concatenate(heard) if heard else np.zeros(1), []
