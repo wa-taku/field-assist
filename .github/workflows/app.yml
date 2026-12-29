@@ -41,3 +41,6 @@ jobs:
       - run: ci/install-flutter.sh
       - run: flutter build apk --release --target-platform android-arm64
         working-directory: app
+        env:
+          # GitHubのマシンのメモリは約8GB。使い切ると、マシンごと止まる（gradle.propertiesの上限は8GB）
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.compiler.execution.strategy=in-process
