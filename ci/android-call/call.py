@@ -329,7 +329,7 @@ def watch(peer):
 
 def camera_users():
     """カメラを開いているアプリ。"""
-    return re.findall(r"Client Package Name: (\S+)", adb("shell", "dumpsys", "media.camera"))
+    return re.findall(r"Client Package Name: ([\w.]+)", adb("shell", "dumpsys", "media.camera"))
 
 
 def expect_camera(used, seconds=10):
