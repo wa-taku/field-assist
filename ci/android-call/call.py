@@ -180,7 +180,13 @@ def phone_state():
 def call(accept):
     adb("emu", "gsm", "call", "5551234")
     say("★ 電話がかかってきた")
-    time.sleep(6)
+    # 混んだ端末では、着信を受け付けるまで10秒近くかかる。その前に出ると、着信中のまま止まり、保留にならない
+    limit = time.time() + 40
+    while "MODE_RINGTONE" not in (re.findall(r"setMode\(\w+\)", adb("shell", "dumpsys", "audio")) or [""])[-1]:
+        if time.time() > limit:
+            raise Failed("端末が着信を受け付けない")
+        time.sleep(0.5)
+    time.sleep(3)
     if accept:
         adb("emu", "gsm", "accept", "5551234")
         say("★ 電話に出た")
@@ -332,8 +338,7 @@ for scene in scenes:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")
         failed.append(scene)
         phone_state()
-        print(adb("shell", "logcat", "-d", "-v", "time", "-t", "3000", "-s", "flutter:V", "Telecom:I", "AS.AudioService:V",
-                  "CallAudioModeStateMachine:V", "RILJ:I")[-9000:])
+        print(adb("shell", "logcat", "-d", "-v", "time", "-t", "300", "-s", "flutter:V")[-4000:])
         hang_up()
         try:
             describe("失敗したとき")
