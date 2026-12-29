@@ -229,7 +229,18 @@ async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> No
     for broadcast_id in await store.abandoned():
         if await store.end(broadcast_id, "abandoned"):
             await livekit.delete_room(broadcast_id)
+    await close_ended(store, livekit, rooms)
     await recorder.sweep()
+
+
+async def close_ended(store: Store, livekit: LiveKitGateway, rooms: set[str]) -> None:
+    """終わった配信のルームを閉じる。
+
+    長く止まっていた端末は、手元に残った許可で入り直し、同じ名前のルームを作ってしまう。
+    閉じないと、誰にも見えないのに、配信者には「配信中」と出続ける。
+    """
+    for broadcast_id in await store.ended(rooms):
+        await livekit.delete_room(broadcast_id)
 
 
 def create_app(config: Config, livekit: LiveKitGateway | None = None,
@@ -510,6 +521,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         store, room, person = request.app.state.store, event.room.name, event.participant
         if event.event == "participant_joined":
             await store.connected(room, person.identity, person.sid)
+            await close_ended(store, request.app.state.livekit, {room})
         elif event.event == "participant_left":
             await store.disconnected(room, person.identity, person.sid)
         elif event.event == "room_finished":

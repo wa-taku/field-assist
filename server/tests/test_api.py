@@ -442,6 +442,23 @@ async def test_sweep_ends_broadcasts_when_notices_are_lost(world):
     assert (await a.join(lost)).status_code == 404
 
 
+async def test_a_phone_that_returns_after_the_end_is_told_so(world):
+    """長く止まっていた端末は、手元の許可で入り直し、ルームを作り直してしまう。"""
+    worker, a = await world.user("作業者"), await world.user("A")
+    broadcast = await worker.broadcast()
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    present = world.livekit.present
+    elsewhere = "b_elsewhere"  # 同じLiveKitを使う、別の環境の配信
+    present[elsewhere] = {}
+    present[broadcast] = {worker.id: "PA_9"}
+    await world.sweep()
+    assert set(present) == {elsewhere}
+    present[broadcast] = {}
+    await world.notify("participant_joined", broadcast, worker.id, "PA_10")
+    assert set(present) == {elsewhere}
+    assert await a.list() == []
+
+
 # ---- 録画と字幕の履歴 ----
 
 def caption(id="c1", translation="Open the panel", **changes):

@@ -227,6 +227,14 @@ class Store:
                 {"id": broadcast_id, "reason": reason, "by": by})
             return cur.rowcount > 0
 
+    async def ended(self, ids: set[str]) -> list[str]:
+        """このうち、終わった配信。別の環境で作られた、知らないIDは含めない。"""
+        async with self._pool.connection() as c:
+            rows = await (await c.execute(
+                "SELECT id FROM broadcasts WHERE id = ANY(%s) AND ended_at IS NOT NULL",
+                (list(ids),))).fetchall()
+        return [r["id"] for r in rows]
+
     async def leave(self, broadcast_id: str, user_id: str, *, by_choice: bool = False) -> None:
         """by_choice: 自分で通話を終えた。戻ってくるのを待たず、翻訳の枠をすぐ次の人に渡す。"""
         async with self._pool.connection() as c:
