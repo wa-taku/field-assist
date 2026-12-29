@@ -52,6 +52,8 @@ def do(order):
             (folder / "hold").touch()
         case "相手の保留を終える":
             (folder / "hold").unlink(missing_ok=True)
+        case "相手がAIに聞く":
+            (folder / "ask").touch()
         case "出力先だけ替える":
             return switch("output", "BlackHole 64ch")
         case "イヤホンに替える":  # マイクも替わり、周波数も変わる

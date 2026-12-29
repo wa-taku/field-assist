@@ -4,9 +4,11 @@ python peer.py broadcast [フォルダ]   配信する側になり、iPhoneが�
 python peer.py watch [フォルダ]       iPhoneの配信を見つけて、見る側になる
 
 フォルダに hold というファイルがある間は、アプリと同じ知らせを送り、保留中になる。
+見る側のとき、ask というファイルができたら、AIに画像を1枚送る。
 """
 
 import asyncio
+import base64
 import json
 import math
 import pathlib
@@ -92,7 +94,8 @@ async def main(role, folder=".", language="ja"):
     path = "/v1/broadcasts"
     if role == "watch":
         path += f"/{await find_broadcast(http)}/join"
-    r = await http.post(path, json={"language": language})
+    # 履歴と要約も確かめられるよう、配信するときは字幕を残す
+    r = await http.post(path, json={"language": language, **({"keep_captions": True} if role == "broadcast" else {})})
     r.raise_for_status()
 
     room, gone, tasks, watching = rtc.Room(), asyncio.Event(), [], {}
@@ -212,7 +215,21 @@ async def main(role, folder=".", language="ja"):
                 before, sent_at = now, time.time()
             await asyncio.sleep(0.2)
 
+    async def question():
+        file = pathlib.Path(folder, "ask")
+        file.unlink(missing_ok=True)
+        while True:
+            if file.exists():
+                file.unlink()
+                photo = base64.b64encode(b"\xff\xd8\xff" + bytes(1000)).decode()  # テスト用のAIは、中身を見ない
+                answer = await http.post(f"/v1/broadcasts/{r.json()['broadcast_id']}/questions",
+                                         json={"image": photo, "question": "型番は？"})
+                say("★ AIに聞いた:", answer.status_code, answer.text.replace("\n", " ")[:80])
+            await asyncio.sleep(0.2)
+
     tasks += [asyncio.create_task(speak()), asyncio.create_task(hold())]
+    if role == "watch":
+        tasks.append(asyncio.create_task(question()))
     if role == "broadcast":
         tasks.append(asyncio.create_task(show()))
 

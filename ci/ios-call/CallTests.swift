@@ -23,6 +23,9 @@ final class CallTests: XCTestCase {
 
     func testBroadcast() throws {
         try startBroadcast()
+        ask("相手がAIに聞く")
+        expect("label CONTAINS 'sent a picture to the AI'", shown: true)
+        describe("相手がAIに画像を送った後")
         leave("ホームに戻った", for: 45, by: { XCUIDevice.shared.press(.home) }, back: {})
         leave("画面を閉じた", for: 45, by: lock, back: unlock)
         try end()
@@ -159,6 +162,57 @@ final class CallTests: XCTestCase {
         wait(24)
         describe("終わりを知らされずに戻った後")
         try end()
+    }
+
+    /// 見る側で、映像の1枚についてAIに聞く。相手が保留の間は使えない。終わった後は、履歴に要約が出る。
+    func testAsk() throws {
+        try startWatching()
+        try askAI()
+
+        ask("相手を保留にする")
+        wait(3)
+        try tap("label == 'Capture again'", "保留中に撮り直す")
+        expect("label BEGINSWITH 'Could not capture the video'", shown: true)
+        expect(answered, shown: true)
+        describe("保留中に撮り直した")
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        expect(peerHold, shown: true)
+        expect("label == 'Ask AI'", shown: false)
+        describe("保留中の通話の画面")
+        ask("相手の保留を終える")
+        expect("label == 'Ask AI'", shown: true)
+        wait(3)
+        try askAI()
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        try end()
+
+        wait(45) // 要約は、終わって30〜40秒後に作り始める
+        try tap("label == 'Back'", "一覧に戻る")
+        wait(2)
+        try tap("label == 'Back'", "最初の画面に戻る")
+        try tap("label == 'History'", "履歴")
+        try tap("label CONTAINS 'Worker'", "履歴の通話")
+        expect("label CONTAINS 'Call summary'", shown: true)
+        describe("履歴の要約")
+    }
+
+    private let answered = "label CONTAINS 'AI answer, for reference'"
+
+    private func askAI() throws {
+        try tap("label == 'Ask AI'", "AIに聞く")
+        let question = find("label == 'Read the gauge'"), limit = Date().addingTimeInterval(15)
+        while !(question.exists && question.isEnabled) {
+            guard Date() < limit else {
+                describe("映像を取り込めない")
+                throw NSError(domain: "映像を取り込めない", code: 1)
+            }
+            usleep(300_000)
+        }
+        describe("映像を取り込んだ")
+        try tap("label == 'Read the gauge'", "質問")
+        expect(answered, shown: true)
+        wait(3)
+        describe("AIの答え")
     }
 
     /// イヤホンの付け外し、音声装置の切り替え、スピーカーの音のマイクへの回り込み。

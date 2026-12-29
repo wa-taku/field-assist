@@ -3,7 +3,7 @@
 # サーバーと音声装置は、先に用意しておく
 # 使い方: run.sh Runner.app 記録を置くフォルダ [試す場面]
 set -uo pipefail
-app=$1 out=$2 scenes=${3:-camera phone recall hold headset watch broadcast long}
+app=$1 out=$2 scenes=${3:-camera phone recall hold ask headset watch broadcast long}
 cd "$(dirname "$0")"
 id=com.example.remoteAssist
 
@@ -93,6 +93,7 @@ for scene in $scenes; do
     phone) try phone testPhone watch engine ;;             # 通話中に電話がかかってくる
     recall) lifecycle=1 try recall testRecall watch engine ;; # 裏にいる間に、短い電話がくり返しかかってくる
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
+    ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き
     *) echo "知らない場面: $scene" && failed=1 ;;
