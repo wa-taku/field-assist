@@ -100,7 +100,7 @@ final class HoldWatcher: NSObject, FlutterStreamHandler {
     // 電話の間は、OSが許すだけ動き続ける。短い電話なら、通話から抜けずに済む
     if held { return }
     rest = Task { [weak self] in
-      try? await Task.sleep(nanoseconds: 25_000_000_000)
+      try? await Task.sleep(nanoseconds: 10_000_000_000)
       if !Task.isCancelled { self?.letSleep() }
     }
   }
