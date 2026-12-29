@@ -76,13 +76,14 @@ jobs:
           path: /tmp/app.apk
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      # 音声装置は使わず、仮想端末を操作する窓口（-grpc）から、マイクに声を入れる
+      # マイクの声は、仮想端末を操作する窓口（-grpc）から入れる
       - name: 仮想端末を動かし、アプリを入れる
         run: |
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -no-audio -grpc 8554 \
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -grpc 8554 \
             -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell settings put system screen_off_timeout 1800000
+          adb shell settings put global hide_error_dialogs 1 # ほかのアプリの「応答していません」で、操作が止まらないように
           adb shell cmd locale set-app-locales com.example.remote_assist --locales en-US || true
           adb install /tmp/app.apk
           for name in CAMERA RECORD_AUDIO POST_NOTIFICATIONS BLUETOOTH_CONNECT; do

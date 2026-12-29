@@ -141,6 +141,9 @@ class Peer:
                 return
         # 続きの場面も確かめられるように、ここでは止めず、最後に失敗にする
         say("× 相手に届いていない（時刻、映像の枚数、声の秒数）:", seen)
+        records = re.findall(rf"\S+ rec \w+ .*{APP}", adb("shell", "dumpsys", "audio"))
+        errors = adb("shell", "logcat", "-d", "-t", "2000", "*:E").count("pcmRead")
+        say("  端末の録音:", " | ".join(x.split(" uid")[0] + (" 止められた" if " silenced" in x.replace("not silenced", "") else "") for x in records[-3:]), f"、マイクの読み取りの失敗 {errors}回")
         missing.append(self.log.stem)
 
     def close(self):
