@@ -1,0 +1,57 @@
+"""シミュレーターにはカメラがないので、試験のときだけ、明るさの変わる絵を代わりに送る。
+
+使っている部品（flutter_webrtc）を、その場で書き換える。配るアプリには関わらない。
+"""
+
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1]) / "ios/flutter_webrtc/Sources/flutter_webrtc/FlutterRTCMediaStream.m"
+text = path.read_text()
+before = """  } else {
+    // According to step 6.2.3 of the getUserMedia() algorithm, if there is no
+    // source, fail with a new OverconstrainedError.
+    errorCallback(@"OverconstrainedError", /* errorMessage */ nil);
+"""
+after = """  } else {
+    RTCVideoSource* videoSource = [self.peerConnectionFactory videoSource];
+    RTCVideoCapturer* capturer = [[RTCVideoCapturer alloc] initWithDelegate:videoSource];
+    dispatch_source_t timer = dispatch_source_create(
+        DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+    dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, NSEC_PER_SEC / 15, NSEC_PER_MSEC);
+    __block int count = 0;
+    dispatch_source_set_event_handler(timer, ^{
+      CVPixelBufferRef buffer = NULL;
+      NSDictionary* attributes = @{(id)kCVPixelBufferIOSurfacePropertiesKey : @{}};
+      if (CVPixelBufferCreate(NULL, 640, 360, kCVPixelFormatType_32BGRA,
+                              (__bridge CFDictionaryRef)attributes, &buffer) != kCVReturnSuccess) return;
+      CVPixelBufferLockBaseAddress(buffer, 0);
+      memset(CVPixelBufferGetBaseAddress(buffer), (count++ * 4) % 256, CVPixelBufferGetDataSize(buffer));
+      CVPixelBufferUnlockBaseAddress(buffer, 0);
+      RTCCVPixelBuffer* pixels = [[RTCCVPixelBuffer alloc] initWithPixelBuffer:buffer];
+      int64_t now = (int64_t)([[NSProcessInfo processInfo] systemUptime] * NSEC_PER_SEC);
+      RTCVideoFrame* frame = [[RTCVideoFrame alloc] initWithBuffer:pixels
+                                                          rotation:RTCVideoRotation_0
+                                                       timeStampNs:now];
+      [videoSource capturer:capturer didCaptureVideoFrame:frame];
+      CVPixelBufferRelease(buffer);
+    });
+    dispatch_resume(timer);
+    NSString* trackUUID = [[NSUUID UUID] UUIDString];
+    RTCVideoTrack* videoTrack = [self.peerConnectionFactory videoTrackWithSource:videoSource
+                                                                         trackId:trackUUID];
+    self.videoCapturerStopHandlers[trackUUID] = ^(CompletionHandler handler) {
+      dispatch_source_cancel(timer);
+      if (handler) handler();
+    };
+    videoTrack.settings = @{
+      @"deviceId" : @"simulator", @"kind" : @"videoinput", @"width" : @640, @"height" : @360,
+      @"frameRate" : @15, @"facingMode" : @"environment",
+    };
+    [mediaStream addVideoTrack:videoTrack];
+    VideoProcessingAdapter* adapter = [[VideoProcessingAdapter alloc] initWithRTCVideoSource:videoSource];
+    self.localTracks[trackUUID] = [[LocalVideoTrack alloc] initWithTrack:videoTrack videoProcessing:adapter];
+    successCallback(mediaStream);
+"""
+assert text.count(before) == 1, "部品の中身が変わったので、書き換えられません"
+path.write_text(text.replace(before, after))

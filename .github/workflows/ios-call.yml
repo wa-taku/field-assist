@@ -1,0 +1,95 @@
+# iPhoneシミュレーターで、サーバーにつないで通話できるかと、アプリを離れても続くかを確かめる
+# macOSは利用枠を多く使うため、手で動かしたときだけ動く
+name: iPhone版の通話
+
+on:
+  push:
+    paths:
+      - ci/ios-call/**
+      - .github/workflows/ios-call.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-call-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # 途中のコマンドの失敗も見逃さない
+
+jobs:
+  call:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      OUT: /tmp/ios-call
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: サーバーと試験の部品を入れる
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          mkdir -p "$OUT"
+          pip install --quiet -r server/requirements.txt httpx sounddevice &
+          brew install --quiet livekit postgresql@18 xcodegen switchaudio-osx
+          brew install --quiet --cask blackhole-2ch blackhole-16ch
+          wait $!
+
+      # シミュレーターのマイクとスピーカーを、仮想の音声装置につなぐ
+      - name: 音声装置を用意する
+        run: |
+          sudo killall coreaudiod
+          sleep 5
+          SwitchAudioSource -t input -s "BlackHole 2ch"
+          SwitchAudioSource -t output -s "BlackHole 16ch"
+          SwitchAudioSource -a
+          db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          for client in com.apple.iphonesimulator com.apple.CoreSimulator.CoreSimulatorService com.apple.CoreSimulator.SimulatorTrampoline; do
+            sudo sqlite3 "$db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) VALUES ('kTCCServiceMicrophone', '$client', 0, 2, 4, 1, 'UNUSED', 0)"
+          done
+
+      - name: サーバーを動かす
+        run: ci/ios-call/server.sh "$OUT"
+
+      - name: 前に作ったアプリがあれば使う
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/Runner.app
+          key: ios-call-${{ hashFiles('app/lib/**', 'app/ios/**', 'app/pubspec.lock', 'ci/ios-call/camera.py') }}
+
+      - name: アプリを作る
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          ci/install-flutter.sh
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          cd app
+          flutter pub get --enforce-lockfile
+          python ../ci/ios-call/camera.py "$(echo ~/.pub-cache/hosted/pub.dev/flutter_webrtc-*)"
+          flutter build ios --simulator --debug --no-pub 2>&1 | tail -30
+          cp -R build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/"
+
+      - name: 通話する
+        run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT"
+
+      - name: 記録を残す
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ios-call
+          path: |
+            ${{ env.OUT }}/*.txt
+            ${{ env.OUT }}/*.log
+            ${{ env.OUT }}/*.png
+          retention-days: 7

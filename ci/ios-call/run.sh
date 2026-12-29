@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# iPhoneシミュレーターで通話し、アプリを離れても続くかを記録する。サーバーと音声装置は、先に用意しておく
+# 使い方: run.sh Runner.app 記録を置くフォルダ
+set -uo pipefail
+app=$1 out=$2
+cd "$(dirname "$0")"
+id=com.example.remoteAssist
+
+phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name == "iPhone 17")] | last | .udid')
+xcrun simctl bootstatus "$phone" -b >/dev/null
+xcodegen generate --quiet --project "$out"
+xcodebuild build-for-testing -quiet -project "$out/CallTests.xcodeproj" -scheme CallTests \
+  -destination "id=$phone" -derivedDataPath "$out/build" || exit 1
+
+# 名前、アプリ、試験、相手の役、アプリを離れる秒数
+scenario() {
+  local name=$1 bundle=$2 test=$3 role=$4 away=$5
+  echo "== $name"
+  xcrun simctl terminate "$phone" $id 2>/dev/null
+  xcrun simctl install "$phone" "$bundle"
+  python peer.py "$role" >"$out/$name-peer.log" 2>&1 &
+  local peer=$!
+  xcrun simctl spawn "$phone" log stream --level debug --style compact \
+    --predicate 'process == "Runner"' >"$out/$name-app.log" 2>&1 &
+  local log=$!
+  sleep 3
+  TEST_RUNNER_SCENARIO=$name TEST_RUNNER_AWAY=$away TEST_RUNNER_OUTPUT=$out \
+    xcodebuild test-without-building -project "$out/CallTests.xcodeproj" -scheme CallTests -destination "id=$phone" \
+    -derivedDataPath "$out/build" -only-testing "CallTests/CallTests/$test" >"$out/$name-test.log" 2>&1
+  echo "結果: $(grep -oE "TEST EXECUTE (SUCCEEDED|FAILED)" "$out/$name-test.log")"
+  sleep 4
+  kill $peer $log 2>/dev/null
+  # 操作、相手に届いた量、スピーカーから出た音を、時刻の順に並べる
+  {
+    grep "^STEP" "$out/$name-test.log" | cut -c6- | sed 's/^\([0-9:]*\) /\1 [操作] /'
+    grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
+    first=$(grep -m1 -oE "^STEP [0-9:]{8}" "$out/$name-test.log" | cut -c6-)
+    awk -v first="${first:-99}" '$1 >= first' "$out/audio.log" | sed 's/^\([0-9:]*\) /\1 [音] /'
+  } | sort -s -k1,1 | tee "$out/$name.txt"
+  grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" | cut -c1-300 | head -10
+  ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i runner
+}
+
+: >"$out/audio.log"
+python -u audio.py >>"$out/audio.log" 2>&1 &
+trap 'kill $! 2>/dev/null' EXIT
+
+scenario watch "$app" testWatch broadcast 60
+scenario broadcast "$app" testBroadcast watch 60
+
+# 比較：裏で音声を続ける指定（UIBackgroundModes）を外したアプリ
+rm -rf "$out/without" && mkdir "$out/without" && cp -R "$app" "$out/without/"
+/usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$out/without/Runner.app/Info.plist"
+codesign --force --sign - --preserve-metadata=entitlements "$out/without/Runner.app"
+scenario without "$out/without/Runner.app" testWatch broadcast 45
