@@ -1,0 +1,28 @@
+# 一時的なもの：iPhoneの試験の記録から、止まっていた間のCPUの使われ方を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          gh run download 52559859513 --name ios-call --dir b
+          for f in b/recalls-stack-162657.txt b/recalls-stack-162729.txt; do
+            echo "== $f $(wc -l <$f)"
+            head -60 $f | cut -c1-200
+            echo "-- 使ったCPU"
+            awk '/^Process: /{p=$0} /^CPU Time:/{print $3, p}' $f | tr -d '<s' | sort -rn | head -25
+            echo "-- スレッドの優先度"
+            awk '/^Process: /{p=$2" "$3" "$4} /^  Thread /{match($0,/priority [0-9]+/); k=p" "substr($0,RSTART,RLENGTH)" "($0 ~ /runnable/ ? "順番待ち" : ""); n[k]++} END{for(k in n) if (k ~ /順番待ち/) print n[k], k}' $f | sort -rn | head -40
+            echo "-- アプリ"
+            awk '/^Process: /{on = /\[41016\]/} on' $f | cut -c1-190 | head -420
+          done
