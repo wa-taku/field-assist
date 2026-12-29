@@ -32,9 +32,9 @@ scenario() {
   kill $peer $log 2>/dev/null
   # 操作、相手に届いた量、スピーカーから出た音を、時刻の順に並べる
   {
-    grep "^STEP" "$out/$name-test.log" | cut -c6- | sed 's/^\([0-9:]*\) /\1 [操作] /'
+    sed 's/^\([0-9:]*\) /\1 [操作] /' "$out/$name-steps.log"
     grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
-    first=$(grep -m1 -oE "^STEP [0-9:]{8}" "$out/$name-test.log" | cut -c6-)
+    first=$(head -1 "$out/$name-steps.log" | cut -d' ' -f1)
     awk -v first="${first:-99}" '$1 >= first' "$out/audio.log" | sed 's/^\([0-9:]*\) /\1 [音] /'
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" | cut -c1-300 | head -10

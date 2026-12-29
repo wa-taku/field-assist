@@ -95,7 +95,8 @@ jobs:
         if: always()
         run: |
           cd "$OUT"
-          for f in *-test.log; do echo "##### $f"; grep -v "^STEP" "$f" | tail -c 6000; done
+          shopt -s nullglob
+          for f in *-test.log; do echo "##### $f"; tail -c 6000 "$f"; done
           for f in *-app.log; do echo "##### $f"; grep -iE "flutter|audio|webrtc|livekit|exception|background|suspend" "$f" | cut -c1-260 | awk '!seen[substr($0,30)]++' | head -c 30000; done
           for f in *.png; do sips -Z 700 -s format jpeg -s formatOptions 45 "$f" --out p.jpg >/dev/null && echo "PICTURE $f $(base64 -i p.jpg)"; done
 

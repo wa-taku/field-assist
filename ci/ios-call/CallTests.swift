@@ -3,14 +3,16 @@ import XCTest
 /// シミュレーターに入っているアプリを操作し、通話中にアプリを離れても続くかを見る。
 ///
 /// 映像と音声の量は、相手役（peer.py）と音声の測定（audio.py）が、同じ時刻で記録する。
+@MainActor
 final class CallTests: XCTestCase {
     private let app = XCUIApplication(bundleIdentifier: "com.example.remoteAssist")
     private let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private let settings = ProcessInfo.processInfo.environment
-    private lazy var name = settings["SCENARIO"] ?? "test"
+    private lazy var scenario = settings["SCENARIO"] ?? "test"
+    private lazy var folder = URL(fileURLWithPath: settings["OUTPUT"] ?? NSTemporaryDirectory())
     private lazy var away = Int(settings["AWAY"] ?? "") ?? 60
 
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() async throws { continueAfterFailure = false }
 
     func testWatch() throws {
         try signIn()
@@ -53,7 +55,7 @@ final class CallTests: XCTestCase {
         wait(30)
         describe("通話中")
         leave("ホームに戻った", by: { XCUIDevice.shared.press(.home) }, back: {})
-        leave("画面を閉じた", by: { XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) }, back: {
+        leave("画面を閉じた", by: { _ = XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton")) }, back: {
             XCUIDevice.shared.press(.home)
             sleep(2)
             home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98))
@@ -61,9 +63,9 @@ final class CallTests: XCTestCase {
             sleep(2)
         })
         try tap("label == 'End'", "終了")
-        let confirm = find("label == 'End'")
         if find("label BEGINSWITH 'End the broadcast'").waitForExistence(timeout: 3) {
-            app.buttons.matching(NSPredicate(format: "label == 'End'")).allElementsBoundByIndex.last.map(press) ?? press(confirm)
+            let buttons = app.buttons.matching(NSPredicate(format: "label == 'End'")).allElementsBoundByIndex
+            if let confirm = buttons.last { press(confirm) }
         }
         _ = find("label BEGINSWITH 'Call ended'").waitForExistence(timeout: 15)
         describe("終わった後")
@@ -144,8 +146,17 @@ final class CallTests: XCTestCase {
         time.locale = Locale(identifier: "en_US_POSIX")
         time.timeZone = TimeZone(identifier: "UTC")
         time.dateFormat = "HH:mm:ss"
-        print("STEP \(time.string(from: Date())) \(text)")
-        fflush(stdout)
+        let line = "\(time.string(from: Date())) \(text)\n"
+        print(line, terminator: "")
+        guard let data = line.data(using: .utf8) else { return }
+        let file = folder.appendingPathComponent("\(scenario)-steps.log")
+        if let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: file)
+        }
     }
 
     private func describe(_ title: String) {
@@ -160,8 +171,7 @@ final class CallTests: XCTestCase {
 
     private func picture(_ title: String) {
         pictures += 1
-        let folder = settings["OUTPUT"] ?? NSTemporaryDirectory()
-        let file = URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(pictures)-\(title).png")
+        let file = folder.appendingPathComponent("\(scenario)-\(pictures)-\(title).png")
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: file)
     }
 }
