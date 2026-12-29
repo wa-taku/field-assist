@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,10 @@ import '../call/still.dart';
 import '../core/api_client.dart';
 import '../l10n/strings.dart';
 import 'errors.dart';
+import 'theme.dart';
+
+/// 映像の長い辺がこれより短いと、銘板などの細かい文字を読み違えやすい。
+const _coarse = 960;
 
 /// 映像の1枚について、AIに質問する。答えは、質問した支援者だけに見える。
 class AskSheet extends StatefulWidget {
@@ -223,6 +228,10 @@ class _AskSheetState extends State<AskSheet> {
       children: [
         // 質問した後に、動かさなくても答えが見えるよう、上に出す
         if (_asked.isNotEmpty) ...[_answerCard(strings, theme, quiet), const SizedBox(height: 16)],
+        if (_still case final still? when max(still.width, still.height) < _coarse) ...[
+          Text(strings.coarsePicture, style: TextStyle(color: liveColorOn(theme.brightness))),
+          const SizedBox(height: 8),
+        ],
         Text(strings.askHint, style: quiet),
         const SizedBox(height: 8),
         Wrap(

@@ -184,6 +184,7 @@
     }
   },
   "askAi": "Ask AI",
+  "coarsePicture": "The video is arriving in low detail, so small text is easily misread. Ask them to move closer, then capture again.",
   "askHint": "The part you see in the frame is sent to the AI. Pinch to zoom in on what matters. The other person is told that you sent it.",
   "askModel": "Read the model and serial number",
   "askGauge": "Read the gauge",

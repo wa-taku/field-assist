@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' show VideoTrack, VideoTrackRenderer;
-import 'package:livekit_client/livekit_client.dart' as lk show VideoViewFit;
+import 'package:livekit_client/livekit_client.dart'
+    as lk
+    show AdaptiveStreamPixelDensity, VideoViewFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -332,10 +334,13 @@ class _Message extends StatelessWidget {
 }
 
 class _Video extends StatelessWidget {
-  const _Video({required this.track, this.zoomable = false});
+  const _Video({required this.track, this.zoomable = false, this.detailed = false});
 
   final VideoTrack? track;
   final bool zoomable;
+
+  /// 画面が小さくても、細かい映像を受け取る。
+  final bool detailed;
 
   @override
   Widget build(BuildContext context) {
@@ -350,6 +355,9 @@ class _Video extends StatelessWidget {
       track,
       key: ValueKey(track.sid ?? track.hashCode),
       fit: lk.VideoViewFit.contain,
+      adaptiveStreamPixelDensity: detailed
+          ? const lk.AdaptiveStreamPixelDensity.fixed(3)
+          : lk.AdaptiveStreamPixelDensity.auto,
     );
     return ColoredBox(
       color: Colors.black,
@@ -385,6 +393,8 @@ class _CallBody extends StatelessWidget {
           _Video(
             track: call.isBroadcaster ? call.localVideo : call.remoteVideo,
             zoomable: !call.isBroadcaster,
+            // 届く映像は表示の大きさに合わせて粗くなり、AIが文字を読み違える
+            detailed: call.canAsk,
           ),
           if (preview != null)
             Positioned(right: 12, top: 12, child: _CompactPreview(display: preview!)),

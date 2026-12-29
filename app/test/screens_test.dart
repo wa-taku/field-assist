@@ -746,6 +746,24 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byType(InteractiveViewer), findsOneWidget);
+    expect(find.textContaining('映像が粗く'), findsNothing);
+  });
+
+  testWidgets('粗い映像では、読み違えやすいことを知らせる', (tester) async {
+    final still = (await tester.runAsync(() async {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(const Color(0xFF808080), BlendMode.src);
+      return recorder.endRecording().toImage(640, 360);
+    }))!;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: AskSheet(capture: () async => still.clone(), ask: (_, _) => const Stream.empty()),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('映像が粗く'), findsOneWidget);
   });
 
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる
