@@ -103,8 +103,12 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
     final detail = _detail, error = _error;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          detail == null ? strings.history : dateTimeLabel(context, detail.item.startedAt),
+        // 日時は、狭い画面でも省かずに出す
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            detail == null ? strings.history : dateTimeLabel(context, detail.item.startedAt),
+          ),
         ),
         actions: [
           if (detail != null && detail.item.mine)

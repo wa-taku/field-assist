@@ -20,7 +20,8 @@ class CaptionPanel extends StatelessWidget {
           call.translation == TranslationStatus.on ||
           call.translation == TranslationStatus.preparing;
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(24),
           child: Text(
             translating ? Strings.of(context).captionsEmpty : '',
@@ -104,7 +105,11 @@ class CaptionTile extends StatelessWidget {
       margin: EdgeInsets.only(bottom: 10, left: mine ? 48 : 0, right: mine ? 0 : 24),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
-        color: mine ? scheme.primaryContainer.withValues(alpha: 0.35) : scheme.surfaceContainerHigh,
+        color: mine
+            ? scheme.primaryContainer.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.35 : 0.2,
+              )
+            : scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(

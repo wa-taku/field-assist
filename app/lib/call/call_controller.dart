@@ -141,6 +141,10 @@ class CallController extends ChangeNotifier {
   bool _pressed = false;
   bool _translate = true;
   bool _disposed = false;
+  final _closed = Completer<void>();
+
+  /// 相手と話したことがある。
+  bool _talked = false;
   Retention _retention = const Retention();
   CallContext _about = const CallContext();
   bool _portrait = false;
@@ -216,6 +220,17 @@ class CallController extends ChangeNotifier {
       _ => TranslationStatus.preparing,
     };
   }
+
+  /// カメラとマイクを手放し終えたとき。同じ端末で、次の通話を始められる。
+  Future<void> get closed => _closed.future;
+
+  /// 終わった通話の録画か字幕を、履歴で見られるか。
+  ///
+  /// 途中で抜けた支援者には、配信が終わるまで出ないので、案内しない。
+  bool get isInHistory =>
+      _talked &&
+      (_retention.recording || _retention.captions) &&
+      (_endReason == EndReason.broadcastEnded || (isBroadcaster && _endReason == EndReason.hungUp));
 
   /// 字幕を残す配信か。
   bool get keepsCaptions => _retention.captions;
@@ -379,6 +394,7 @@ class CallController extends ChangeNotifier {
   }
 
   void _tellHold() {
+    if (_phase == CallPhase.reconnecting) return; // つながったときに、あらためて伝える
     final sent = _room?.localParticipant?.publishData(
       utf8.encode(isOnHold ? 'on' : 'off'),
       reliable: true,
@@ -613,8 +629,12 @@ class CallController extends ChangeNotifier {
     _held.keys.toList().forEach(_release);
     _asked?.cancel();
     if (reason == EndReason.hungUp) _reportEnd();
-    await _closeRoom(room, events);
-    await _closeDevices();
+    try {
+      await _closeRoom(room, events);
+      await _closeDevices();
+    } finally {
+      _closed.complete();
+    }
   }
 
   void _reportEnd() {
@@ -755,6 +775,7 @@ class CallController extends ChangeNotifier {
       _recordingCheck?.cancel();
     } else if (_talkingSince == null) {
       _talkingSince = DateTime.now();
+      _talked = true;
       if (_retention.recording) _recordingCheck = Timer(_recordingPatience, _notify);
     }
     _syncTracks(room);

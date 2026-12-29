@@ -8,10 +8,16 @@ Color liveColorOn(Brightness brightness) =>
     brightness == Brightness.dark ? const Color(0xFFFFB08A) : liveColor;
 
 ThemeData appTheme(Brightness brightness) {
-  final scheme = ColorScheme.fromSeed(
+  final colors = ColorScheme.fromSeed(
     seedColor: const Color(0xFF0B5C6B),
     brightness: brightness,
     dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+  );
+  // 選んだ項目の文字は、そのままだと薄く、屋外で読みにくい
+  final scheme = colors.copyWith(
+    onSecondaryContainer: brightness == Brightness.dark
+        ? const Color(0xFFDCEFF6)
+        : const Color(0xFF1F363C),
   );
   // 手袋をしたままでも押せるように、ボタンを大きくする
   const buttonSize = Size(64, 56);

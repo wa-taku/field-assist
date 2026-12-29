@@ -1,16 +1,22 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show MediaStreamTrack;
 import 'package:path_provider/path_provider.dart';
 
-/// 映像のいまの1枚を、画像ファイルの形で取り出す。
-Future<Uint8List> captureFrame(MediaStreamTrack track) async {
+/// 映像のいまの1枚を取り出す。
+Future<ui.Image> captureFrame(MediaStreamTrack track) async {
+  final Uint8List file;
   try {
-    return (await track.captureFrame()).asUint8List();
+    file = (await track.captureFrame()).asUint8List();
   } finally {
     await _deleteCapturedFile();
   }
+  final codec = await ui.instantiateImageCodec(file);
+  final image = (await codec.getNextFrame()).image;
+  codec.dispose();
+  return image;
 }
 
 /// 映像の部品（flutter_webrtc）は、取り出した1枚を一時ファイルに書いたまま残す。端末に残さないよう消す。

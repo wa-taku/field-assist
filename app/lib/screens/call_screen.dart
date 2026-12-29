@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCVideoRenderer;
 import 'package:livekit_client/livekit_client.dart' show VideoTrack, VideoTrackRenderer;
 import 'package:livekit_client/livekit_client.dart'
     as lk
@@ -23,6 +25,7 @@ import '../l10n/strings.dart';
 import 'ask_sheet.dart';
 import 'call_context.dart';
 import 'caption_panel.dart';
+import 'history_screen.dart';
 import 'retention.dart';
 import 'theme.dart';
 
@@ -43,7 +46,8 @@ class CallScreen extends StatefulWidget {
 
 class _CallScreenState extends State<CallScreen> {
   late final _preview = widget.settings.showCompactPreview ? PreviewDisplay() : null;
-  late final _call = CallController(
+  late CallController _call = _newCall();
+  CallController _newCall() => CallController(
     api: widget.settings.api,
     me: widget.settings.userId!,
     language: widget.settings.language,
@@ -57,7 +61,7 @@ class _CallScreenState extends State<CallScreen> {
     pushToTalk: widget.settings.pushToTalk,
     holdMicWhilePlaying: widget.settings.holdMicWhilePlaying,
     broadcastId: widget.broadcast?.id,
-  );
+  )..addListener(_onCallChanged);
   bool _denied = false;
   ModalRoute<void>? _askRoute;
 
@@ -78,11 +82,9 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void initState() {
     super.initState();
-    _call.addListener(_closeAskWhenEnded);
     unawaited(_keepScreenOn(true));
     _lifecycle;
-    _call.addListener(_keepInBackground);
-    _holds = watchHold().listen(_call.setOnHold);
+    _holds = watchHold().listen((onHold) => _call.setOnHold(onHold));
     unawaited(_prepare());
     // 起動したときに通信できなかった場合に備え、選べる場面を取り直す
     if (_call.isBroadcaster) unawaited(widget.settings.refreshServerInfo());
@@ -97,6 +99,21 @@ class _CallScreenState extends State<CallScreen> {
     _call.dispose();
     _preview?.dispose();
     super.dispose();
+  }
+
+  void _onCallChanged() {
+    _closeAskWhenEnded();
+    _keepInBackground();
+  }
+
+  /// つながらなかった通話を、同じ画面でやり直す。配信する側は、始める前の確認に戻る。
+  Future<void> _again() async {
+    final before = _call;
+    setState(() => _call = _newCall());
+    // 前の通話が手放す前に開くと、カメラやマイクを使えない
+    await before.closed.timeout(const Duration(seconds: 5), onTimeout: () {});
+    before.dispose();
+    if (mounted) await _prepare();
   }
 
   /// 通話をつないでいる間は、画面を消しても続くようにする。
@@ -139,19 +156,26 @@ class _CallScreenState extends State<CallScreen> {
     if (_call.isBroadcaster && _call.phase == CallPhase.talking) {
       final end = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Text(strings.endBroadcastTitle),
-          content: Text(strings.endBroadcastBody),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(strings.keepGoing),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(strings.hangUp),
-            ),
-          ],
+        builder: (context) => Theme(
+          data: appTheme(Brightness.dark),
+          child: AlertDialog(
+            title: Text(strings.endBroadcastTitle),
+            content: Text(strings.endBroadcastBody),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: Text(strings.keepGoing),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _hangUpColor,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(strings.hangUp),
+              ),
+            ],
+          ),
         ),
       );
       if (end != true || !mounted) return;
@@ -218,7 +242,7 @@ class _CallScreenState extends State<CallScreen> {
                         busy: true,
                       ),
                       CallPhase.ended => _ended(context),
-                      _ => _CallBody(
+                      _ => CallBody(
                         call: _call,
                         preview: _preview,
                         broadcasterName: widget.broadcast?.broadcasterName,
@@ -247,32 +271,19 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Widget _ended(BuildContext context) {
-    final strings = Strings.of(context), reason = _call.endReason!;
-    return _Message(
-      title: switch (reason) {
-        EndReason.hungUp => strings.endedHungUp,
-        EndReason.broadcastEnded => strings.endedBroadcast,
-        EndReason.busy => strings.endedBusy,
-        EndReason.translationFull => strings.endedFull,
-        EndReason.openedElsewhere => strings.endedElsewhere,
-        EndReason.connectionLost => strings.endedLost,
-        EndReason.signInRequired => strings.endedSignIn,
-        EndReason.recordingUnavailable => strings.endedNoStorage,
+    final reason = _call.endReason!;
+    return CallEnded(
+      reason: reason,
+      inHistory: _call.isInHistory,
+      onRetry: _again,
+      onHistory: () => Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => HistoryScreen(settings: widget.settings)),
+      ),
+      onBack: () {
+        if (reason != EndReason.signInRequired) return _leave();
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        unawaited(widget.settings.signOut());
       },
-      body: reason == EndReason.translationFull ? strings.endedFullHint : null,
-      actions: [
-        FilledButton(
-          onPressed: () {
-            if (reason == EndReason.signInRequired) {
-              Navigator.of(context).popUntil((route) => route.isFirst);
-              unawaited(widget.settings.signOut());
-            } else {
-              _leave();
-            }
-          },
-          child: Text(strings.back),
-        ),
-      ],
     );
   }
 
@@ -341,6 +352,57 @@ class _CallScreenState extends State<CallScreen> {
   }
 }
 
+/// 通話を終えるボタンの色。
+const _hangUpColor = Color(0xFFB3261E);
+
+/// 通話が終わった理由と、次にできること。
+class CallEnded extends StatelessWidget {
+  const CallEnded({
+    super.key,
+    required this.reason,
+    required this.inHistory,
+    required this.onRetry,
+    required this.onHistory,
+    required this.onBack,
+  });
+
+  final EndReason reason;
+
+  /// 録画か字幕を、履歴で見られる。
+  final bool inHistory;
+  final VoidCallback onRetry;
+  final VoidCallback onHistory;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context);
+    final (title, hint, canRetry) = switch (reason) {
+      EndReason.hungUp => (strings.endedHungUp, null, false),
+      EndReason.broadcastEnded => (strings.endedBroadcast, null, false),
+      EndReason.busy => (strings.endedBusy, null, false),
+      EndReason.translationFull => (strings.endedFull, strings.endedFullHint, true),
+      EndReason.openedElsewhere => (strings.endedElsewhere, null, false),
+      EndReason.connectionLost => (strings.endedLost, strings.endedLostHint, true),
+      EndReason.signInRequired => (strings.endedSignIn, null, false),
+      EndReason.recordingUnavailable => (strings.endedNoStorage, null, true),
+    };
+    return _Message(
+      title: title,
+      body: hint ?? (inHistory ? strings.endedKept : null),
+      actions: [
+        if (canRetry) ...[
+          FilledButton(onPressed: onRetry, child: Text(strings.retry)),
+          OutlinedButton(onPressed: onBack, child: Text(strings.back)),
+        ] else ...[
+          FilledButton(onPressed: onBack, child: Text(strings.back)),
+          if (inHistory) OutlinedButton(onPressed: onHistory, child: Text(strings.openHistory)),
+        ],
+      ],
+    );
+  }
+}
+
 class _Message extends StatelessWidget {
   const _Message({required this.title, this.body, this.actions = const [], this.busy = false});
 
@@ -377,6 +439,7 @@ class _Video extends StatelessWidget {
     this.onHold = false,
     this.taken = false,
     this.detailed = false,
+    this.onShape,
   });
 
   final VideoTrack? track;
@@ -390,6 +453,9 @@ class _Video extends StatelessWidget {
 
   /// 画面が小さくても、細かい映像を受け取る。
   final bool detailed;
+
+  /// 映像の縦横比（幅÷高さ）が分かったとき。
+  final ValueChanged<double>? onShape;
 
   @override
   Widget build(BuildContext context) {
@@ -413,13 +479,11 @@ class _Video extends StatelessWidget {
         ),
       );
     }
-    final video = VideoTrackRenderer(
-      track,
+    final video = _TrackView(
       key: ValueKey(track.sid ?? track.hashCode),
-      fit: lk.VideoViewFit.contain,
-      adaptiveStreamPixelDensity: detailed
-          ? const lk.AdaptiveStreamPixelDensity.fixed(3)
-          : lk.AdaptiveStreamPixelDensity.auto,
+      track: track,
+      detailed: detailed,
+      onShape: onShape,
     );
     return ColoredBox(
       color: Colors.black,
@@ -431,8 +495,61 @@ class _Video extends StatelessWidget {
   }
 }
 
-class _CallBody extends StatelessWidget {
-  const _CallBody({
+/// 1本の映像。届いている映像の縦横比を伝える。
+class _TrackView extends StatefulWidget {
+  const _TrackView({super.key, required this.track, required this.detailed, this.onShape});
+
+  final VideoTrack track;
+  final bool detailed;
+  final ValueChanged<double>? onShape;
+
+  @override
+  State<_TrackView> createState() => _TrackViewState();
+}
+
+class _TrackViewState extends State<_TrackView> {
+  final _renderer = RTCVideoRenderer();
+  late final Future<void> _ready = _renderer.initialize();
+
+  @override
+  void initState() {
+    super.initState();
+    _renderer.addListener(_onShape);
+  }
+
+  @override
+  void dispose() {
+    _renderer.removeListener(_onShape);
+    unawaited(_ready.then((_) => _renderer.dispose()));
+    super.dispose();
+  }
+
+  /// 送る側が伝える大きさは、スマートフォンの向きを含まないので、届いた映像で判断する。
+  void _onShape() {
+    final value = _renderer.value;
+    if (value.width > 0 && value.height > 0) widget.onShape?.call(value.aspectRatio);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: _ready,
+    builder: (context, ready) => ready.connectionState != ConnectionState.done
+        ? const SizedBox.shrink()
+        : VideoTrackRenderer(
+            widget.track,
+            cachedRenderer: _renderer,
+            fit: lk.VideoViewFit.contain,
+            adaptiveStreamPixelDensity: widget.detailed
+                ? const lk.AdaptiveStreamPixelDensity.fixed(3)
+                : lk.AdaptiveStreamPixelDensity.auto,
+          ),
+  );
+}
+
+/// 通話中の画面。支援者を待っている間と、つなぎ直している間も含む。
+class CallBody extends StatefulWidget {
+  const CallBody({
+    super.key,
     required this.call,
     required this.preview,
     required this.broadcasterName,
@@ -447,8 +564,23 @@ class _CallBody extends StatelessWidget {
   final ValueChanged<BuildContext> onAsk;
 
   @override
+  State<CallBody> createState() => _CallBodyState();
+}
+
+class _CallBodyState extends State<CallBody> {
+  /// 映像の縦横比。映像が止まっている間も、画面が動かないように覚えておく。
+  double? _shape;
+
+  /// 縦長の画面での、映像の高さ。横長の映像では、上下の黒い余白を減らして字幕を広くする。
+  double _videoHeight(BoxConstraints screen) {
+    final most = screen.maxHeight * 0.45, shape = _shape;
+    return shape == null ? most : (screen.maxWidth / shape).clamp(screen.maxHeight * 0.3, most);
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final CallBody(:call, :preview, :broadcasterName, :onHangUp, :onAsk) = widget;
       final video = Stack(
         fit: StackFit.expand,
         children: [
@@ -459,42 +591,98 @@ class _CallBody extends StatelessWidget {
             taken: call.isCameraTaken,
             // 届く映像は表示の大きさに合わせて粗くなり、AIが文字を読み違える
             detailed: call.canAsk,
+            onShape: (shape) {
+              if (mounted && shape != _shape) setState(() => _shape = shape);
+            },
           ),
           if (preview != null)
-            Positioned(right: 12, top: 12, child: _CompactPreview(display: preview!)),
+            Positioned(right: 12, top: 12, child: _CompactPreview(display: preview)),
+          if (call.wasAsked)
+            const Positioned(left: 12, right: 12, bottom: 12, child: _PictureSent()),
         ],
       );
-      final header = _Header(call: call, broadcasterName: broadcasterName);
-      final hold = call.isOnHold || call.isPeerOnHold ? HoldNotice(call: call) : null;
-      final captions = Expanded(
-        child: call.phase == CallPhase.waiting
-            ? _Waiting(isBroadcaster: call.isBroadcaster)
-            : CaptionPanel(call: call),
-      );
-      final controls = _Controls(call: call, onHangUp: onHangUp, onAsk: onAsk);
-      if (constraints.maxWidth > constraints.maxHeight) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: video),
-            SizedBox(
-              width: (constraints.maxWidth * 0.36).clamp(320, 520),
-              child: Column(children: [header, ?hold, captions, controls]),
-            ),
-          ],
-        );
-      }
-      return Column(
+      Widget panel({double? videoHeight}) => CustomMultiChildLayout(
+        delegate: _CallLayout(videoHeight),
         children: [
-          header,
-          ?hold,
-          SizedBox(height: constraints.maxHeight * 0.45, child: video),
-          captions,
-          controls,
+          LayoutId(
+            id: _Part.top,
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                children: [
+                  _Header(call: call, broadcasterName: broadcasterName),
+                  if (call.isOnHold || call.isPeerOnHold) HoldNotice(call: call),
+                ],
+              ),
+            ),
+          ),
+          if (videoHeight != null) LayoutId(id: _Part.video, child: video),
+          LayoutId(
+            id: _Part.captions,
+            child: call.phase == CallPhase.waiting
+                ? _Waiting(isBroadcaster: call.isBroadcaster)
+                : CaptionPanel(call: call),
+          ),
+          LayoutId(
+            id: _Part.controls,
+            child: SingleChildScrollView(
+              primary: false,
+              child: _Controls(call: call, onHangUp: onHangUp, onAsk: onAsk),
+            ),
+          ),
+        ],
+      );
+      if (constraints.maxWidth <= constraints.maxHeight) {
+        return panel(videoHeight: _videoHeight(constraints));
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: video),
+          SizedBox(width: (constraints.maxWidth * 0.36).clamp(320, 520), child: panel()),
         ],
       );
     },
   );
+}
+
+enum _Part { top, video, captions, controls }
+
+/// 上から、相手や翻訳の状態、映像、字幕、操作のボタンを並べる。
+///
+/// 狭い画面や大きな文字でも、ボタンは必ず見えるようにし、残りをほかで分ける。
+class _CallLayout extends MultiChildLayoutDelegate {
+  _CallLayout(this.videoHeight);
+
+  /// 映像に使いたい高さ。横長の画面では、映像を左に置くのでnull。
+  final double? videoHeight;
+
+  @override
+  void performLayout(Size size) {
+    double place(_Part part, double y, {double? height, double most = double.infinity}) {
+      final placed = layoutChild(
+        part,
+        BoxConstraints(
+          minWidth: size.width,
+          maxWidth: size.width,
+          minHeight: height ?? 0,
+          maxHeight: height ?? most,
+        ),
+      );
+      positionChild(part, Offset(0, y));
+      return y + placed.height;
+    }
+
+    final rest = size.height - place(_Part.controls, 0, most: size.height * 0.7);
+    positionChild(_Part.controls, Offset(0, rest));
+    final wanted = videoHeight;
+    var y = place(_Part.top, 0, most: rest * (wanted == null ? 0.8 : 0.5));
+    if (wanted != null) y = place(_Part.video, y, height: min(wanted, (rest - y) * 0.7));
+    place(_Part.captions, y, height: rest - y);
+  }
+
+  @override
+  bool shouldRelayout(_CallLayout old) => old.videoHeight != videoHeight;
 }
 
 class _Header extends StatelessWidget {
@@ -536,7 +724,14 @@ class _Header extends StatelessWidget {
           Row(
             spacing: 8,
             children: [
-              if (call.isBroadcaster) const _LiveBadge(),
+              // 大きな文字でも、相手の名前の場所を残す
+              if (call.isBroadcaster)
+                Flexible(
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: const _LiveBadge(),
+                  ),
+                ),
               Expanded(
                 child: Text(
                   title,
@@ -553,7 +748,11 @@ class _Header extends StatelessWidget {
                   color: theme.colorScheme.primary,
                   semanticLabel: strings.peerSpeaking,
                 ),
-              if (call.talkingSince case final since?) _Elapsed(since: since),
+              if (call.talkingSince case final since?)
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.3,
+                  child: _Elapsed(since: since),
+                ),
             ],
           ),
           if (label != null)
@@ -564,14 +763,6 @@ class _Header extends StatelessWidget {
               ),
             ),
           _RecordLine(call: call),
-          if (call.wasAsked)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                strings.pictureSentToAi,
-                style: theme.textTheme.bodyMedium?.copyWith(color: liveColorOn(Brightness.dark)),
-              ),
-            ),
           if (active && call.isFakeTranslation)
             Text(
               strings.fakeTranslation,
@@ -581,6 +772,32 @@ class _Header extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 支援者がAIに画像を送ったことの知らせ。映像が動かないように、映像の上に重ねて出す。
+class _PictureSent extends StatelessWidget {
+  const _PictureSent();
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.bottomCenter,
+    child: Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.75),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          Strings.of(context).pictureSentToAi,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyMedium
+              ?.copyWith(color: liveColorOn(Brightness.dark)),
+        ),
+      ),
+    ),
+  );
 }
 
 /// 自分か相手が電話などに出ていて、話せないことの知らせ。
@@ -700,6 +917,8 @@ class _LiveBadge extends StatelessWidget {
     decoration: BoxDecoration(color: liveColor, borderRadius: BorderRadius.circular(6)),
     child: Text(
       Strings.of(context).liveNow,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
     ),
   );
@@ -750,7 +969,8 @@ class _Waiting extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = Strings.of(context);
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
+        primary: false,
         padding: const EdgeInsets.all(24),
         child: Text(
           isBroadcaster ? strings.waitingForSupporterHint : strings.waitingForBroadcaster,
@@ -872,7 +1092,7 @@ class _Controls extends StatelessWidget {
               _RoundButton(
                 icon: Icons.call_end,
                 label: strings.hangUp,
-                background: const Color(0xFFB3261E),
+                background: _hangUpColor,
                 foreground: Colors.white,
                 onTap: onHangUp,
               ),
@@ -987,7 +1207,8 @@ class _TalkButton extends StatelessWidget {
         onPointerUp: (_) => call.pressToTalk(false),
         onPointerCancel: (_) => call.pressToTalk(false),
         child: Container(
-          height: 72,
+          constraints: const BoxConstraints(minHeight: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: talking ? scheme.primary : scheme.surfaceContainerHighest,
@@ -998,12 +1219,16 @@ class _TalkButton extends StatelessWidget {
             spacing: 10,
             children: [
               Icon(Icons.mic, color: talking ? scheme.onPrimary : scheme.onSurface),
-              Text(
-                talking ? strings.talkingNow : strings.holdToTalk,
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: talking ? scheme.onPrimary : scheme.onSurface,
+              Flexible(
+                child: Text(
+                  talking ? strings.talkingNow : strings.holdToTalk,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: talking ? scheme.onPrimary : scheme.onSurface,
+                  ),
                 ),
               ),
             ],

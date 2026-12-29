@@ -281,7 +281,7 @@ __attribute__((constructor)) static void start(void) {
     watchNetwork();
     watchTouches();
   });
-  for (NSString *order in @[ @"call.begin", @"call.end", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
+  for (NSString *order in @[ @"call.begin", @"call.end", @"call.end.slow", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,
                                     (__bridge CFStringRef)[@"assist." stringByAppendingString:order], NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);

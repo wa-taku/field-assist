@@ -12,14 +12,10 @@ import 'still_frame.dart' if (dart.library.js_interop) 'still_frame_web.dart';
 const _longEdge = 1280;
 
 /// 映像のいまの1枚を取り出す。
-Future<ui.Image> captureStill(VideoTrack track) async {
-  // 映像が止まっていると、次の1枚が来るまで返ってこない
-  final frame = await captureFrame(track.mediaStreamTrack).timeout(const Duration(seconds: 5));
-  final codec = await ui.instantiateImageCodec(frame);
-  final image = (await codec.getNextFrame()).image;
-  codec.dispose();
-  return image;
-}
+///
+/// 映像が止まっていると、次の1枚が来るまで返ってこないので、待つのは5秒までにする。
+Future<ui.Image> captureStill(VideoTrack track) =>
+    captureFrame(track.mediaStreamTrack).timeout(const Duration(seconds: 5));
 
 /// [area]（全体を0〜1とした範囲）を切り出して、JPEGにする。
 Future<Uint8List> encodeStill(ui.Image image, ui.Rect area) async {
