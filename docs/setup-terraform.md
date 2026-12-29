@@ -44,7 +44,7 @@
 1. stateの保存先を作ります。stateは、Terraformが作ったものの記録です。名前は小文字と数字で、Azure全体で重ならないものにします。
 
    ```sh
-   unzip remote-assist-translator-*.zip && cd remote-assist-translator-*/infra
+   unzip field-assist-*.zip && cd field-assist-*/infra
    ./state.sh examplestate
    export STATE_STORAGE_ACCOUNT=examplestate
    ```

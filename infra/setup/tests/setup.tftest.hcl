@@ -87,7 +87,7 @@ run "server_can_only_start_jobs" {
 
 run "only_main_branch_can_deploy" {
   assert {
-    condition     = azurerm_federated_identity_credential.github[0].subject == "repo:wa-taku@107201387/remote-assist-translator@1512706680:ref:refs/heads/main"
+    condition     = azurerm_federated_identity_credential.github[0].subject == "repo:wa-taku@107201387/field-assist@1512706680:ref:refs/heads/main"
     error_message = "mainブランチ以外からデプロイできる設定になっています"
   }
   assert {
