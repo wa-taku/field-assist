@@ -78,6 +78,11 @@ def voice_returned(seconds=23, slow=False):
 
 def do(order):
     match order:
+        case "Macを忙しくする":  # CPUの数より多く、普通の優先度で空回りさせる
+            for _ in range(6):
+                subprocess.Popen(["yes"], stdout=subprocess.DEVNULL)
+        case "Macを休ませる":
+            return run("pkill", "-x", "yes")
         case "回り込みを入れる":
             (folder / "echo").touch()
         case "回り込みを切る":

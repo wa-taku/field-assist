@@ -91,11 +91,15 @@ final class CallTests: XCTestCase {
     /// 裏にいる間に、短い電話がくり返しかかってくる。毎回、アプリに戻らなくても音声が戻るかを見る。
     func testRecall() throws { try recall(times: 8) }
 
-    private func recall(times: Int) throws {
+    /// 同じことを、わざとMacを忙しくして見る。裏のアプリは優先度が下がるので、CPUの順番が回りにくい。
+    func testBusy() throws { try recall(times: 8, busy: true) }
+
+    private func recall(times: Int, busy: Bool = false) throws {
         try startBroadcast()
         XCUIDevice.shared.press(.home)
         say("★ ホームに戻った")
         wait(5)
+        if busy { ask("Macを忙しくする") }
         for time in 1...times {
             signal("call.begin")
             say("★ \(time)回目の電話がかかってきた（アプリは裏）")
@@ -112,6 +116,7 @@ final class CallTests: XCTestCase {
         signal("call.end.slow")
         say("★ \(times + 1)回目の電話が切れた（アプリは裏のまま、音声装置が戻るのに15秒かかる）")
         ask("電話の後、遅れて音声が戻るかを見る")
+        if busy { ask("Macを休ませる") }
         wait(10)
         app.activate()
         say("★ アプリに戻った")

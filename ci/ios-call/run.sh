@@ -37,7 +37,7 @@ scenario() {
     --predicate 'process == "Runner" OR (process == "runningboardd" AND eventMessage CONTAINS "remoteAssist")' >"$out/$name-app.log" 2>&1 &
   local log=$!
   # シミュレーターが無視する「裏のアプリを止める」というOSの判断を、代わりに実行する
-  [ -n "${lifecycle:-}" ] && { sudo "$(command -v python)" -u lifecycle.py "$out/$name-app.log" >"$out/$name-os.log" 2>&1 & os=$!; }
+  [ -n "${lifecycle:-}" ] && { sudo "$(command -v python)" -u lifecycle.py "$out/$name-app.log" "$lifecycle" >"$out/$name-os.log" 2>&1 & os=$!; }
   sleep 3
   # TEST_RUNNER_ を付けた値は試験に、続けて APP_ を付けた値はアプリに渡る
   env TEST_RUNNER_SCENARIO="$name" TEST_RUNNER_OUTPUT="$out" \
@@ -48,6 +48,7 @@ scenario() {
   echo "結果: $(grep -oE "TEST EXECUTE (SUCCEEDED|FAILED)" "$out/$name-test.log")"
   sleep 4
   kill $peer $host $log $moved 2>/dev/null
+  pkill -x yes
   [ -n "$os" ] && sudo pkill -f lifecycle.py
   SwitchAudioSource -t input -s "BlackHole 2ch" >/dev/null
   SwitchAudioSource -t output -s "BlackHole 16ch" >/dev/null
@@ -63,6 +64,7 @@ scenario() {
     [ -n "$os" ] && grep -E "^[0-9:]{8}" "$out/$name-os.log" | sed 's/^\([0-9:]*\) /\1 [OS] /'
     grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
     first=$(head -1 "$out/$name-steps.log" | cut -d' ' -f1)
+    awk -v first="${first:-99}" '$1 >= first {print $1, "[Mac] CPUの空き", $2}' "$out/cpu.log"
     awk -v first="${first:-99}" '$1 >= first' "$out/audio.log" | sed 's/^\([0-9:]*\) /\1 [音] /'
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
@@ -71,7 +73,11 @@ scenario() {
   for _ in $(seq 60); do pgrep -x spindump >/dev/null || break; sleep 1; done
   for stack in "$out/$name"-stack-*; do
     # アプリと、アプリが返事を待つことのあるOSの処理だけを出す
-    [ -e "$stack" ] && { echo "--- アプリの中: $stack"; sudo awk '/^Process: /{on = /(Runner|runningboardd|coreaudiod|audiomxd|SpringBoard|diskimagesiod) \[/} on' "$stack" | cut -c1-200 | head -3000; }
+    [ -e "$stack" ] || continue
+    echo "--- アプリの中: $stack"
+    sudo grep -E "^(Duration|Active cpus|Total CPU Time):" "$stack"
+    sudo awk '/^Process: /{p = $2} /^CPU Time: /{gsub(/[<s]/, "", $3); used[p] += $3} END {for (p in used) print used[p] "秒", p}' "$stack" | sort -rn | head -8
+    sudo awk '/^Process: /{on = /^Process: +(Runner|runningboardd|SpringBoard) /} on' "$stack" | cut -c1-200 | head -1500
   done
   # 映像がほとんど動かない不具合は、画面の言葉を見るだけでは分からない
   if grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
@@ -109,7 +115,10 @@ failed=0
 : >"$out/audio.log"
 python -u audio.py "$out" usual >>"$out/audio.log" 2>&1 &
 audio=$!
-trap 'kill $audio 2>/dev/null' EXIT
+# 5秒ごとの、CPUの空き。混んでいると、裏のアプリは優先度が低いので動けなくなる
+TZ=UTC top -l 0 -s 5 -n 0 | awk '/^20[0-9][0-9]\// {now = $2} /^CPU usage/ {print now, $7; fflush()}' >"$out/cpu.log" &
+cpu=$!
+trap 'kill $audio $cpu 2>/dev/null; pkill -x top' EXIT
 
 for scene in $scenes; do
   case $scene in
@@ -119,6 +128,8 @@ for scene in $scenes; do
     phone) try phone testPhone watch engine ;;             # 通話中に電話がかかってくる
     recall) lifecycle=1 try recall testRecall watch engine ;; # 裏にいる間に、短い電話がくり返しかかってくる
     recalls) lifecycle=1 try recalls testRecalls watch engine ;; # 同じことを30回
+    busy) lifecycle=1 try busy testBusy watch engine ;;      # 同じことを、わざとMacを忙しくして
+    lifted) lifecycle=lift try lifted testBusy watch engine ;; # さらに、OSの処理だけは実機のように優先する
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み

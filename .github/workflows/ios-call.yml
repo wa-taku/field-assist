@@ -54,6 +54,10 @@ jobs:
           brew install --quiet --cask blackhole-2ch blackhole-16ch blackhole-64ch
           wait $!
 
+      # ファイル検索の索引作りがCPUを使い切ると、優先度の低い裏のアプリが、何十秒も動けなくなる
+      - name: 検索の索引作りを止める
+        run: sudo mdutil -a -i off
+
       # シミュレーターのマイクとスピーカーを、仮想の音声装置につなぐ
       - name: 音声装置を用意する
         run: |
