@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:remote_assist/call/audio_policy.dart';
+import 'package:remote_assist/call/call_controller.dart' show EndReason;
 import 'package:remote_assist/call/caption.dart';
 import 'package:remote_assist/call/still.dart';
 import 'package:remote_assist/core/api_client.dart';
@@ -896,6 +897,38 @@ void main() {
     expect(find.textContaining('映像が粗く'), findsOneWidget);
   });
 
+  testWidgets('終わった理由に合わせて、やり直しか履歴を選べる', (tester) async {
+    final pressed = <String>[];
+    Future<void> show(EndReason reason, {bool inHistory = false}) => tester.pumpWidget(
+      app(
+        Scaffold(
+          body: CallEnded(
+            reason: reason,
+            inHistory: inHistory,
+            onRetry: () => pressed.add('retry'),
+            onHistory: () => pressed.add('history'),
+            onBack: () => pressed.add('back'),
+          ),
+        ),
+      ),
+    );
+    await show(EndReason.connectionLost);
+    expect(find.textContaining('Wi-Fi'), findsOneWidget);
+    await tester.tap(find.text('もう一度試す'));
+    await tester.tap(find.text('戻る'));
+
+    await show(EndReason.hungUp, inHistory: true);
+    expect(find.text('もう一度試す'), findsNothing);
+    await tester.tap(find.text('履歴を見る'));
+    expect(pressed, ['retry', 'back', 'history']);
+
+    // 残していない通話や、やり直しても変わらない理由では、戻るだけ
+    for (final reason in [EndReason.hungUp, EndReason.busy, EndReason.openedElsewhere]) {
+      await show(reason);
+      expect(find.byWidgetPredicate((w) => w is ButtonStyleButton), findsOneWidget);
+    }
+  });
+
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる
   for (final language in const ['ja', 'en', 'zh', 'pt-BR']) {
     for (final (size, scale) in [
@@ -947,6 +980,16 @@ void main() {
               ask: (_, _) => const Stream.empty(),
             ),
           ),
+          for (final reason in EndReason.values)
+            Scaffold(
+              body: CallEnded(
+                reason: reason,
+                inHistory: true,
+                onRetry: () {},
+                onHistory: () {},
+                onBack: () {},
+              ),
+            ),
           HomeScreen(settings: s),
           SettingsScreen(settings: s),
           SignInScreen(settings: s),

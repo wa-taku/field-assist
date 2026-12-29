@@ -20,7 +20,8 @@ class CaptionPanel extends StatelessWidget {
           call.translation == TranslationStatus.on ||
           call.translation == TranslationStatus.preparing;
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(24),
           child: Text(
             translating ? Strings.of(context).captionsEmpty : '',
@@ -29,33 +30,47 @@ class CaptionPanel extends StatelessWidget {
         ),
       );
     }
-    return ListView.builder(
-      reverse: true, // 新しい字幕が、いつも見える位置に来る
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      itemCount: items.length,
-      itemBuilder: (context, i) {
-        final caption = items[items.length - 1 - i];
-        final mine = caption.speaker == call.me;
-        // 幅は文の長さに合わせ、左右に寄せて、どちらの発言かを見分けられるようにする
-        return Align(
-          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-          child: CaptionTile(
-            caption: caption,
-            mine: mine,
-            // 1対1では誰の発言か明らかなので、3人以上のときだけ名前を出す
-            speakerName: !mine && call.peers.length > 1 ? call.nameOf(caption.speaker) : null,
-          ),
-        );
-      },
+    // 相手が1人だけなら、誰の発言かは明らか。支援者が替わったときは、前の人の字幕も残っている
+    final others = {...call.peers.map((p) => p.identity), ...items.map((c) => c.speaker)}
+      ..remove(call.me);
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView.builder(
+        reverse: true, // 新しい字幕が、いつも見える位置に来る
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+        itemCount: items.length,
+        itemBuilder: (context, i) {
+          final caption = items[items.length - 1 - i];
+          final mine = caption.speaker == call.me;
+          // 幅は文の長さに合わせ、左右に寄せて、どちらの発言かを見分けられるようにする
+          return Align(
+            alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+            child: CaptionTile(
+              caption: caption,
+              mine: mine,
+              compact: constraints.maxHeight < 200,
+              speakerName: !mine && others.length > 1 ? call.nameOf(caption.speaker) : null,
+            ),
+          );
+        },
+      ),
     );
   }
 }
 
 class CaptionTile extends StatelessWidget {
-  const CaptionTile({super.key, required this.caption, required this.mine, this.speakerName});
+  const CaptionTile({
+    super.key,
+    required this.caption,
+    required this.mine,
+    this.compact = false,
+    this.speakerName,
+  });
 
   final Caption caption;
   final bool mine;
+
+  /// 場所が狭いとき。下から見えるので、自分が読む文を最後に置き、読まない言語の文は1行にする。
+  final bool compact;
   final String? speakerName;
 
   @override
@@ -65,18 +80,19 @@ class CaptionTile extends StatelessWidget {
     TextDirection direction(String language) =>
         languages[language]?.rtl ?? false ? TextDirection.rtl : TextDirection.ltr;
     TextAlign align(String language) =>
-        mine || direction(language) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
+        direction(language) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
     // 自分が読む言語の文を大きく出す。相手の発言なら訳、自分の発言なら聞き取られた原文
     final translation = caption.translation.isEmpty
         ? Text(
             caption.missed ? strings.notTranslated : strings.translating,
-            textAlign: mine ? TextAlign.right : TextAlign.left,
             style: theme.textTheme.bodyMedium?.copyWith(
               color: caption.missed ? liveColorOn(theme.brightness) : scheme.onSurfaceVariant,
             ),
           )
         : Text(
             caption.translation,
+            maxLines: compact && mine ? 1 : null,
+            overflow: compact && mine ? TextOverflow.ellipsis : null,
             textAlign: align(caption.language),
             textDirection: direction(caption.language),
             style:
@@ -92,6 +108,8 @@ class CaptionTile extends StatelessWidget {
         ? null
         : Text(
             caption.source,
+            maxLines: compact && !mine ? 1 : null,
+            overflow: compact && !mine ? TextOverflow.ellipsis : null,
             textAlign: align(caption.sourceLanguage),
             textDirection: direction(caption.sourceLanguage),
             style:
@@ -100,15 +118,35 @@ class CaptionTile extends StatelessWidget {
                         : theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant))
                     ?.copyWith(locale: textLocale(caption.sourceLanguage)),
           );
+    final sentences = mine ? [?source, translation] : [translation, ?source];
+    final terms = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final term in caption.terms)
+            _TermCard(
+              term: term,
+              sourceLanguage: caption.sourceLanguage,
+              language: caption.language,
+            ),
+        ],
+      ),
+    );
     return Container(
       margin: EdgeInsets.only(bottom: 10, left: mine ? 48 : 0, right: mine ? 0 : 24),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
-        color: mine ? scheme.primaryContainer.withValues(alpha: 0.35) : scheme.surfaceContainerHigh,
+        color: mine
+            ? scheme.primaryContainer.withValues(
+                alpha: theme.brightness == Brightness.dark ? 0.35 : 0.2,
+              )
+            : scheme.surfaceContainerHigh,
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
-        crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
           if (mine || speakerName != null)
@@ -116,24 +154,13 @@ class CaptionTile extends StatelessWidget {
               mine ? strings.you : speakerName!,
               style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
-          if (mine) ...[?source, translation] else ...[translation, ?source],
-          if (caption.terms.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                alignment: mine ? WrapAlignment.end : WrapAlignment.start,
-                children: [
-                  for (final term in caption.terms)
-                    _TermCard(
-                      term: term,
-                      sourceLanguage: caption.sourceLanguage,
-                      language: caption.language,
-                    ),
-                ],
-              ),
-            ),
+          if (compact) ...[
+            if (caption.terms.isNotEmpty) terms,
+            ...sentences.reversed,
+          ] else ...[
+            ...sentences,
+            if (caption.terms.isNotEmpty) terms,
+          ],
         ],
       ),
     );

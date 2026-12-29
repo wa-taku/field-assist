@@ -70,6 +70,7 @@ class Interpreter:
         self._create_model = create_model
         self._leave, self._archive = leave, archive
         self._enabled = True
+        self._off_for: set[str] = set()  # 翻訳を切ったときにいた人
         self._sessions: dict[Pair, TranslationSession] = {}
         self._checks: dict[Pair, tuple[UtteranceCaptions, HearingCheck]] = {}
         self._failures: dict[Pair, int] = {}
@@ -178,11 +179,16 @@ class Interpreter:
         if data.payload not in ("on", "off"):
             raise rtc.RpcError(1400, "payload must be on or off")
         self._enabled = data.payload == "on"
+        self._off_for = {p.identity for p in self._people()}
         self._changed.set()
         return data.payload
 
     async def _reconcile(self) -> None:
-        wanted = required_pairs(self._people()) if self._enabled else set()
+        people = self._people()
+        # 切ったことを知らない人が入ったら、訳のない通話にならないように戻す
+        if any(p.identity not in self._off_for for p in people):
+            self._enabled = True
+        wanted = required_pairs(people) if self._enabled else set()
         for pair in [p for p in self._sessions if p not in wanted]:
             await self._sessions.pop(pair).aclose()
         # LiveKitの部品は、終わった翻訳の音声トラックを残す。残っているとアプリが訳を待ち続け、

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: 試す場面（camera＝カメラ、phone＝着信、recall＝裏での短い着信のくり返し、hold＝保留の表示、ask＝AIに聞くと、履歴の要約、headset＝イヤホン、watch＝見る側、broadcast＝配信する側、long＝画面を閉じて5分半、taps＝押した操作が届くか）
+        description: 試す場面（camera＝カメラ、phone＝着信、recall＝裏での短い着信のくり返し、recalls＝それを30回、busy＝それを混んだMacで、hold＝保留の表示、ask＝AIに聞くと、履歴の要約、headset＝イヤホン、watch＝見る側、broadcast＝配信する側、long＝画面を閉じて5分半、taps＝押した操作が届くか）
         default: camera phone recall hold ask headset watch broadcast long
 
 permissions:
@@ -53,6 +53,10 @@ jobs:
           brew install --quiet livekit postgresql@18 xcodegen switchaudio-osx
           brew install --quiet --cask blackhole-2ch blackhole-16ch blackhole-64ch
           wait $!
+
+      # ファイル検索の索引作りがCPUを使い切ると、優先度の低い裏のアプリが、何十秒も動けなくなる
+      - name: 検索の索引作りを止める
+        run: sudo mdutil -a -i off
 
       # シミュレーターのマイクとスピーカーを、仮想の音声装置につなぐ
       - name: 音声装置を用意する

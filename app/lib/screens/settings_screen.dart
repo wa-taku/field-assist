@@ -33,9 +33,13 @@ class SettingsScreen extends StatelessWidget {
     listenable: settings,
     builder: (context, _) {
       final strings = Strings.of(context), retention = settings.retention;
+      final theme = Theme.of(context);
       Widget heading(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 28, 20, 4),
-        child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+        padding: const EdgeInsets.fromLTRB(16, 28, 16, 4),
+        child: Text(
+          text,
+          style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+        ),
       );
       return Scaffold(
         appBar: AppBar(title: Text(strings.settings)),
@@ -46,7 +50,7 @@ class SettingsScreen extends StatelessWidget {
               child: ListView(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                     child: LanguagePicker(settings: settings),
                   ),
                   heading(strings.audioSection),
@@ -65,7 +69,7 @@ class SettingsScreen extends StatelessWidget {
                   ),
                   heading(strings.recordSection),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                     child: Text(strings.recordSectionHint),
                   ),
                   SwitchListTile(

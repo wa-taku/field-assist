@@ -252,14 +252,18 @@ class FakeModel:
         def texts(make) -> list[dict]:
             return [{"language": code, "text": make(code)} for code in call.languages]
 
-        def words(caption: dict, code: str) -> str:
-            return caption["translation" if caption["language"] == code else "source"]
+        def note(code: str) -> str:
+            notes = ("テスト用の要約です。内容はまとめていません。", "这是测试用的摘要，并未总结内容。",
+                     "This is a test summary. Nothing has been summarized.")
+            return next((n for n in notes if not _wrong_language(n, code)), "TEST")
 
-        notes = {"ja": "テスト用の要約です。内容はまとめていません。",
-                 "zh": "这是测试用的摘要，并未总结内容。"}
+        def words(caption: dict, code: str) -> str:
+            text = caption["translation" if caption["language"] == code else "source"]
+            # 途中で支援者が替わると、どちらの文も、その言語でないことがある
+            return note(code) if _wrong_language(text, code) else text
+
         return json.dumps({
-            "summary": texts(lambda code: notes.get(
-                code, "This is a test summary. Nothing has been summarized.")),
+            "summary": texts(note),
             "items": [{"kind": KINDS[i % len(KINDS)], "captions": [i + 1],
                        "texts": texts(lambda code: words(c, code) or "-")}
                       for i, c in enumerate(call.captions[:len(KINDS)])]})

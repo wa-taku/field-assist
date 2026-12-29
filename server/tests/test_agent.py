@@ -491,46 +491,81 @@ async def test_lost_subscription_is_requested_again(monkeypatch):
     assert len(requests) == done  # 受け取れたら、それ以上は要求しない
 
 
-async def test_translation_is_rebuilt_after_moving_to_another_livekit_server(monkeypatch):
-    """LiveKitの1台が落ちると、マイクは同じ人のまま、別のトラックとして現れる。"""
-    room = rtc.EventEmitter()
-    room.local_participant = SimpleNamespace(
-        identity="agent", track_publications={}, register_rpc_method=lambda *_: None)
-    room.remote_participants = {}
+class Studio:
+    """人が出入りする部屋と、始めた翻訳・終えた翻訳の記録。"""
 
-    def enter(name, language, sid):
-        room.remote_participants[name] = SimpleNamespace(
+    def __init__(self, monkeypatch):
+        self.room = room = rtc.EventEmitter()
+        room.local_participant = SimpleNamespace(
+            identity="agent", track_publications={}, register_rpc_method=lambda *_: None)
+        room.remote_participants = {}
+        self.started, self.closed = [], []
+        self.talk = interpreter.Interpreter(room, Glossary([]), "fake", None, None)
+        monkeypatch.setattr(self.talk, "_start", self._start)
+        monkeypatch.setattr(self.talk, "_publish_state", self._publish_state)
+
+    async def _start(self, pair):
+        async def aclose():
+            self.closed.append(pair.track_sid)
+        self.started.append(pair.track_sid)
+        self.talk._sessions[pair] = SimpleNamespace(aclose=aclose)
+
+    async def _publish_state(self):
+        pass
+
+    def enter(self, name, language, sid):
+        self.room.remote_participants[name] = SimpleNamespace(
             identity=name, attributes={"language": language},
             kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
             track_publications={sid: SimpleNamespace(
                 sid=sid, source=rtc.TrackSource.SOURCE_MICROPHONE, subscribed=True)})
 
-    started, closed = [], []
-    talk = interpreter.Interpreter(room, Glossary([]), "fake", None, None)
+    async def after(self, event):
+        self.room.emit(event)
+        await asyncio.sleep(0.02)
 
-    async def start(pair):
-        async def aclose():
-            closed.append(pair.track_sid)
-        started.append(pair.track_sid)
-        talk._sessions[pair] = SimpleNamespace(aclose=aclose)
+    async def switch(self, to):
+        await self.talk._set_translation(SimpleNamespace(payload=to))
+        await asyncio.sleep(0.02)
 
-    async def publish_state():
-        pass
 
-    monkeypatch.setattr(talk, "_start", start)
-    monkeypatch.setattr(talk, "_publish_state", publish_state)
-    enter("worker", "ja", "old-1")
-    enter("supporter", "en", "old-2")
-    talk.start()
+async def test_translation_is_rebuilt_after_moving_to_another_livekit_server(monkeypatch):
+    """LiveKitの1台が落ちると、マイクは同じ人のまま、別のトラックとして現れる。"""
+    s = Studio(monkeypatch)
+    s.enter("worker", "ja", "old-1")
+    s.enter("supporter", "en", "old-2")
+    s.talk.start()
     await asyncio.sleep(0.02)
-    assert sorted(started) == ["old-1", "old-2"]
-    enter("worker", "ja", "new-1")
-    enter("supporter", "en", "new-2")
-    room.emit("reconnected")
+    assert sorted(s.started) == ["old-1", "old-2"]
+    s.enter("worker", "ja", "new-1")
+    s.enter("supporter", "en", "new-2")
+    await s.after("reconnected")
+    await s.talk.aclose()
+    assert sorted(s.started) == ["new-1", "new-2", "old-1", "old-2"]
+    assert sorted(s.closed)[-2:] == ["old-1", "old-2"]
+
+
+async def test_switched_off_translation_comes_back_for_another_person(monkeypatch):
+    s = Studio(monkeypatch)
+    s.enter("worker", "ja", "w")
+    s.enter("ken", "en", "k1")
+    s.talk.start()
     await asyncio.sleep(0.02)
-    await talk.aclose()
-    assert sorted(started) == ["new-1", "new-2", "old-1", "old-2"]
-    assert sorted(closed)[-2:] == ["old-1", "old-2"]
+    await s.switch("off")
+    assert sorted(s.closed) == ["k1", "w"]
+
+    del s.room.remote_participants["ken"]
+    await s.after("participant_disconnected")
+    s.enter("ken", "en", "k2")  # つなぎ直しただけの人には、切ったままにする
+    await s.after("participant_connected")
+    assert sorted(s.started) == ["k1", "w"]
+
+    del s.room.remote_participants["ken"]
+    await s.after("participant_disconnected")
+    s.enter("li", "zh", "l")
+    await s.after("participant_connected")
+    await s.talk.aclose()
+    assert sorted(s.started) == ["k1", "l", "w", "w"]
 
 
 FEDERATION = {

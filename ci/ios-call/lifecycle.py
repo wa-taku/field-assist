@@ -24,7 +24,7 @@ def act(state, role):
         try:
             if state:
                 os.kill(pid, signal.SIGSTOP if state == "running-suspended" else signal.SIGCONT)
-            elif role in ("Background", "None"):
+            elif role in ("Background", "None", "NonUserInteractive"):  # 最後のものは、裏で音声を使う間
                 os.setpriority(PRIO_DARWIN_ROLE, pid, ROLE_UI)
                 return f"優先度を戻した（{os.getpriority(PRIO_DARWIN_ROLE, pid)}）"
         except OSError as problem:

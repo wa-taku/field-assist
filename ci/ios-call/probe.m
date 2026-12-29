@@ -32,6 +32,7 @@ static void note(NSString *text) {
 // MARK: - 音声装置
 
 static AudioComponent plain;
+static _Atomic int slow;  // 次に音声装置を作るときに、かかる秒数
 
 static AudioComponent find(AudioComponent after, const AudioComponentDescription *wanted) {
   AudioComponentDescription description = *wanted;
@@ -50,9 +51,14 @@ static OSStatus create(AudioComponent component, AudioComponentInstance *instanc
   // AVAudioEngineは、通話の部品のスレッドで装置を作る。画面の効果音の装置とは、スレッドの名前で見分ける
   const int call = component == plain ||
                    (made.componentSubType == kAudioUnitSubType_RemoteIO && strstr(thread, "worker"));
-  if (call && !waited++) {
-    note([NSString stringWithFormat:@"音声装置を作った（%s）", thread]);
-    sleep(4);
+  if (call) {
+    int seconds = atomic_exchange(&slow, 0);
+    if (seconds) note([NSString stringWithFormat:@"音声装置の用意に%d秒かける", seconds]);
+    if (!waited++) {
+      note([NSString stringWithFormat:@"音声装置を作った（%s）", thread]);
+      seconds = MAX(seconds, 4);
+    }
+    sleep(seconds);
   }
   return result;
 }
@@ -152,6 +158,11 @@ static void received(CFNotificationCenterRef center, void *observer, CFStringRef
   NSString *order = [(__bridge NSString *)name substringFromIndex:@"assist.".length];
   if ([order isEqual:@"call.begin"]) interrupt(YES);
   if ([order isEqual:@"call.end"]) interrupt(NO);
+  // 端末が混んで、音声装置が戻るのが遅れた場合
+  if ([order isEqual:@"call.end.slow"]) {
+    slow = 15;
+    interrupt(NO);
+  }
   if ([order isEqual:@"bluetooth"]) plug(@"Jabra Evolve2 65", @"BluetoothHFP");
   if ([order isEqual:@"earpods"]) plug(@"EarPods", @"USBAudio");
   if ([order isEqual:@"unplug"]) plug(nil, nil);
@@ -270,7 +281,7 @@ __attribute__((constructor)) static void start(void) {
     watchNetwork();
     watchTouches();
   });
-  for (NSString *order in @[ @"call.begin", @"call.end", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
+  for (NSString *order in @[ @"call.begin", @"call.end", @"call.end.slow", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,
                                     (__bridge CFStringRef)[@"assist." stringByAppendingString:order], NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);

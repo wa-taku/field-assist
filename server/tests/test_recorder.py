@@ -90,6 +90,27 @@ def test_wide_picture_gets_black_bars():
     assert gray[130, 90] > 150
 
 
+@pytest.mark.parametrize("first, rotation, size", [
+    (picture(320, 180), 0, (320, 180)),
+    (picture(320, 180), rtc.VideoRotation.VIDEO_ROTATION_90, (180, 320)),  # 横のまま送り、向きを添える端末
+    (picture(90, 160), 0, (180, 320)),
+    (None, 0, (180, 320)),  # カメラが止まっていれば、画面の向き
+])
+async def test_recording_takes_the_shape_of_the_first_picture(first, rotation, size):
+    m = Movie(180, 320)
+    await film(m, 1, first, rotation)
+    await m.close()
+    assert m.error is None
+    rest = m.output.take(everything=True)
+    video, _ = watch(m.output.head + rest)
+    assert video[0].shape == size[::-1]
+
+
+async def test_empty_recording_can_be_closed():
+    m = Movie(180, 320)
+    await asyncio.wait_for(m.close(), 5)
+
+
 def test_voices_are_mixed_by_side_without_gaps():
     worker, supporter, translation = Voice(0), Voice(0), Voice(1)
     for voice, level in ((worker, 100), (supporter, 20), (translation, 7)):

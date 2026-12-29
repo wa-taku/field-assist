@@ -66,6 +66,21 @@ void main() {
     expect((call.isCameraTaken, camera.reopened), (false, 0));
   });
 
+  test('つながらなかったときは、カメラを放し終えてから、やり直せるようになる', () async {
+    camera.track.closing = Completer();
+    var closed = false;
+    unawaited(call.closed.then((_) => closed = true));
+    final started = call.start(); // テストでは、サーバーにつながらない
+    await pumpEventQueue();
+    expect((call.phase, call.endReason), (CallPhase.ended, EndReason.connectionLost));
+    expect(call.isInHistory, isFalse, reason: '相手と話していないので、何も残っていない');
+    expect(closed, isFalse, reason: 'カメラが開いたままだと、次の通話で開けない');
+    camera.track.closing!.complete();
+    await started;
+    await pumpEventQueue();
+    expect(closed, isTrue);
+  });
+
   test('Androidだけが、カメラの様子を調べる', () async {
     const channel = EventChannel('remote_assist/camera');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -129,6 +144,9 @@ class _Track extends Fake implements LocalVideoTrack {
   @override
   bool muted = false;
 
+  /// 閉じ終わるまでの間を、テストで作る。
+  Completer<void>? closing;
+
   @override
   Future<bool> mute({bool stopOnMute = true}) async => muted = true;
 
@@ -136,7 +154,10 @@ class _Track extends Fake implements LocalVideoTrack {
   Future<bool> unmute({bool stopOnMute = true}) async => !(muted = false);
 
   @override
-  Future<bool> stop() async => true;
+  Future<bool> stop() async {
+    await closing?.future;
+    return true;
+  }
 
   @override
   Future<bool> dispose() async => true;

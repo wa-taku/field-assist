@@ -85,21 +85,42 @@ final class CallTests: XCTestCase {
         describe("戻った後")
     }
 
+    /// まれに起きる失敗を見つけるため、回数を増やす。
+    func testRecalls() throws { try recall(times: 30) }
+
     /// 裏にいる間に、短い電話がくり返しかかってくる。毎回、アプリに戻らなくても音声が戻るかを見る。
-    func testRecall() throws {
+    func testRecall() throws { try recall(times: 8) }
+
+    /// 同じことを、わざとMacを忙しくして見る。裏のアプリは優先度が下がるので、CPUの順番が回りにくい。
+    func testBusy() throws { try recall(times: 8, busy: true) }
+
+    private func recall(times: Int, busy: Bool = false) throws {
         try startBroadcast()
         XCUIDevice.shared.press(.home)
         say("★ ホームに戻った")
         wait(5)
-        for time in 1...8 {
+        if busy { ask("Macを忙しくする") }
+        for time in 1...times {
             signal("call.begin")
             say("★ \(time)回目の電話がかかってきた（アプリは裏）")
             wait(7)
             signal("call.end")
             say("★ \(time)回目の電話が切れた（アプリは裏のまま）")
-            ask("電話の後、音声が戻るかを見る")
+            // 戻らなければ通話から抜けるので、その後をくり返しても何も分からない
+            if ask("電話の後、音声が戻るかを見る").contains("戻らない") {
+                return XCTFail("\(time)回目の電話の後、音声が戻らなかった")
+            }
             wait(15)
+            if app.state == .notRunning { return XCTFail("アプリが終了した") }
         }
+        signal("call.begin")
+        say("★ \(times + 1)回目の電話がかかってきた（アプリは裏）")
+        wait(7)
+        signal("call.end.slow")
+        say("★ \(times + 1)回目の電話が切れた（アプリは裏のまま、音声装置が戻るのに15秒かかる）")
+        ask("電話の後、遅れて音声が戻るかを見る")
+        if busy { ask("Macを休ませる") }
+        wait(10)
         app.activate()
         say("★ アプリに戻った")
         expect(myHold, shown: false)
@@ -424,18 +445,19 @@ final class CallTests: XCTestCase {
             CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("assist.\(name)" as CFString), nil, nil, true)
     }
 
-    /// Macの側での操作を、host.py に頼み、終わるまで待つ。Macが重いと、20秒ほど遅れることがある。
-    private func ask(_ order: String) {
+    /// Macの側での操作を、host.py に頼み、終わるまで待って、結果を返す。Macが重いと、20秒ほど遅れることがある。
+    @discardableResult private func ask(_ order: String) -> String {
         orders += 1
         say("頼む: \(order)")
         sleep(2)
         let log = folder.appendingPathComponent("\(scenario)-host.log")
         for _ in 0..<40 {
-            let done = (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").count ?? 0
-            if done >= orders { return }
+            let done = (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n") ?? []
+            if done.count >= orders { return String(done[orders - 1]) }
             sleep(1)
         }
         say("Macの側での操作が終わらない: \(order)")
+        return ""
     }
 
     private var orders = 0

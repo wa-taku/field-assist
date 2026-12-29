@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-call-${{ github.ref }}
+  group: android-call-${{ github.ref }}-${{ inputs.scenes }} # 場面を分けて、同時に動かせる
   cancel-in-progress: true
 
 jobs:

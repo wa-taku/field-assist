@@ -6,6 +6,7 @@ import pytest
 from aiohttp import test_utils, web
 from google.genai import errors, types
 
+from agent import languages
 from api import summarizer, try_report
 from api.config import Config, SummaryConfig, summary_config
 from api.summarizer import Call, FakeModel, GeminiModel, SummaryError, check, prompt, summarize
@@ -158,6 +159,22 @@ def test_summary_settings(monkeypatch):
 
 
 SAMPLES = sorted((Path(__file__).parent.parent / "samples").glob("*.json"))
+
+
+async def test_stand_in_model_works_after_the_supporter_changed():
+    """日本語と英語で話した後、中国語の支援者に替わった通話。"""
+    call = Call([*CALL.captions, CALL.captions[0] | {
+        "id": "c", "language": "zh", "translation": "压力表显示0.35。"}], "w", ["ja", "en", "zh"])
+    result = await summarize(FakeModel(), call)
+    assert result["summary"]["ja"].startswith("テスト用")
+    assert result["summary"]["zh"].startswith("这是测试用")
+    assert result["items"][2]["texts"]["zh"] == "压力表显示0.35。"
+
+
+@pytest.mark.parametrize("code", languages.NAMES)
+async def test_stand_in_model_works_in_every_language(code):
+    call = Call(CALL.captions, "w", ["ja", code])
+    assert set((await summarize(FakeModel(), call))["summary"]) == {"ja", code}
 
 
 async def test_samples_can_be_tried_without_google():
