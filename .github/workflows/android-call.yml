@@ -101,8 +101,7 @@ jobs:
           done
           adb reverse tcp:8000 tcp:8000
           adb reverse tcp:7880 tcp:7880
-          pactl list short source-outputs
-          pactl list short sink-inputs
+          adb emu avd hostmicon # 仮想端末のマイクを、このマシンの音声装置につなぐ
 
       - name: 通話する
         env:
@@ -114,8 +113,7 @@ jobs:
         run: |
           cd server
           docker compose --file compose.yaml --env-file "$OUT/settings" logs --tail 60 api agent
-          tail -20 "$OUT/emulator.log" "$OUT/voice.log"
-          pactl list source-outputs
+          tail -n 40 "$OUT/emulator.log" "$OUT/voice.log"
 
       - name: 記録を残す
         if: always()

@@ -22,6 +22,9 @@ PEER_HOLD = "The other person is on hold"
 ANSWERED = "AI answer, for reference"
 
 
+missing = []  # 映像か声が届かなかった場面
+
+
 class Failed(Exception):
     pass
 
@@ -136,7 +139,9 @@ class Peer:
             if heard and (not video or seen[-1][1] > 3):
                 say(f"○ 相手に届いている: 映像 {seen[-1][1]}枚/秒、声は {heard[0]} から")
                 return
-        raise Failed(f"相手に届いていない（時刻、映像の枚数、声の秒数）: {seen}")
+        # 続きの場面も確かめられるように、ここでは止めず、最後に失敗にする
+        say("× 相手に届いていない（時刻、映像の枚数、声の秒数）:", seen)
+        missing.append(self.log.stem)
 
     def close(self):
         self.process.kill()
@@ -169,6 +174,8 @@ def broadcast(peer):
     expect("Test translation", seconds=60)
     peer.flowing(time.time())
     describe("通話中")
+    print(subprocess.run(["pactl", "list", "short", "source-outputs"], capture_output=True, text=True).stdout)
+    print(adb("shell", "dumpsys audio | grep -A 12 -i 'recording activity'")[-1500:])
 
     (out / "ask").touch()
     expect("sent a picture to the AI")
@@ -289,7 +296,7 @@ for scene in scenes:
     peer = Peer("watch" if scene == "broadcast" else "broadcast", scene)
     try:
         {"broadcast": broadcast, "watch": watch}[scene](peer)
-        say(f"結果: {scene} 成功")
+        say(f"結果: {scene} " + ("映像か声が届かない所があった" if missing else "成功"))
     except Exception as error:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")
         failed.append(scene)
@@ -304,4 +311,4 @@ for scene in scenes:
         peer.close()
         print("--- 相手の記録（★だけ）")
         print("\n".join(x for x in peer.lines() if "★" in x), flush=True)
-sys.exit(bool(failed))
+sys.exit(bool(failed or missing))
