@@ -90,6 +90,7 @@ final class HoldWatcher: NSObject, FlutterStreamHandler {
 
   /// 裏のアプリは、音を使っている間だけ動ける。電話の後やイヤホンの付け外しで音声の装置を
   /// 作り直すと、その一瞬でOSに止められ、アプリに戻るまで通話できないので、猶予をもらう。
+  /// 装置が戻るのに約12秒かかったことがあるので、OSが許す約30秒の手前まで待つ。
   @MainActor private func stayAwake() {
     let app = UIApplication.shared, last = awake
     awake = app.beginBackgroundTask(withName: "call audio") { [weak self] in self?.letSleep() }
@@ -99,7 +100,7 @@ final class HoldWatcher: NSObject, FlutterStreamHandler {
     // 電話の間は、OSが許すだけ動き続ける。短い電話なら、通話から抜けずに済む
     if held { return }
     rest = Task { [weak self] in
-      try? await Task.sleep(nanoseconds: 10_000_000_000)
+      try? await Task.sleep(nanoseconds: 25_000_000_000)
       if !Task.isCancelled { self?.letSleep() }
     }
   }
