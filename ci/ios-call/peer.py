@@ -1,12 +1,15 @@
 """iPhoneの通話の相手をする。届いた映像、声、字幕の量を、2秒ごとに書き出す。
 
-python peer.py broadcast   配信する側になり、iPhoneが見に来るのを待つ
-python peer.py watch       iPhoneの配信を見つけて、見る側になる
+python peer.py broadcast [フォルダ]   配信する側になり、iPhoneが見に来るのを待つ
+python peer.py watch [フォルダ]       iPhoneの配信を見つけて、見る側になる
+
+フォルダに hold というファイルがある間は、アプリと同じ知らせを送り、保留中になる。
 """
 
 import asyncio
 import json
 import math
+import pathlib
 import sys
 import time
 from array import array
@@ -84,7 +87,7 @@ async def find_broadcast(http):
             await asyncio.sleep(1)
 
 
-async def main(role, language="ja"):
+async def main(role, folder=".", language="ja"):
     http, me = await sign_in("Worker" if role == "broadcast" else "Supporter")
     path = "/v1/broadcasts"
     if role == "watch":
@@ -197,7 +200,19 @@ async def main(role, language="ja"):
             video.capture_frame(frames[int(time.time() * 15) % len(frames)], rotation=rtc.VideoRotation.VIDEO_ROTATION_90)
             await asyncio.sleep(1 / 15)
 
-    tasks.append(asyncio.create_task(speak()))
+    async def hold():
+        """アプリ（call_controller.dart）と同じく、保留の間は3秒ごとに伝え続ける。"""
+        file, before, sent_at = pathlib.Path(folder, "hold"), False, 0.0
+        while True:
+            now = file.exists()
+            if now != before or (now and time.time() - sent_at >= 3):
+                if now != before:
+                    say("★ 自分が保留になった" if now else "★ 自分の保留が終わった")
+                await room.local_participant.publish_data(b"on" if now else b"off", reliable=True, topic="hold")
+                before, sent_at = now, time.time()
+            await asyncio.sleep(0.2)
+
+    tasks += [asyncio.create_task(speak()), asyncio.create_task(hold())]
     if role == "broadcast":
         tasks.append(asyncio.create_task(show()))
 

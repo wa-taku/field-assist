@@ -3,7 +3,7 @@
 # サーバーと音声装置は、先に用意しておく
 # 使い方: run.sh Runner.app 記録を置くフォルダ [試す場面]
 set -uo pipefail
-app=$1 out=$2 scenes=${3:-camera phone headset watch broadcast long}
+app=$1 out=$2 scenes=${3:-camera phone hold headset watch broadcast long}
 cd "$(dirname "$0")"
 id=com.example.remoteAssist
 
@@ -17,14 +17,14 @@ xcodebuild build-for-testing -quiet -project CallTests.xcodeproj -scheme CallTes
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
   local name=$1 test=$2 role=$3 engine=${4:-}
-  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/echo" "${out:?}/other"
+  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/echo" "${out:?}/other" "${out:?}/hold"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
   [ "$test" = testCamera ] && xcrun simctl uninstall "$phone" $id
   xcrun simctl install "$phone" "$app"
   touch "$out/$name.start"
-  python peer.py "$role" >"$out/$name-peer.log" 2>&1 &
+  python peer.py "$role" "$out" >"$out/$name-peer.log" 2>&1 &
   local peer=$!
   python -u host.py "$out/$name-steps.log" "$out" >"$out/$name-host.log" 2>&1 &
   local host=$! moved=
@@ -84,6 +84,7 @@ for scene in $scenes; do
     broadcast) try broadcast testBroadcast watch engine ;; # 配信する側で、ホームに戻る、画面を閉じる
     long) try long testLong broadcast engine ;;            # 画面を閉じたまま5分半
     phone) try phone testPhone watch engine ;;             # 通話中に電話がかかってくる
+    hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き
     *) echo "知らない場面: $scene" && failed=1 ;;

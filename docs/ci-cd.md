@@ -12,7 +12,7 @@
 |---|---|---|
 | 準備 | 4つの値を登録するだけ | Azure DevOpsの組織、サービス接続、無料枠の申請 |
 | 反映の前の承認 | 非公開のリポジトリでは、Enterpriseプランだけ[^gh-review] | できる |
-| 無料枠（非公開） | 月2,000分。iPhone版のビルドは10倍で数える[^gh-min] | 月1,800分、1回60分まで。新しい組織は申請が必要で、数日かかる[^ado-min] |
+| 無料枠 | 公開のリポジトリなら、標準のマシン（Macも含む）は無料[^gh-pub]。非公開では月2,000分で、iPhone版のビルドは10倍で数える[^gh-min] | 月1,800分、1回60分まで。新しい組織は申請が必要で、数日かかる[^ado-min] |
 | iPhone版のビルド | ある | 入れていない |
 
 **反映は、どちらか一方だけで行ってください。** 両方を有効にすると、同じ変更を2回反映します。
@@ -25,7 +25,7 @@
 | [`infra.yml`](../.github/workflows/infra.yml) | Terraformを変えたとき | 書式と内容の検査、クラウドに触れないテスト |
 | [`app.yml`](../.github/workflows/app.yml) | アプリを変えたとき | 検査、テスト、Android版のビルド |
 | [`ios-build.yml`](../.github/workflows/ios-build.yml) | iPhone版に関わるファイルを変えたとき | iPhone版のビルド |
-| [`ios-call.yml`](../.github/workflows/ios-call.yml) | 手で動かしたとき | iPhoneシミュレーターで通話し、アプリを離れたとき、着信、イヤホン、カメラなどを確かめる。すべての場面で40分ほど、2つの場面なら15分ほどかかる。Macの時間は高いので、必要な場面だけを選ぶ |
+| [`ios-call.yml`](../.github/workflows/ios-call.yml) | 手で動かしたとき | iPhoneシミュレーターで通話し、アプリを離れたとき、着信、保留の表示、イヤホン、カメラなどを確かめる。2つの場面なら15分ほど、すべてだと45分近くかかる。非公開のリポジトリではMacの時間が高いので、必要な場面だけを選ぶ |
 | [`deploy.yml`](../.github/workflows/deploy.yml) | サーバーかTerraformの変更が `main` に入ったとき | テストに通ったら、Azureに反映する |
 
 反映では、次の順に進みます。途中で失敗すると止まります。
@@ -80,6 +80,7 @@ Azureに入れるのは `main` ブランチのGitHub Actionsだけで、パス�
 
 [^gh-review]: [GitHub: Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。検索結果の抜粋で確認
 [^gh-min]: [GitHub: How use of GitHub Actions is measured](https://docs.github.com/en/billing/concepts/product-billing/github-actions)。無料プランの場合。2026年10月から金額での計算に変わったという[第三者の記事](https://dev.to/kalemi/how-github-actions-pricing-works-m0o)もあるため、請求の画面で確かめる
+[^gh-pub]: [GitHub: Pricing changes for GitHub Actions](https://github.com/resources/insights/2026-pricing-changes-for-github-actions)。大きいマシン（larger runners）は、公開でも有料
 [^ado-min]: [Microsoft: Configure and pay for parallel jobs](https://learn.microsoft.com/azure/devops/pipelines/licensing/concurrent-jobs)。検索結果の抜粋で確認
 [^ado-manual]: [Microsoft: Manually set an Azure Resource Manager workload identity service connection](https://learn.microsoft.com/en-us/azure/devops/pipelines/release/configure-workload-identity?view=azure-devops)
 [^gh-sub]: [GitHub: Immutable subject claims](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens/)、[Microsoft: Migrate to immutable subjects](https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-github-immutable-subjects)

@@ -48,9 +48,12 @@ final class CallTests: XCTestCase {
 
         signal("call.begin")
         say("★ 電話がかかってきた（アプリを開いたまま）")
+        expect(myHold, shown: true)
         wait(8)
+        describe("電話の間")
         signal("call.end")
         say("★ 電話を断った")
+        expect(myHold, shown: false)
         wait(18)
         describe("電話を断った後")
 
@@ -65,6 +68,7 @@ final class CallTests: XCTestCase {
         wait(18)
         app.activate()
         say("★ アプリに戻った")
+        expect(myHold, shown: false)
         wait(10)
         describe("裏で電話を受けた後")
 
@@ -93,6 +97,48 @@ final class CallTests: XCTestCase {
             wait(6)
             describe("\(seconds)秒の電話の後")
         }
+    }
+
+    private let myHold = "label CONTAINS 'The other person can see this'"
+    private let peerHold = "label CONTAINS 'The other person is on hold'"
+
+    /// 見る側で、相手が保留になったときと、自分が保留になったときの表示。
+    func testHold() throws {
+        try startWatching()
+
+        ask("相手を保留にする")
+        expect(peerHold, shown: true)
+        wait(35) // 知らせが途絶えたとみなす30秒より長い
+        expect(peerHold, shown: true)
+        describe("相手が保留中")
+        ask("相手の保留を終える")
+        expect(peerHold, shown: false)
+        wait(10)
+        describe("相手の保留が終わった後")
+
+        signal("call.begin")
+        say("★ 見る側に、電話がかかってきた")
+        expect(myHold, shown: true)
+        wait(10)
+        describe("自分が保留中")
+        signal("call.end")
+        say("★ 電話を断った")
+        expect(myHold, shown: false)
+        wait(18)
+        describe("自分の保留が終わった後")
+
+        // 電話が終わったことを、OSが知らせないことがある
+        signal("call.begin")
+        say("★ 電話がかかってきた（終わりは知らされない）")
+        expect(myHold, shown: true)
+        XCUIDevice.shared.press(.home)
+        wait(8)
+        app.activate()
+        say("★ アプリに戻った")
+        expect(myHold, shown: false)
+        wait(24)
+        describe("終わりを知らされずに戻った後")
+        try end()
     }
 
     /// イヤホンの付け外し、音声装置の切り替え、スピーカーの音のマイクへの回り込み。
@@ -342,6 +388,21 @@ final class CallTests: XCTestCase {
 
     private func find(_ format: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: format)).firstMatch
+    }
+
+    /// 画面に出る、または消えるのを、10秒まで待つ。
+    private func expect(_ format: String, shown: Bool) {
+        let element = find(format), what = shown ? "出た" : "消えた"
+        let limit = Date().addingTimeInterval(10)
+        while element.exists != shown {
+            guard Date() < limit else {
+                describe("期待と違う")
+                XCTFail("画面に「\(format)」が\(what)ことを確かめられない")
+                return
+            }
+            usleep(300_000)
+        }
+        say("○ \(format) が\(what)")
     }
 
     private func press(_ element: XCUIElement) {

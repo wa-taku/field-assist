@@ -48,6 +48,10 @@ def do(order):
             (folder / "echo").touch()
         case "回り込みを切る":
             (folder / "echo").unlink(missing_ok=True)
+        case "相手を保留にする":  # 相手役（peer.py）が見ている
+            (folder / "hold").touch()
+        case "相手の保留を終える":
+            (folder / "hold").unlink(missing_ok=True)
         case "出力先だけ替える":
             return switch("output", "BlackHole 64ch")
         case "イヤホンに替える":  # マイクも替わり、周波数も変わる
