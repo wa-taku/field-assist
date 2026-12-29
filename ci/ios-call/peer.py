@@ -81,11 +81,20 @@ async def sign_in(name):
 
 
 async def find_broadcast(http):
+    """これから始まる配信を待つ。前の試験が途中で止まって残った配信には、入らない。"""
+    old = None
     async with asyncio.timeout(240):
         while True:
-            live = [b for b in (await http.get("/v1/broadcasts")).json() if b["available"]]
-            if live:
-                return live[0]["id"]
+            try:
+                live = (await http.get("/v1/broadcasts")).json()
+            except httpx.TransportError as error:  # Macが混んでいると、つなぎ直しになることがある
+                say(f"一覧を取れない（{type(error).__name__}）")
+            else:
+                if old is None:
+                    old = {b["id"] for b in live}
+                for b in live:
+                    if b["available"] and b["id"] not in old:
+                        return b["id"]
             await asyncio.sleep(1)
 
 

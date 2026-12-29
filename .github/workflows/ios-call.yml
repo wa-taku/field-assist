@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ios-call-${{ github.ref }}
+  group: ios-call-${{ github.ref }}-${{ inputs.scenes }} # 場面を分けて、同時に動かせる
   cancel-in-progress: true
 
 defaults:
