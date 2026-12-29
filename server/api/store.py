@@ -245,12 +245,26 @@ class Store:
                 "AND (state <> 'left' OR %(by_choice)s)",
                 {"id": broadcast_id, "user": user_id, "by_choice": by_choice})
 
-    async def connected(self, broadcast_id: str, user_id: str, sid: str) -> None:
+    async def connected(self, broadcast_id: str, user_id: str, sid: str) -> bool:
+        """ルームに入った。通信が切れていた間に、席がほかの支援者で埋まっていたら、Falseを返す。"""
         async with self._pool.connection() as c:
-            await c.execute(
-                "UPDATE participants SET state = 'joined', livekit_sid = %s, changed_at = now(), "
-                "joined_at = coalesce(joined_at, now()) "
-                "WHERE broadcast_id = %s AND user_id = %s", (sid, broadcast_id, user_id))
+            params = self._params | {"id": broadcast_id, "user": user_id, "sid": sid,
+                                     "max": self._config.max_supporters}
+            cur = await c.execute(
+                f"""UPDATE participants me SET state = 'joined', livekit_sid = %(sid)s,
+                           changed_at = now(), joined_at = coalesce(joined_at, now())
+                     WHERE broadcast_id = %(id)s AND user_id = %(user)s
+                       AND (role = 'broadcaster' OR state <> 'left' OR
+                            (SELECT count(*) FROM participants p WHERE p.broadcast_id = %(id)s
+                              AND p.role = 'supporter' AND p.user_id <> %(user)s AND {_ACTIVE})
+                            < %(max)s)""", params)
+            if cur.rowcount:
+                return True
+            # 参加者でないもの（翻訳エージェント、録画係、別の環境の人）には、席がない
+            row = await (await c.execute(
+                "SELECT 1 FROM participants WHERE broadcast_id = %(id)s AND user_id = %(user)s",
+                params)).fetchone()
+        return row is None
 
     async def disconnected(self, broadcast_id: str, user_id: str, sid: str) -> None:
         async with self._pool.connection() as c:

@@ -437,11 +437,13 @@ class CallController extends ChangeNotifier {
     _requested.clear();
     _stopAllTails();
     switch (reason) {
-      case DisconnectReason.roomDeleted ||
-          DisconnectReason.roomClosed ||
-          DisconnectReason.participantRemoved:
+      case DisconnectReason.roomDeleted || DisconnectReason.roomClosed:
         await _closeRoom(room, events);
         return _finish(EndReason.broadcastEnded);
+      case DisconnectReason.participantRemoved:
+        // 通信が切れていた間に、ほかの支援者が入った
+        await _closeRoom(room, events);
+        return _finish(EndReason.busy);
       case DisconnectReason.duplicateIdentity:
         await _closeRoom(room, events);
         return _finish(EndReason.openedElsewhere);

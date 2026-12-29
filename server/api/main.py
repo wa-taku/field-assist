@@ -206,6 +206,13 @@ async def call_translator(store: Store, livekit: LiveKitGateway, broadcast_id: s
                                             await store.keeps_captions(c, broadcast_id))
 
 
+async def admit(store: Store, livekit: LiveKitGateway, broadcast_id: str, user_id: str,
+                sid: str) -> None:
+    """ルームに入った人を記録する。席を次の人に渡した後に、手元の許可で戻ってきた人は出す。"""
+    if not await store.connected(broadcast_id, user_id, sid):
+        await livekit.remove(broadcast_id, user_id)
+
+
 async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> None:
     """LiveKitの実際の様子に、こちらの記録を合わせる。通知が届かない環境でも、これだけで動く。"""
     rooms = await livekit.rooms()
@@ -218,7 +225,7 @@ async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> No
                 here += 1
                 # 退出の直後は、まだルームに残っていることがある
                 if state == "reserved" or (state == "left" and seat["settled"]):
-                    await store.connected(broadcast_id, user_id, present[user_id])
+                    await admit(store, livekit, broadcast_id, user_id, present[user_id])
             elif state == "joined" and seat["settled"]:
                 await store.leave(broadcast_id, user_id)
         if here > 1:
@@ -520,7 +527,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(401, "invalid_signature") from None
         store, room, person = request.app.state.store, event.room.name, event.participant
         if event.event == "participant_joined":
-            await store.connected(room, person.identity, person.sid)
+            await admit(store, request.app.state.livekit, room, person.identity, person.sid)
             await close_ended(store, request.app.state.livekit, {room})
         elif event.event == "participant_left":
             await store.disconnected(room, person.identity, person.sid)

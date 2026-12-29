@@ -1,5 +1,6 @@
 """LiveKitの操作をまとめた部分。"""
 
+import contextlib
 import datetime
 import json
 import time
@@ -14,6 +15,17 @@ UNANSWERED_SECONDS = 5
 
 # ボタンは画面を選ぶだけ。実際に送れるものは、ここで決めた権限で制限される
 SOURCES = {"broadcaster": ["camera", "microphone"], "supporter": ["microphone"]}
+
+
+@contextlib.contextmanager
+def _already_gone():
+    """相手がもういなければ、それでよい。"""
+    try:
+        yield
+    except api.TwirpError as e:
+        if e.code != "not_found":
+            raise
+
 
 class LiveKitGateway:
     def __init__(self, config: Config) -> None:
@@ -43,11 +55,13 @@ class LiveKitGateway:
             name=room, empty_timeout=120, departure_timeout=self._config.reconnect_seconds))
 
     async def delete_room(self, room: str) -> None:
-        try:
+        with _already_gone():
             await self._api.room.delete_room(api.DeleteRoomRequest(room=room))
-        except api.TwirpError as e:
-            if e.code != "not_found":
-                raise
+
+    async def remove(self, room: str, user_id: str) -> None:
+        with _already_gone():
+            await self._api.room.remove_participant(
+                api.RoomParticipantIdentity(room=room, identity=user_id))
 
     async def ensure_translator(self, room: str, keep_captions: bool) -> None:
         """翻訳エージェントがいなければ呼ぶ。同時に2つ呼ばないよう、排他して使うこと。"""

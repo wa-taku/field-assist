@@ -51,6 +51,9 @@ class FakeLiveKit(LiveKitGateway):
     async def delete_room(self, room):
         self.present.pop(room, None)
 
+    async def remove(self, room, user_id):
+        self.present[room].pop(user_id, None)
+
     async def ensure_translator(self, room, keep_captions):
         if self.dispatch_error:
             raise RuntimeError("no worker")
@@ -903,3 +906,25 @@ def test_entra_and_the_shared_code_cannot_be_mixed(monkeypatch):
         Config.from_env()
     monkeypatch.delenv("ENTRA_TENANT_ID")
     assert Config.from_env().access_code == "c"
+
+
+@pytest.mark.parametrize("world", [{"reconnect_seconds": 1}], indirect=True)
+async def test_a_phone_that_returns_late_does_not_make_a_third_person(world):
+    """席を次の人に渡した後に、止まっていた端末が手元の許可で入り直しても、通話に加えない。"""
+    worker, a, b = [await world.user(n) for n in ("作業者", "A", "B")]
+    broadcast = await worker.broadcast()
+    await a.join(broadcast)
+    await a.connect(broadcast, "PA_2")
+    await world.notify("participant_left", broadcast, a.id, "PA_2")
+    await asyncio.sleep(1.1)
+    assert (await b.join(broadcast)).status_code == 200
+    await b.connect(broadcast, "PA_3")
+    await a.connect(broadcast, "PA_4")
+    assert set(world.livekit.present[broadcast]) == {worker.id, b.id}
+    world.livekit.present[broadcast][a.id] = "PA_5"
+    await world.sweep()
+    assert set(world.livekit.present[broadcast]) == {worker.id, b.id}
+    await world.notify("participant_left", broadcast, b.id, "PA_3")
+    await asyncio.sleep(1.1)
+    await a.connect(broadcast, "PA_6")  # 席が空いていれば、戻れる
+    assert a.id in world.livekit.present[broadcast]
