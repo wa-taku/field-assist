@@ -1,5 +1,5 @@
 output "pipeline_variables" {
-  description = "GitHubのVariablesに登録する値。どれも秘密ではない"
+  description = "GitHubのSecretsに登録する値。これだけではAzureに入れないが、公開のログに出さないように伏せる"
   value = {
     AZURE_CLIENT_ID       = azurerm_user_assigned_identity.deploy.client_id
     AZURE_TENANT_ID       = data.azurerm_client_config.current.tenant_id

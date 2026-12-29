@@ -15,12 +15,14 @@ import psycopg
 import pytest
 from aiohttp import test_utils, web
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import HTTPException
 from livekit import api as lkapi
 
 from agent.archive import authorization
 from api import jobs, recorder
 from api.auth import EntraVerifier
 from api.config import Config, EntraConfig, StorageConfig
+from api.limits import FailureLimit
 from api.livekit_gateway import LiveKitGateway
 from api.main import create_app, sweep
 from api.storage import Storage
@@ -207,6 +209,52 @@ async def test_sign_in_is_required(world):
     assert r.status_code == 401
     r = await world.client.post("/v1/sessions", json={"access_code": "open-sesame", "name": "  "})
     assert r.status_code == 422
+
+
+async def test_wrong_codes_are_refused_for_a_while(world):
+    async def sign_in(code, address):
+        r = await world.client.post("/v1/sessions", json={"access_code": code, "name": "A"},
+                                    headers={"x-forwarded-for": address})
+        return r.status_code
+
+    # 左側は送り主が自由に書けるので、変えても別の人とは数えない
+    codes = [await sign_in("wrong", f"192.0.2.{i}, 203.0.113.1") for i in range(11)]
+    assert codes == [401] * 10 + [429]
+    assert await sign_in("open-sesame", "203.0.113.1") == 429
+    assert await sign_in("open-sesame", "203.0.113.2") == 200  # ほかの人は入れる
+
+
+def test_failures_are_forgotten_after_a_while():
+    now = 0
+    limit = FailureLimit(failures=2, seconds=60, clock=lambda: now)
+    for _ in range(2):
+        limit.check("a")
+        limit.failed("a")
+    with pytest.raises(HTTPException) as e:
+        limit.check("a")
+    assert (e.value.status_code, e.value.headers) == (429, {"retry-after": "60"})
+    now = 60
+    limit.check("a")
+    limit.failed("a")
+    limit.check("a")
+
+
+async def test_too_large_requests_are_refused_before_reading_them(world):
+    sent = 0
+
+    async def endless():
+        nonlocal sent
+        while True:
+            sent += 1
+            yield b"x" * 16 * 1024
+
+    for path in ("/v1/sessions", "/v1/livekit/webhook", "/v1/internal/recordings/x",
+                 "/v1/internal/broadcasts/x/captions"):
+        r = await world.client.post(path, content=b"x" * (64 * 1024 + 1))
+        assert (r.status_code, r.json()["detail"]) == (413, "too_large"), path
+        sent = 0
+        r = await world.client.post(path, content=endless())  # 長さを示さずに送り続ける
+        assert (r.status_code, sent) == (413, 5), path
 
 
 async def test_supporter_cannot_send_camera(world):
@@ -606,6 +654,13 @@ async def test_livekit_cloud_can_be_recorded_without_its_recording_feature(world
     used = "".join(p.read_text("utf-8") for d in ("api", "recorder", "agent")
                    for p in Path(d).glob("*.py"))
     assert "egress" not in used.lower()
+
+
+async def test_a_long_backlog_of_captions_is_accepted(world):
+    worker, a, broadcast = await talk(world, keep_captions=True)
+    long = [caption(f"c{i}", "開けてください" * 100) for i in range(200)]
+    assert len(json.dumps(long)) > 800_000
+    assert (await save_captions(world, broadcast, *long)).status_code == 204
 
 
 async def test_captions_are_updated_and_shown_to_participants(world):

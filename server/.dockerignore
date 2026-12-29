@@ -1,5 +1,5 @@
 *
-!requirements.txt
+!requirements.lock
 !glossary.json
 !api
 !agent

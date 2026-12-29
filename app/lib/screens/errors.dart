@@ -3,6 +3,7 @@ import '../l10n/strings.dart';
 
 String errorMessage(Strings strings, ApiException error) => switch (error.code) {
   'invalid_access_code' => strings.errorAccessCode,
+  'too_many_attempts' => strings.errorTooManyAttempts,
   'offline' => strings.errorOffline,
   'invalid_url' || 'http_404' => strings.errorUrl,
   'https_required' => strings.errorHttps,

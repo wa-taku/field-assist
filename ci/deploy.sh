@@ -22,12 +22,20 @@ ARM_SUBSCRIPTION_ID=${ARM_SUBSCRIPTION_ID:-$(az account show --query id --output
 export ARM_SUBSCRIPTION_ID
 tf() { terraform -chdir=infra/app "$@"; }
 
+# 公開リポジトリのログは誰でも読めるので、GitHub Actionsでは、サーバーのURLのうちこの環境だけの部分を伏せる
+hide_url() {
+  local host
+  host=$(tf output -raw url 2>/dev/null) || return 0 # まだ一度も反映していない
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::${host#*.}"; fi
+}
+
 plan=$(mktemp)
 trap 'rm -f "$plan"' EXIT
 
 # ---- 何が変わるかを調べる ----
 
 tf init -lockfile=readonly -backend-config="storage_account_name=$STATE_STORAGE_ACCOUNT" >/dev/null
+hide_url
 tf plan -lock-timeout=10m -out="$plan"
 
 destroyed=$(tf show -json "$plan" | jq --raw-output '.resource_changes[]? | select(.change.actions | index("delete")) | .address')
@@ -59,6 +67,7 @@ fi
 # ---- 反映して、新しい版が動き出すのを待つ ----
 
 tf apply -lock-timeout=10m "$plan"
+hide_url
 url=$(tf output -raw url)
 if [ "$(tf output -raw running)" = true ]; then
   for app in api agent; do
