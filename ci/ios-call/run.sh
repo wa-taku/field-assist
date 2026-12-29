@@ -35,7 +35,7 @@ scenario() {
     --predicate 'process == "Runner" OR (process == "runningboardd" AND eventMessage CONTAINS "remoteAssist")' >"$out/$name-app.log" 2>&1 &
   local log=$!
   # シミュレーターが無視する「裏のアプリを止める」というOSの判断を、代わりに実行する
-  [ -n "${LIFECYCLE:-}" ] && { sudo "$(command -v python)" -u lifecycle.py "$out/$name-app.log" >"$out/$name-os.log" 2>&1 & os=$!; }
+  [ -n "${lifecycle:-}" ] && { sudo "$(command -v python)" -u lifecycle.py "$out/$name-app.log" >"$out/$name-os.log" 2>&1 & os=$!; }
   sleep 3
   # TEST_RUNNER_ を付けた値は試験に、続けて APP_ を付けた値はアプリに渡る
   env TEST_RUNNER_SCENARIO="$name" TEST_RUNNER_OUTPUT="$out" \
@@ -91,7 +91,7 @@ for scene in $scenes; do
     broadcast) try broadcast testBroadcast watch engine ;; # 配信する側で、ホームに戻る、画面を閉じる
     long) try long testLong broadcast engine ;;            # 画面を閉じたまま5分半
     phone) try phone testPhone watch engine ;;             # 通話中に電話がかかってくる
-    recall) try recall testRecall watch engine ;;          # 裏にいる間に、短い電話がくり返しかかってくる
+    recall) lifecycle=1 try recall testRecall watch engine ;; # 裏にいる間に、短い電話がくり返しかかってくる
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き
