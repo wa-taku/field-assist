@@ -31,6 +31,13 @@ def photo(path: Path, size=(4000, 3000)) -> None:
     Image.new("RGB", size, "gray").save(path, exif=exif)
 
 
+class Instruction(unittest.TestCase):
+    def test_same_as_the_app(self):
+        source = (Path(__file__).parents[2] / "server/api/assistant.py").read_text("utf-8")
+        app = source.split('INSTRUCTION = """\\\n')[1].split('"""')[0]
+        self.assertEqual(engines.PROMPT, app.format(language="日本語"))
+
+
 class Scoring(unittest.TestCase):
     def test_contains(self):
         for text, phrase, expected in [
