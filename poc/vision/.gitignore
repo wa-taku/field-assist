@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+photos/
+photos.csv
+out/
+out-local/

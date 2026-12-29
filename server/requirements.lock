@@ -774,7 +774,9 @@ google-cloud-texttospeech==2.38.0 \
 google-genai==3.12.0 \
     --hash=sha256:5e4568139b26829212b5925462a3d3d17d76f68958289b44575a9c80fb01103c \
     --hash=sha256:e233c0abebb06674a3f6f93ba1c98c6886f98b515e68b254a3f5a7d71962dd78
-    # via livekit-plugins-google
+    # via
+    #   -r requirements.txt
+    #   livekit-plugins-google
 googleapis-common-protos==1.76.0 \
     --hash=sha256:59e13344a9f3651aa201a03e2bee815a3bf43a4baf1f9ff8a9b62a840ce25fac \
     --hash=sha256:71db0e44a1d4c2dd024ebad44ca67129cc1e2892e4861df466764749d5ef8642

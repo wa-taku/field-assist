@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart' show VideoTrack, VideoTrackRenderer;
-import 'package:livekit_client/livekit_client.dart' as lk show VideoViewFit;
+import 'package:livekit_client/livekit_client.dart'
+    as lk
+    show AdaptiveStreamPixelDensity, VideoViewFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -18,6 +20,7 @@ import '../devices/hold.dart';
 import '../devices/phone.dart';
 import '../devices/preview_display.dart';
 import '../l10n/strings.dart';
+import 'ask_sheet.dart';
 import 'call_context.dart';
 import 'caption_panel.dart';
 import 'retention.dart';
@@ -56,6 +59,7 @@ class _CallScreenState extends State<CallScreen> {
     broadcastId: widget.broadcast?.id,
   );
   bool _denied = false;
+  ModalRoute<void>? _askRoute;
 
   final _background = BackgroundCall();
   late final StreamSubscription<bool> _holds;
@@ -74,6 +78,7 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void initState() {
     super.initState();
+    _call.addListener(_closeAskWhenEnded);
     unawaited(_keepScreenOn(true));
     _lifecycle;
     _call.addListener(_keepInBackground);
@@ -154,6 +159,32 @@ class _CallScreenState extends State<CallScreen> {
     await _call.hangUp();
   }
 
+  /// [context] は、通話画面の暗い配色の中のもの。
+  void _ask(BuildContext context) => unawaited(
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      // 画像を指で動かすときに、閉じてしまわないようにする
+      enableDrag: false,
+      builder: (context) {
+        _askRoute = ModalRoute.of(context);
+        return FractionallySizedBox(
+          heightFactor: 0.95,
+          child: AskSheet(capture: _call.captureVideo, ask: _call.ask),
+        );
+      },
+    ).whenComplete(() => _askRoute = null),
+  );
+
+  /// 通話が終わったら、質問の画面も閉じて、終わった理由を見せる。
+  void _closeAskWhenEnded() {
+    final route = _askRoute;
+    if (_call.phase != CallPhase.ended || route == null || !route.isActive) return;
+    _askRoute = null;
+    route.navigator?.removeRoute(route);
+  }
+
   void _leave() => Navigator.of(context).pop();
 
   @override
@@ -192,6 +223,7 @@ class _CallScreenState extends State<CallScreen> {
                         preview: _preview,
                         broadcasterName: widget.broadcast?.broadcasterName,
                         onHangUp: _confirmHangUp,
+                        onAsk: _ask,
                       ),
                     },
             ),
@@ -344,6 +376,7 @@ class _Video extends StatelessWidget {
     this.zoomable = false,
     this.onHold = false,
     this.taken = false,
+    this.detailed = false,
   });
 
   final VideoTrack? track;
@@ -354,6 +387,9 @@ class _Video extends StatelessWidget {
 
   /// 自分のカメラを、ほかのアプリが使っている。
   final bool taken;
+
+  /// 画面が小さくても、細かい映像を受け取る。
+  final bool detailed;
 
   @override
   Widget build(BuildContext context) {
@@ -381,6 +417,9 @@ class _Video extends StatelessWidget {
       track,
       key: ValueKey(track.sid ?? track.hashCode),
       fit: lk.VideoViewFit.contain,
+      adaptiveStreamPixelDensity: detailed
+          ? const lk.AdaptiveStreamPixelDensity.fixed(3)
+          : lk.AdaptiveStreamPixelDensity.auto,
     );
     return ColoredBox(
       color: Colors.black,
@@ -398,12 +437,14 @@ class _CallBody extends StatelessWidget {
     required this.preview,
     required this.broadcasterName,
     required this.onHangUp,
+    required this.onAsk,
   });
 
   final CallController call;
   final PreviewDisplay? preview;
   final String? broadcasterName;
   final VoidCallback onHangUp;
+  final ValueChanged<BuildContext> onAsk;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -416,6 +457,8 @@ class _CallBody extends StatelessWidget {
             zoomable: !call.isBroadcaster,
             onHold: !call.isBroadcaster && call.isPeerOnHold,
             taken: call.isCameraTaken,
+            // 届く映像は表示の大きさに合わせて粗くなり、AIが文字を読み違える
+            detailed: call.canAsk,
           ),
           if (preview != null)
             Positioned(right: 12, top: 12, child: _CompactPreview(display: preview!)),
@@ -428,7 +471,7 @@ class _CallBody extends StatelessWidget {
             ? _Waiting(isBroadcaster: call.isBroadcaster)
             : CaptionPanel(call: call),
       );
-      final controls = _Controls(call: call, onHangUp: onHangUp);
+      final controls = _Controls(call: call, onHangUp: onHangUp, onAsk: onAsk);
       if (constraints.maxWidth > constraints.maxHeight) {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -521,6 +564,14 @@ class _Header extends StatelessWidget {
               ),
             ),
           _RecordLine(call: call),
+          if (call.wasAsked)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                strings.pictureSentToAi,
+                style: theme.textTheme.bodyMedium?.copyWith(color: liveColorOn(Brightness.dark)),
+              ),
+            ),
           if (active && call.isFakeTranslation)
             Text(
               strings.fakeTranslation,
@@ -750,10 +801,11 @@ class _CompactPreview extends StatelessWidget {
 }
 
 class _Controls extends StatelessWidget {
-  const _Controls({required this.call, required this.onHangUp});
+  const _Controls({required this.call, required this.onHangUp, required this.onAsk});
 
   final CallController call;
   final VoidCallback onHangUp;
+  final ValueChanged<BuildContext> onAsk;
 
   @override
   Widget build(BuildContext context) {
@@ -808,6 +860,14 @@ class _Controls extends StatelessWidget {
                   background: scheme.surfaceContainerHighest,
                   foreground: scheme.onSurface,
                   onTap: call.switchCamera,
+                ),
+              if (call.canAsk)
+                _RoundButton(
+                  icon: Icons.image_search,
+                  label: strings.askAi,
+                  background: scheme.surfaceContainerHighest,
+                  foreground: scheme.onSurface,
+                  onTap: () => onAsk(context),
                 ),
               _RoundButton(
                 icon: Icons.call_end,

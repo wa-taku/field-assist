@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -118,6 +119,7 @@ class Connection {
     required this.token,
     required this.keepRecording,
     required this.keepCaptions,
+    this.assist = false,
   });
 
   final String broadcastId;
@@ -126,6 +128,9 @@ class Connection {
   final String token;
   final bool keepRecording;
   final bool keepCaptions;
+
+  /// 映像の1枚について、AIに質問できるか。
+  final bool assist;
 }
 
 class Broadcast {
@@ -291,6 +296,9 @@ class ApiClient {
   ApiClient({required this.baseUrl, this.token, http.Client? client})
     : _http = client ?? http.Client();
 
+  /// 答えの続きを待つ時間。手元のPCで動かすAIは、答え始めるまでに数分かかることがある。
+  static const _answerPatience = Duration(seconds: 320);
+
   final String baseUrl;
 
   /// 有効なトークンを返す関数。
@@ -435,29 +443,50 @@ class ApiClient {
     token: body['token'] as String,
     keepRecording: body['keep_recording'] as bool,
     keepCaptions: body['keep_captions'] as bool,
+    assist: body['assist'] as bool? ?? false, // 古いサーバーは返さない
   );
 
-  Future<dynamic> _send(String method, String path, {Object? body, bool authorized = true}) async {
-    final bearer = authorized ? await token?.call() : null;
-    final http.Response response;
-    try {
-      final request = http.Request(method, Uri.parse('$baseUrl$path'));
-      if (bearer != null) request.headers['authorization'] = 'Bearer $bearer';
-      if (body != null) {
-        request.headers['content-type'] = 'application/json';
-        request.body = jsonEncode(body);
-      }
-      response = await http.Response.fromStream(
-        await _http.send(request).timeout(const Duration(seconds: 15)),
+  /// 映像の1枚（JPEG）について、AIに質問する。答えは、できた分から届く。
+  Stream<String> ask(String id, {required Uint8List image, required String question}) async* {
+    final response = await _open(
+      'POST',
+      '/v1/broadcasts/$id/questions',
+      body: {'image': base64Encode(image), 'question': question},
+      patience: const Duration(seconds: 30), // 画像を送り終えるまで
+    );
+    if (response.statusCode >= 400) {
+      final text = (await http.Response.fromStream(response)).bodyBytes;
+      throw ApiException(
+        _errorCode(utf8.decode(text, allowMalformed: true)) ?? 'http_${response.statusCode}',
       );
+    }
+    try {
+      final lines = response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .timeout(_answerPatience);
+      await for (final line in lines) {
+        final part = jsonDecode(line) as Map<String, dynamic>;
+        if (part['error'] case final String code) throw ApiException(code);
+        if (part['done'] == true) return;
+        yield part['text'] as String;
+      }
     } on TimeoutException {
-      throw const ApiException('offline');
+      throw const ApiException('assist_timeout');
     } on http.ClientException {
       throw const ApiException('offline');
-    } on FormatException {
-      throw const ApiException('invalid_url');
-    } on ArgumentError {
-      throw const ApiException('invalid_url');
+    }
+    throw const ApiException('offline'); // 答えの途中で切れた
+  }
+
+  Future<dynamic> _send(String method, String path, {Object? body, bool authorized = true}) async {
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(
+        await _open(method, path, body: body, authorized: authorized),
+      );
+    } on http.ClientException {
+      throw const ApiException('offline');
     }
     final text = utf8.decode(response.bodyBytes, allowMalformed: true);
     if (response.statusCode >= 400) {
@@ -467,6 +496,33 @@ class ApiClient {
       return text.isEmpty ? null : jsonDecode(text);
     } on FormatException {
       throw const ApiException('invalid_url'); // APIではない別のサーバーにつながっている
+    }
+  }
+
+  Future<http.StreamedResponse> _open(
+    String method,
+    String path, {
+    Object? body,
+    bool authorized = true,
+    Duration patience = const Duration(seconds: 15),
+  }) async {
+    final bearer = authorized ? await token?.call() : null;
+    try {
+      final request = http.Request(method, Uri.parse('$baseUrl$path'));
+      if (bearer != null) request.headers['authorization'] = 'Bearer $bearer';
+      if (body != null) {
+        request.headers['content-type'] = 'application/json';
+        request.body = jsonEncode(body);
+      }
+      return await _http.send(request).timeout(patience);
+    } on TimeoutException {
+      throw const ApiException('offline');
+    } on http.ClientException {
+      throw const ApiException('offline');
+    } on FormatException {
+      throw const ApiException('invalid_url');
+    } on ArgumentError {
+      throw const ApiException('invalid_url');
     }
   }
 

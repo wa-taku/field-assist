@@ -25,7 +25,7 @@ import numpy as np
 from google import genai
 from livekit import rtc
 
-from . import VERSION, check, hearing
+from . import VERSION, check, hearing, utterances
 from .check import FRAME, NOISE, RATE, Line, Result
 from .glossary import GLOSSARY, Glossary, contains, load_scenes
 from .hearing import HearingCheck
@@ -198,9 +198,14 @@ async def pick_up(samples: np.ndarray, lines: list[Line], began: float) -> Picku
     samples = samples + np.random.default_rng(0).integers(-NOISE, NOISE + 1, len(samples))
     samples = np.clip(samples, -32768, 32767).astype(np.int16)
     now = lambda: loop.time() - began
+    speaking = waiting = False  # 声が続いている間と、声が止んで発言の終わりを待っている間
 
     def on_speech(frame: rtc.AudioFrame) -> None:
+        nonlocal speaking
         at = now()
+        if not speaking and not waiting:
+            speaking = True
+            hearing_check.on_voice(True, utterances.MIN_SPEECH)
         # 続けて届いた分は、前の分とつなげる。出だしには、声と分かる前の0.5秒も含む
         start = max(at - frame.duration, result.sent[-1][1] if result.sent else 0.0)
         if result.sent and start - result.sent[-1][1] < 0.1:
@@ -209,9 +214,18 @@ async def pick_up(samples: np.ndarray, lines: list[Line], began: float) -> Picku
             result.sent.append((start, at))
 
     def on_end() -> None:
+        nonlocal speaking, waiting
         result.utterances += 1
+        speaking = waiting = False
+        hearing_check.on_voice(False, utterances.PAUSE)
 
-    detector, hearing_check = VoiceDetector(on_speech, on_end), HearingCheck(now)
+    def on_quiet() -> None:
+        nonlocal speaking, waiting
+        speaking, waiting = False, True
+        hearing_check.on_voice(False, utterances.PAUSE)
+
+    detector, hearing_check = VoiceDetector(on_speech, on_end, on_quiet), HearingCheck(now)
+    hearing_check.on_voice(False, 0.0)
     try:
         for i in range(0, len(samples) - FRAME + 1, FRAME):
             await asyncio.sleep(i / RATE - now())

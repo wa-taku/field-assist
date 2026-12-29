@@ -71,6 +71,8 @@ locals {
     },
     { SUMMARY_ENGINE = var.summary_engine },
     var.summary_engine == "gemini" ? local.google_env : {},
+    { ASSIST_ENGINE = var.assist_engine },
+    var.assist_engine == "gemini" ? local.google_env : {},
     length(var.allowed_origins) == 0 ? {} : { ALLOWED_ORIGINS = join(",", var.allowed_origins) },
   )
   api_secret_env = merge(
@@ -187,6 +189,10 @@ resource "azurerm_container_app" "api" {
     precondition {
       condition     = var.summary_engine != "gemini" || local.google != null
       error_message = "要約と作業報告を使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
+    }
+    precondition {
+      condition     = var.assist_engine != "gemini" || local.google != null
+      error_message = "作業支援AIを使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
     }
   }
 }

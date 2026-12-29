@@ -7,4 +7,4 @@ x-google: &google
 
 services:
   agent: *google
-  api: *google # 要約と作業報告に使う
+  api: *google # 要約と作業報告、作業支援AIに使う

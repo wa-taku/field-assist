@@ -2,7 +2,7 @@
 
 作業者がスマートフォンで現場の映像を配信し、離れた支援者がそれを見ながら、互いの言語のまま会話できるサービスです。話した内容は、翻訳された音声と字幕で相手に届きます。
 
-いまは試作の段階で、**1対1の通話**、**78言語**（Gemini 4 Live Translateの対応言語すべて）から話す言語を選べます。本物の翻訳で試したのは日本語・英語・中国語だけで、画面の文言もこの3言語です。設計と選定の理由は [docs/architecture-study.md](docs/architecture-study.md) にあります。
+いまは試作の段階で、**1対1の通話**、**78言語**（Gemini 4 Live Translateの対応言語すべて）から話す言語を選べます。支援者が映像の1枚についてAIに質問する機能もあります（[初期設定では使えません](docs/work-assistant.md)）。本物の翻訳で試したのは日本語・英語・中国語だけで、画面の文言もこの3言語です。設計と選定の理由は [docs/architecture-study.md](docs/architecture-study.md) にあります。
 
 | フォルダ | 内容 |
 |---|---|
@@ -15,6 +15,7 @@
 | `server/livekit/` | LiveKitを、自社のVMで動かすための設定。Terraformが読み込む |
 | `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md)、録画・LiveKitの自前構築・監視・障害対応は [docs/production.md](docs/production.md) |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
+| `poc/vision/` | 映像を見て答える作業支援AIのモデルを、写真で比べるための道具 |
 
 ## サーバーを動かす
 

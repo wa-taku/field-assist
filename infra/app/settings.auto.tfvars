@@ -15,6 +15,10 @@ translation_engine = "gemini"
 # off = 作らない / fake = テスト用 / gemini = 本物
 summary_engine = "off"
 
+# ---- 映像を見て答える作業支援AI（先に docs/work-assistant.md の「Azureで使う」を行う） ----
+# off = 使わない / fake = テスト用 / gemini = 本物。画像を国外で処理する
+assist_engine = "off"
+
 # ---- 台数 ----
 running        = true # falseにすると止まる
 api_replicas   = 1    # 2にすると、1つが落ちても使える

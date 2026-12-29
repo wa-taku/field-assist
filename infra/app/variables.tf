@@ -93,6 +93,17 @@ variable "summary_engine" {
   }
 }
 
+variable "assist_engine" {
+  description = "映像を見て答える作業支援AI。off = 使わない / fake = テスト用 / gemini = 本物（画像を国外で処理する）"
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "fake", "gemini"], var.assist_engine)
+    error_message = "off、fake、gemini のどれかにしてください。"
+  }
+}
+
 variable "allowed_origins" {
   description = "APIを使えるブラウザ版の置き場所。スマートフォンのアプリには関係しない"
   type        = list(string)

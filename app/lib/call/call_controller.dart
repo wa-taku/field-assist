@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
@@ -10,6 +11,7 @@ import '../devices/compact_text.dart';
 import '../devices/devices.dart';
 import 'audio_policy.dart';
 import 'caption.dart';
+import 'still.dart';
 
 enum CallPhase {
   /// カメラとマイクを準備している。
@@ -103,6 +105,9 @@ class CallController extends ChangeNotifier {
   /// 保留中のまま抜けた相手を待つ時間。サーバーは、60秒の猶予の後、10秒ごとの見回りで配信を終える。
   static const _returnPatience = Duration(seconds: 75);
 
+  /// 支援者がAIに画像を送ったことを、配信者に知らせておく時間。
+  static const _askedTime = Duration(seconds: 10);
+
   final ApiClient api;
   final String me;
   final String language;
@@ -150,6 +155,10 @@ class CallController extends ChangeNotifier {
   /// 話すために、相手の訳の音を消している。
   bool _interrupted = false;
   Timer? _notice;
+
+  /// サーバーと会社が、AIへの質問を認めている。
+  bool _assist = false;
+  Timer? _asked;
   Timer? _recordingCheck;
 
   /// 自分が電話などで話せない間、相手にくり返し伝える。
@@ -247,7 +256,24 @@ class CallController extends ChangeNotifier {
   /// 直前の発言が伝わらなかったので、もう一度話してもらう。
   bool get shouldSpeakAgain => _notice != null;
 
+  /// 映像の1枚について、AIに質問できるか。保留中は、止まる前の古い映像で答えてしまうので使えない。
+  bool get canAsk =>
+      !isBroadcaster && _assist && _phase == CallPhase.talking && !isOnHold && !isPeerOnHold;
+
+  /// 支援者が、配信している映像の1枚をAIに送った。
+  bool get wasAsked => _asked != null;
+
   // ---- 操作 ----
+
+  Future<ui.Image> captureVideo() async {
+    final track = remoteVideo;
+    // 質問の画面を開いている間に、保留になることもある。届いた答えは残し、撮り直しだけを止める
+    if (track == null || isPeerOnHold) throw StateError('no video to capture');
+    return captureStill(track);
+  }
+
+  Stream<String> ask(Uint8List image, String question) =>
+      api.ask(_broadcastId!, image: image, question: question);
 
   Future<void> prepare() async {
     _setPhase(CallPhase.preparing);
@@ -431,6 +457,7 @@ class CallController extends ChangeNotifier {
         : await api.join(id, language);
     _broadcastId = connection.broadcastId;
     _retention = Retention(recording: connection.keepRecording, captions: connection.keepCaptions);
+    _assist = connection.assist;
     if (_phase == CallPhase.ended) {
       _reportEnd();
       throw StateError('ended while connecting');
@@ -578,6 +605,7 @@ class CallController extends ChangeNotifier {
     _holdReminder?.cancel();
     _holdReminder = null;
     _held.keys.toList().forEach(_release);
+    _asked?.cancel();
     if (reason == EndReason.hungUp) _reportEnd();
     await _closeRoom(room, events);
     await _closeDevices();
@@ -612,6 +640,15 @@ class CallController extends ChangeNotifier {
 
   void _onData(DataReceivedEvent event) {
     if (event.topic == 'hold') return _onPeerHold(event);
+    // サーバーからの通知には、送り主のIDが付かない
+    if (event.topic == 'assist' && event.participantIdentity.isEmpty && isBroadcaster) {
+      _asked?.cancel();
+      _asked = Timer(_askedTime, () {
+        _asked = null;
+        _notify();
+      });
+      return _notify();
+    }
     // 字幕と再生の通知は、翻訳エージェントからのものだけを信用する
     if (event.participantIdentity != _interpreter?.identity) return;
     switch (event.topic) {

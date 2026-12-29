@@ -207,5 +207,26 @@
         "type": "int"
       }
     }
-  }
+  },
+  "askAi": "询问AI",
+  "coarsePicture": "收到的画面较模糊，小字容易读错。请让对方靠近拍摄，然后重新截取。",
+  "askHint": "框内显示的部分会发送给AI。用手指放大，可以只发送需要的部分。对方也会看到已发送的提示。",
+  "askModel": "请读出型号和序列号",
+  "askGauge": "请读出仪表的数值",
+  "askSign": "请翻译上面的注意事项",
+  "askCompare": "请说明左右两边的不同",
+  "askQuestion": "输入问题",
+  "askSend": "发送给AI",
+  "retake": "重新截取",
+  "close": "关闭",
+  "askedPicture": "发送给AI的图片",
+  "aiAnswer": "AI的参考回答",
+  "aiThinking": "正在查看图片…",
+  "aiCaution": "AI可能会出错。型号和数值请对照实物确认。",
+  "captureFailed": "无法截取画面。请在能看到视频时，点右上角的相机按钮重新截取。",
+  "askLimit": "本次通话的提问次数已用完",
+  "askUnavailable": "无法使用AI提问。请联系管理员。",
+  "askTimeout": "未能及时收到回答。请重新发送。",
+  "askFailed": "无法获取回答。请重新发送。",
+  "pictureSentToAi": "支援者已将画面发送给AI"
 }

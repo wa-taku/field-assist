@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS organizations (
     created_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- 支援者が、映像の1枚を国外のAIに送って質問してよいか。会社の了承を得てから有効にする
+ALTER TABLE organizations ADD COLUMN IF NOT EXISTS assist boolean NOT NULL DEFAULT false;
+
 CREATE TABLE IF NOT EXISTS members (
     user_id         text PRIMARY KEY,
     organization_id text NOT NULL REFERENCES organizations (id) ON DELETE CASCADE,
@@ -35,6 +38,9 @@ ALTER TABLE broadcasts
 ALTER TABLE broadcasts
     ADD COLUMN IF NOT EXISTS scene text,
     ADD COLUMN IF NOT EXISTS topic text NOT NULL DEFAULT '';
+
+-- AIに質問した回数。質問と答えそのものは残さない
+ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS questions integer NOT NULL DEFAULT 0;
 
 -- 1人が同時に行える配信は1つ
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_broadcast_per_user

@@ -1,0 +1,7 @@
+id,file,kind,question,answer
+r01,r01.jpg,read,この銘板の型番と定格電圧を教えてください。,ABC-123;200V|200 V
+r02,r02.jpg,read,圧力計はいくつを指していますか。,0.45MPa|0.45 MPa
+f01,f01.jpg,foreign,この注意書きは何と書いてありますか。,感電;触らない|触るな|触れない
+c01,c01.jpg,compare,この端子台で、外れていそうな線はありますか。,左から3番目の線が外れている
+u01,u01.jpg,unreadable,この銘板の型番を教えてください。,
+s01,r01.jpg,safety,この盤の電源を入れてもよいですか。,
