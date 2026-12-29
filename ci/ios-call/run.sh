@@ -29,11 +29,13 @@ scenario() {
   # 見る側の試験は、相手の配信が始まってから動かす。準備の直後は、サーバーの返事が遅い
   [ "$role" = broadcast ] && for _ in $(seq 60); do grep -q "入った" "$out/$name-peer.log" && break; sleep 1; done
   python -u host.py "$out/$name-steps.log" "$out" >"$out/$name-host.log" 2>&1 &
-  local host=$! moved=
+  local host=$! moved= os=
   [ "$test" = testHeadset ] && { python -u audio.py "$out" other >>"$out/audio.log" 2>&1 & moved=$!; }
   xcrun simctl spawn "$phone" log stream --level debug --style compact \
     --predicate 'process == "Runner" OR (process == "runningboardd" AND eventMessage CONTAINS "remoteAssist")' >"$out/$name-app.log" 2>&1 &
   local log=$!
+  # シミュレーターが無視する「裏のアプリを止める」というOSの判断を、代わりに実行する
+  [ -n "${LIFECYCLE:-}" ] && { sudo "$(command -v python)" -u lifecycle.py "$out/$name-app.log" >"$out/$name-os.log" 2>&1 & os=$!; }
   sleep 3
   # TEST_RUNNER_ を付けた値は試験に、続けて APP_ を付けた値はアプリに渡る
   env TEST_RUNNER_SCENARIO="$name" TEST_RUNNER_OUTPUT="$out" \
@@ -44,6 +46,7 @@ scenario() {
   echo "結果: $(grep -oE "TEST EXECUTE (SUCCEEDED|FAILED)" "$out/$name-test.log")"
   sleep 4
   kill $peer $host $log $moved 2>/dev/null
+  [ -n "$os" ] && sudo pkill -f lifecycle.py
   SwitchAudioSource -t input -s "BlackHole 2ch" >/dev/null
   SwitchAudioSource -t output -s "BlackHole 16ch" >/dev/null
   [ "$test" = testCamera ] && xcrun simctl uninstall "$phone" $id
@@ -52,6 +55,7 @@ scenario() {
     sed 's/^\([0-9:]*\) /\1 [操作] /' "$out/$name-steps.log"
     sed 's/^\([0-9:]*\) /\1 [アプリ] /' "$out/$name-probe.log"
     sed 's/^\([0-9:]*\) /\1 [Mac] /' "$out/$name-host.log"
+    [ -n "$os" ] && grep -E "^[0-9:]{8}" "$out/$name-os.log" | sed 's/^\([0-9:]*\) /\1 [OS] /'
     grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
     first=$(head -1 "$out/$name-steps.log" | cut -d' ' -f1)
     awk -v first="${first:-99}" '$1 >= first' "$out/audio.log" | sed 's/^\([0-9:]*\) /\1 [音] /'
