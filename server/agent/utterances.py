@@ -20,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import numpy as np
 from livekit import rtc
 from livekit.agents import inference, vad
 from livekit.agents.beta.translation import (
@@ -45,8 +46,15 @@ log = logging.getLogger("utterances")
 # スピーカーで聞く人のマイクは、この間も止まっている。長いと、返事の出だしが消える
 OUTPUT_PAUSE = 0.3
 PAUSE = 0.7  # この秒数だけ黙ったら、1つの発言が終わったとみなす
-MIN_SPEECH = 0.1  # これより短い音は、声とみなさない
+MIN_SPEECH = 0.05  # これより短い音は、声とみなさない
+VOICE_SURENESS = 0.3  # 声らしさ（最大1）がこれ以上なら声とみなす。高いと、騒音の中の「止めて」が抜ける
 TICK = 0.1
+CROWD_AFTER = 5.0  # 声がこの長さ途切れなければ、周りの人の声が混ざっているとみなし、大きさでも区切る
+CROWD_MEMORY = 10.0  # 周りの声の大きさを、最近のこの長さから見積もる
+LOUDER = 1.6  # 周りの声よりこの倍率だけ大きければ、マイクの前の人の声とみなす
+CROWD_PAUSE = 1.0  # この秒数だけ周りの声と同じ大きさなら、話し終えたとみなす
+RISE = 0.3  # 大きな声がこの秒数続いたら、話し始めたとみなす。周りの声の一瞬の強まりで区切らない
+LEAD_IN = 0.5  # 新しい発言に含める、大きな声が続く前の長さ
 CUSHION = 0.25  # 訳の声をこの長さだけためてから流す。届き方が乱れても、途切れにくくする
 ALIKE = 0.6  # 流れた訳とこれ以上似ていれば、マイクが拾った音とみなす
 JUDGE_AFTER = 0.8  # 話し始めてからこの長さで、拾った音かを調べる
@@ -81,17 +89,77 @@ class Detector(Protocol):
     async def aclose(self) -> None: ...
 
 
-MakeDetector = Callable[[Callable[[rtc.AudioFrame], None], Callable[[], None]], Detector]
+# on_speech、on_end、on_quiet（周りの声だけになった。発言は、次に話し始めるまで終わらせない）
+MakeDetector = Callable[[Callable[[rtc.AudioFrame], None], Callable[[], None],
+                         Callable[[], None]], Detector]
+
+
+class CrowdSplitter:
+    """周りの人が話し続けて声が途切れないとき、マイクの前の人が話し始めた所で発言を区切る。
+
+    周りの声だけになっても、音は捨てずに前の発言として送る。小さな声で話した本人の言葉を、失わないため。
+    """
+
+    def __init__(self, on_speech: Callable[[rtc.AudioFrame], None], on_end: Callable[[], None],
+                 on_quiet: Callable[[], None]) -> None:
+        self._on_speech, self._on_end, self._on_quiet = on_speech, on_end, on_quiet
+        self._reset()
+
+    def _reset(self) -> None:
+        self._seconds = self._low = self._high = self._crowd = self._next = 0.0
+        self._level = 0.0  # ならした音の強さ（2乗）
+        self._levels: deque[tuple[float, float]] = deque()  # 最近の時刻と大きさ
+        self._quiet = False
+        self._held: deque[rtc.AudioFrame] = deque()  # 次の発言の出だしかもしれない音
+
+    def push(self, frame: rtc.AudioFrame) -> None:
+        """声が続いている間の音を、順に渡す。"""
+        self._seconds += frame.duration
+        mix = min(1.0, frame.duration / 0.15)
+        self._level += (hearing.loudness(frame) ** 2 - self._level) * mix
+        level = self._level ** 0.5
+        self._levels.append((self._seconds, level))
+        while self._levels[0][0] < self._seconds - CROWD_MEMORY:
+            self._levels.popleft()
+        if self._seconds >= CROWD_AFTER:
+            if self._seconds >= self._next:  # 周りの声の大きさは、ときどき見積もり直せば足りる
+                self._crowd = float(np.percentile([x for _, x in self._levels], 20))
+                self._next = self._seconds + 0.2
+            loud = level > self._crowd * LOUDER
+            self._low = 0.0 if loud else self._low + frame.duration
+            self._high = self._high + frame.duration if loud else 0.0
+            if not self._quiet and self._low >= CROWD_PAUSE:
+                self._quiet = True
+                self._on_quiet()
+            elif self._quiet and self._high >= RISE:
+                self._quiet = False
+                self._on_end()
+                self._release()
+        if not self._quiet:
+            self._on_speech(frame)
+            return
+        self._held.append(frame)
+        while sum(f.duration for f in self._held) > LEAD_IN + RISE:
+            self._on_speech(self._held.popleft())
+
+    def _release(self) -> None:
+        while self._held:
+            self._on_speech(self._held.popleft())
+
+    def end(self) -> None:
+        self._release()
+        self._reset()
+        self._on_end()
 
 
 class VoiceDetector:
     """声と物音を見分けるモデル（Silero）を使う。この処理の中だけで動き、音声を外に送らない。"""
 
     def __init__(self, on_speech: Callable[[rtc.AudioFrame], None],
-                 on_end: Callable[[], None]) -> None:
-        self._on_speech, self._on_end = on_speech, on_end
+                 on_end: Callable[[], None], on_quiet: Callable[[], None] = lambda: None) -> None:
+        self._splitter = CrowdSplitter(on_speech, on_end, on_quiet)
         self._stream = inference.VAD(min_speech_duration=MIN_SPEECH,
-                                     min_silence_duration=PAUSE).stream()
+                                     min_silence_duration=PAUSE, activation_threshold=VOICE_SURENESS).stream()
         self._task = asyncio.create_task(self._run())
 
     def push(self, frame: rtc.AudioFrame) -> None:
@@ -102,12 +170,12 @@ class VoiceDetector:
         async for event in self._stream:
             if event.type == vad.VADEventType.START_OF_SPEECH:
                 speaking = True
-                self._on_speech(event.frames[0])  # 声と分かる前の0.5秒も含む
+                self._splitter.push(event.frames[0])  # 声と分かる前の0.5秒も含む
             elif event.type == vad.VADEventType.END_OF_SPEECH:
                 speaking = False
-                self._on_end()
+                self._splitter.end()
             elif speaking:
-                self._on_speech(event.frames[0])
+                self._splitter.push(event.frames[0])
 
     async def aclose(self) -> None:
         await aio.cancel_and_wait(self._task)
@@ -118,7 +186,7 @@ class LoudnessDetector:
     """大きさだけで区切る。擬似モデルの確認に使う電子音は、声とは判定されないため。"""
 
     def __init__(self, on_speech: Callable[[rtc.AudioFrame], None],
-                 on_end: Callable[[], None]) -> None:
+                 on_end: Callable[[], None], on_quiet: Callable[[], None] = lambda: None) -> None:
         self._on_speech, self._on_end = on_speech, on_end
         self._speaking, self._quiet = False, 0.0
 
@@ -149,6 +217,8 @@ class UtteranceModel(TranslationModel):
                          target_language=target_language, source_language=source_language)
         self.inner, self.detector, self.whole = inner, detector, whole
         self.on_audio: Callable[[rtc.AudioFrame], None] = lambda _: None
+        # 声が始まったか終わったかと、それが分かるまでにかかった秒数
+        self.on_speaking: Callable[[bool, float], None] = lambda *_: None
         # 発言の番号、これまでの文字、話し終えたか（、Geminiが判定した言語）
         self.on_source: Callable[[int, str, bool, str | None], None] = lambda *_: None
         self.on_translation: Callable[[int, str, bool], None] = lambda *_: None
@@ -217,12 +287,15 @@ class UtteranceSession(TranslationModelSession):
         self._out = aio.Chan[TranslatedAudioFrame | OutputSpeechStopped]()
         self._queue: deque[_Utterance] = deque()  # 先頭が、いま流している発言
         self._speaking: _Utterance | None = None
+        self._voice = False  # 声が続いているか。拾った音も含む
+        self._quiet = False  # 周りの声だけになり、次に話し始めるのを待っている
+        model.on_speaking(False, 0.0)
         self._count = 0
         self._worked = False  # 一度でも文字か訳が届いた。その後の失敗は、設定の誤りではない
         self._plays_until = self._loud_until = 0.0  # 流した訳が鳴り終わる時刻
         self._tasks: set[asyncio.Task] = set()
         self._standby = self._connect()
-        self._detector = model.detector(self._on_speech, self._on_end)
+        self._detector = model.detector(self._on_speech, self._on_end, self._on_quiet)
         self._spawn(self._run())
 
     @property
@@ -292,6 +365,9 @@ class UtteranceSession(TranslationModelSession):
     # ---- 話した声 ----
 
     def _on_speech(self, frame: rtc.AudioFrame) -> None:
+        if not self._voice and not self._quiet:
+            self._voice = True
+            self._model.on_speaking(True, MIN_SPEECH)
         u = self._speaking
         if u is not None and u.dropped:
             if self._now() <= self._model.voices_end() + ECHO_TAIL:
@@ -320,7 +396,13 @@ class UtteranceSession(TranslationModelSession):
         elif u.seconds >= WHOLE_LIMIT:
             self._send_all(u)
 
+    def _on_quiet(self) -> None:
+        self._voice, self._quiet = False, True
+        self._model.on_speaking(False, CROWD_PAUSE)
+
     def _on_end(self) -> None:
+        self._voice = self._quiet = False
+        self._model.on_speaking(False, PAUSE)
         if (u := self._speaking) is not None:
             self._speaking = None
             if u.waiting and not u.dropped:

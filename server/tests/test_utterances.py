@@ -487,3 +487,50 @@ def test_a_wrong_guess_between_languages_of_the_same_script_does_not_stop_the_tr
     spoken = lambda translation: spoken_in_target("Please call me Ken.", "en", "vi", "vi", translation)
     assert not spoken("Vui lòng gọi")  # 訳が原文と違うので、英語から訳している
     assert spoken("") and spoken("Please call") and spoken("Please call me Ken.")
+
+
+def test_the_start_and_end_of_a_voice_are_told_once():
+    async def scenario():
+        call, told = Call(), []
+        call.model.on_speaking = lambda speaking, delay: told.append((speaking, delay))
+        await call.speak()
+        await call.speak()
+        await call.close()
+        return told
+    assert run(scenario) == [(True, utterances.MIN_SPEECH), (False, utterances.PAUSE)] * 2
+
+
+def split_by_level(*sounds):
+    """声が途切れないまま、大きさだけが変わる音を区切る。発言ごとの、大きさと秒数を返す。"""
+    utterances_, current, quiet = [], [], []
+    splitter = utterances.CrowdSplitter(
+        current.append, lambda: (utterances_.append(list(current)), current.clear()),
+        lambda: quiet.append(True))
+    pushed = []
+    for level, seconds in sounds:
+        for _ in range(round(seconds / 0.02)):
+            pushed.append(tone(level))
+            splitter.push(pushed[-1])
+    splitter.end()
+    assert [f for u in utterances_ for f in u] == pushed  # 音を捨てず、順番も変えない
+    return [(sum(hearing.loudness(f) > 0.05 for f in u) * 0.02, len(u) * 0.02)
+            for u in utterances_], len(quiet)
+
+
+def test_speech_is_split_even_while_others_keep_talking():
+    crowd, voice = 0.03, 0.1
+    found, quiet = split_by_level((crowd, 8), (voice, 2), (crowd, 3), (voice, 1), (crowd, 3))
+    assert [round(loud, 1) for loud, _ in found] == [0, 2, 1] and quiet == 3
+    # 次の発言には、声が大きくなる前の0.4秒ほども含む
+    assert found[1][1] == pytest.approx(2 + 3, abs=0.2)
+    assert found[0][1] == pytest.approx(8 - 0.4, abs=0.15)
+
+
+def test_one_person_talking_for_long_is_not_split():
+    syllables = [(0.1, 0.3), (0.02, 0.2)] * 30
+    assert len(split_by_level(*syllables)[0]) == 1
+
+
+def test_a_brief_rise_of_other_voices_does_not_split():
+    crowd = 0.03
+    assert len(split_by_level((crowd, 7), (0.07, 0.15), (crowd, 3), (0.07, 0.15), (crowd, 3))[0]) == 1

@@ -323,6 +323,32 @@ def test_speech_without_a_transcript_is_reported():
     assert hearing((1, quiet), (8, 0.01)) == 0  # 小さな騒音
 
 
+def test_speech_in_loud_noise_is_reported():
+    """騒音が続くと、話し終えても静かにならない。声が終わったという知らせで区切る。"""
+    clock = [0.0]
+    check = HearingCheck(lambda: clock[0])
+
+    def noise(seconds):
+        for _ in range(round(seconds * 10)):
+            clock[0] += 0.1
+            check.on_audio(0.1, 0.08)
+
+    check.on_voice(False, 0.0)
+    noise(3)
+    assert check.recent() == []  # 騒音だけでは、話しているとみなさない
+    for spoken, reported in ((1.0, 1), (0.3, 0)):  # 短い声は、騒音の長さを足さずに決める
+        started = clock[0]
+        noise(0.1)
+        check.on_voice(True, 0.1)
+        noise(spoken - 0.1)
+        assert len(check.recent()) > len(check.spoken)
+        noise(0.7)
+        check.on_voice(False, 0.7)
+        assert check.spoken[-1] == pytest.approx((started, started + spoken))
+        noise(5)
+        assert len(check.take_unheard()) == reported
+
+
 def test_sound_that_overlaps_others_is_not_the_speakers_own():
     assert overlaps((10, 11), [(3, 4), (9.8, 10.7)])
     assert not overlaps((10, 11), [(10.8, 14)]) and not overlaps((10, 11), [])
