@@ -50,9 +50,9 @@ def look_inside():
     return run("sudo", "sample", run("pgrep", "-x", "Runner"), "2", "-mayDie", "-file", str(record))[-200:]
 
 
-def voice_returned():
+def voice_returned(seconds=9):
     """電話が切れた後、アプリが裏のままでも、iPhoneの音声が相手に届き始めるか。"""
-    since, limit = time.strftime("%H:%M:%S", time.gmtime()), time.time() + 9
+    since, limit = time.strftime("%H:%M:%S", time.gmtime()), time.time() + seconds
     while time.time() < limit:
         for line in (folder / f"{name}-peer.log").read_text().splitlines():
             if line[:8] > since and re.search(r"iPhoneから: .*音声 +[1-9]", line):
@@ -85,6 +85,8 @@ def do(order):
             return switch_both("BlackHole 2ch", "BlackHole 16ch")
         case "電話の後、音声が戻るかを見る":
             return voice_returned()
+        case "電話の後、遅れて音声が戻るかを見る":
+            return voice_returned(28)
         case "アプリの中を調べる":
             return look_inside()
         case "アプリを止める":

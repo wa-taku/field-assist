@@ -100,6 +100,13 @@ final class CallTests: XCTestCase {
             ask("電話の後、音声が戻るかを見る")
             wait(15)
         }
+        signal("call.begin")
+        say("★ 9回目の電話がかかってきた（アプリは裏）")
+        wait(7)
+        signal("call.end.slow")
+        say("★ 9回目の電話が切れた（アプリは裏のまま、音声装置が戻るのに15秒かかる）")
+        ask("電話の後、遅れて音声が戻るかを見る")
+        wait(10)
         app.activate()
         say("★ アプリに戻った")
         expect(myHold, shown: false)
