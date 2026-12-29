@@ -85,7 +85,7 @@ final class CallTests: XCTestCase {
         describe("戻った後")
     }
 
-    /// まれに音声が戻らないことがあるので、回数を増やして調べる。
+    /// まれに起きる失敗を見つけるため、回数を増やす。
     func testRecalls() throws { try recall(times: 30) }
 
     /// 裏にいる間に、短い電話がくり返しかかってくる。毎回、アプリに戻らなくても音声が戻るかを見る。

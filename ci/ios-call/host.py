@@ -61,7 +61,7 @@ def look_inside():
 def voice_returned(seconds=23, slow=False):
     """電話が切れた後、アプリが裏のままでも、iPhoneの音声が相手に届き始めるか。
 
-    OSの処理が詰まり、11〜14秒かかることがある。アプリは25秒待つので、その間に戻ればよい。
+    ふつうは数秒で戻るが、混んだMacでは20秒近くかかることがある。アプリは25秒待つので、その間に戻ればよい。
     """
     since, start, looked = time.strftime("%H:%M:%S", time.gmtime()), time.time(), ""
     while time.time() < start + seconds:

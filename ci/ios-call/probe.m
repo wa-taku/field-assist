@@ -158,7 +158,7 @@ static void received(CFNotificationCenterRef center, void *observer, CFStringRef
   NSString *order = [(__bridge NSString *)name substringFromIndex:@"assist.".length];
   if ([order isEqual:@"call.begin"]) interrupt(YES);
   if ([order isEqual:@"call.end"]) interrupt(NO);
-  // 電話の後、音声装置が戻るのに約12秒かかったことがある
+  // 端末が混んで、音声装置が戻るのが遅れた場合
   if ([order isEqual:@"call.end.slow"]) {
     slow = 15;
     interrupt(NO);
