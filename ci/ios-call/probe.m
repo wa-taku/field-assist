@@ -194,9 +194,56 @@ static void watchVideo(void) {
   dispatch_resume(timer);
 }
 
+/// 通信の部品が数えている、映像の届き方と送り方を記録する。
+static void watchNetwork(void) {
+  static NSHashTable *connections;
+  connections = [NSHashTable weakObjectsHashTable];
+  SEL answer = NSSelectorFromString(@"setRemoteDescription:completionHandler:");
+  Method method = class_getInstanceMethod(NSClassFromString(@"RTCPeerConnection"), answer);
+  if (!method) return note(@"通信の部品が見つからない");
+  void (*set)(id, SEL, id, id) = (void (*)(id, SEL, id, id))method_getImplementation(method);
+  method_setImplementation(method, imp_implementationWithBlock(^(id connection, id description, id done) {
+                             @synchronized(connections) { [connections addObject:connection]; }
+                             set(connection, answer, description, done);
+                           }));
+  static dispatch_source_t timer;
+  timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC, 0);
+  dispatch_source_set_event_handler(timer, ^{
+    NSArray *all;
+    @synchronized(connections) { all = connections.allObjects; }
+    for (id connection in all) {
+      void (^done)(id) = ^(id report) {
+        for (id one in [[report valueForKey:@"statistics"] allValues]) {
+          NSDictionary *v = [one valueForKey:@"values"];
+          NSString *type = [one valueForKey:@"type"];
+          if (![v[@"kind"] isEqual:@"video"]) continue;
+          if ([type isEqual:@"inbound-rtp"]) {
+            note([NSString stringWithFormat:@"映像の受信: %@x%@ 届いた %@枚 戻した %@枚（鍵 %@） 捨てた %@枚 | %@個 失った %@個 誤り訂正 %@個 | 再送の依頼 %@ 鍵の依頼 %@ 戻す時間 %.1f秒 待ち %.1f秒",
+                                            v[@"frameWidth"], v[@"frameHeight"], v[@"framesReceived"], v[@"framesDecoded"], v[@"keyFramesDecoded"],
+                                            v[@"framesDropped"], v[@"packetsReceived"], v[@"packetsLost"], v[@"fecPacketsReceived"], v[@"nackCount"],
+                                            v[@"pliCount"], [v[@"totalDecodeTime"] doubleValue], [v[@"jitterBufferDelay"] doubleValue]]);
+          }
+          if ([type isEqual:@"outbound-rtp"]) {
+            note([NSString stringWithFormat:@"映像の送信 %@: %@x%@ %@枚（鍵 %@） %@個 使用 %@ 抑えた理由 %@ 鍵の依頼 %@", v[@"rid"] ?: @"", v[@"frameWidth"],
+                                            v[@"frameHeight"], v[@"framesEncoded"], v[@"keyFramesEncoded"], v[@"packetsSent"], v[@"active"],
+                                            v[@"qualityLimitationReason"], v[@"pliCount"]]);
+          }
+        }
+      };
+      SEL ask = NSSelectorFromString(@"statisticsWithCompletionHandler:");
+      ((void (*)(id, SEL, id))[connection methodForSelector:ask])(connection, ask, done);
+    }
+  });
+  dispatch_resume(timer);
+}
+
 __attribute__((constructor)) static void start(void) {
   replaceRoute();
-  dispatch_async(dispatch_get_main_queue(), ^{ watchVideo(); });
+  dispatch_async(dispatch_get_main_queue(), ^{
+    watchVideo();
+    watchNetwork();
+  });
   for (NSString *order in @[ @"call.begin", @"call.end", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,
                                     (__bridge CFStringRef)[@"assist." stringByAppendingString:order], NULL,

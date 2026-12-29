@@ -180,8 +180,9 @@ async def main(role, folder=".", language="ja"):
     def left(p):
         if is_phone(p):
             say("★ iPhoneが抜けた")
-            if role == "broadcast":
-                gone.set()  # 見る側のiPhoneが通話を終えた。配信する側のiPhoneなら、戻ってくるのを待つ
+            if role == "broadcast":  # 見る側のiPhoneが戻らなければ、通話を終えたとみなす。配信する側のiPhoneなら、待ち続ける
+                asyncio.get_running_loop().call_later(
+                    8, lambda: any(map(is_phone, room.remote_participants.values())) or gone.set())
 
     room.on("disconnected", lambda *_: (say("★ 通話が終わった"), gone.set()))
     await room.connect(r.json()["livekit_url"], r.json()["token"])
