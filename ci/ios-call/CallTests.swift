@@ -37,11 +37,12 @@ final class CallTests: XCTestCase {
         app.launch()
         say("★ アプリを開いた")
         if find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) { return } // 前の試験でサインイン済み
-        try tap("label BEGINSWITH 'Local'", "接続先のローカル")
-        try tap("label == 'Connect'", "接続する")
         try type("label BEGINSWITH 'Your name'", "iPhone")
         try type("label BEGINSWITH 'Access code'", "dev-code\n")
-        _ = find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 20)
+        if !find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) {
+            try tap("label == 'Sign in'", "サインイン")
+            _ = find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 20)
+        }
         picture("home")
     }
 

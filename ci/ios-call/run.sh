@@ -46,6 +46,7 @@ python -u audio.py >>"$out/audio.log" 2>&1 &
 trap 'kill $! 2>/dev/null' EXIT
 
 scenario watch "$app" testWatch broadcast 60
+grep -q "通話が始まった" "$out/watch-steps.log" || { echo "通話を始められないので、ここで終わります"; exit 1; }
 scenario broadcast "$app" testBroadcast watch 60
 
 # 比較：裏で音声を続ける指定（UIBackgroundModes）を外したアプリ
