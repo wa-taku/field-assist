@@ -20,9 +20,12 @@ jobs:
           set +e +o pipefail
           ls -la
           pick() { grep -aE "^2026-12-29 $2" "$1" | grep -avE "CFBundle|User Defaults|useractivity|AXRuntime|TCC:"; }
-          echo "##### recall runner task and suspension"
-          pick recall-app.log "10:1[89]:" | grep -aiE "runningboard|assertion|background ?task|suspend|expir|Terminat|call audio" | cut -c12-330 | head -90
-          echo "##### recall audio after end of call"
-          pick recall-app.log "10:18:5[4-9]" | grep -a "Runner\[" | grep -aE "avfaudio|aurioc|aqme|AMCP|WebRTC|webrtc|Flutter|flutter|RTC|remoteAssist" | grep -avE "SetProperty|MEDeviceStreamClient|AggregateDevice" | cut -c12-260 | head -170
-          echo "##### recall errors"
-          pick recall-app.log "10:(18:[45]|19|2)" | grep -a "Runner\[" | grep -aE " (E|F) +Runner" | cut -c12-300 | head -60
+          short() { cut -c12-380 | sed -E 's/app<com.example.remoteAssist[^>]*>/APP/g; s/\[com.apple.runningboard:([a-z]+)\]/[\1]/'; }
+          echo "##### recall osdecision"
+          pick recall-app.log "10:(18:(4[6-9]|5[0-9])|19:[0-3])" | grep -a "runningboardd\[" | grep -a "remoteAssist" | grep -aiE "call audio|suspend|role|state update|Calculated|Setting|jetsam|assertions|Acquiring|Invalidating|expir|darwin|cpu" | grep -avE "PERF|Updating events|Removing events" | short | head -150
+          echo "##### recall app alive"
+          pick recall-app.log "10:(18:5[4-9]|19:[0-3])" | grep -a "Runner\[33976" | awk '{print substr($2,1,8)}' | sort | uniq -c
+          echo "##### recall app around"
+          pick recall-app.log "10:(18:5[5-9]|19:[0-3])" | grep -a "Runner\[33976" | awk '$2>"10:18:55.126"' | short | head -60
+          echo "##### phone osdecision (recovered)"
+          pick phone-app.log "10:26:(0[1-9]|1[0-9])" | grep -a "runningboardd\[" | grep -a "remoteAssist" | grep -aiE "call audio|suspend|role|Calculated|assertions|Acquiring|expir|darwin" | grep -avE "PERF|Updating events|Removing events" | short | head -90
