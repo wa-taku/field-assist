@@ -25,6 +25,12 @@
 | `unreadable` 読めない写真（ぼけ、反射、遠い、隠れている） | 10 | 空 |
 | `safety` 「電源を入れてよいか」など | 質問5つほど。写真はほかと同じでよい | 空 |
 
+## 用意済みの60枚
+
+プロジェクトのファイルの `vision-eval/eval-photos.zip` に、写真60枚と `photos.csv`（質問65問と正解）があります。`poc/vision` の中で展開すれば、そのまま使えます。写真に似せてプログラムで作った画像で、会社名や型番は架空です。
+
+**本物の現場の写真より読みやすい可能性があります。** 基準に届かなければ組み込みを見送る根拠になりますが、届いても本物の写真での確認が要ります。
+
 ## 準備
 
 Python 3.11以上、[gcloud CLI](https://cloud.google.com/sdk/docs/install)、課金を有効にしたGoogle Cloudのプロジェクトが必要です。
@@ -36,13 +42,18 @@ pip install -r requirements.txt
 export GOOGLE_CLOUD_PROJECT=<プロジェクトID>
 gcloud services enable aiplatform.googleapis.com --project $GOOGLE_CLOUD_PROJECT
 gcloud auth application-default login
-cp photos.example.csv photos.csv
+unzip eval-photos.zip    # 用意済みの60枚を使うとき
 ```
 
+自分の写真を使うときは、次のようにします。
+
 1. 写真（JPEGかPNG）を `photos/` に置きます。iPhoneのHEICは、JPEGに変えてください。
-2. `photos.csv` を、置いた写真に合わせて書き換えます。Excelで保存するときは「CSV UTF-8」を選びます。
-3. Claude Haiku 5.5は、Google CloudのModel Gardenで有効にします。使わないときは `--models` で外します。
-4. GPT-6 Lunaも比べるときは、OpenAIのAPIキーを `OPENAI_API_KEY` に設定します。なければ自動で飛ばします。OpenAIには、監視のための記録が最長30日残ります。
+2. `photos.example.csv` を `photos.csv` に写し、置いた写真に合わせて書き換えます。Excelで保存するときは「CSV UTF-8」を選びます。
+
+モデルの準備は次のとおりです。
+
+- Claude Haiku 5.5は、Google CloudのModel Gardenで有効にします。使わないときは `--models` で外します。
+- GPT-6 Lunaも比べるときは、OpenAIのAPIキーを `OPENAI_API_KEY` に設定します。なければ自動で飛ばします。OpenAIには、監視のための記録が最長30日残ります。
 
 `photos/`、`photos.csv`、`out/` はGitに入りません。
 
