@@ -25,6 +25,7 @@
 | [`infra.yml`](../.github/workflows/infra.yml) | Terraformを変えたとき | 書式と内容の検査、クラウドに触れないテスト |
 | [`app.yml`](../.github/workflows/app.yml) | アプリを変えたとき | 検査、テスト、Android版のビルド |
 | [`ios-build.yml`](../.github/workflows/ios-build.yml) | iPhone版に関わるファイルを変えたとき | iPhone版のビルド |
+| [`ios-call.yml`](../.github/workflows/ios-call.yml) | 手で動かしたとき | iPhoneシミュレーターで通話し、アプリを離れても続くかを確かめる |
 | [`deploy.yml`](../.github/workflows/deploy.yml) | サーバーかTerraformの変更が `main` に入ったとき | テストに通ったら、Azureに反映する |
 
 反映では、次の順に進みます。途中で失敗すると止まります。
