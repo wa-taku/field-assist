@@ -1,0 +1,37 @@
+# 一時的なもの：試験の記録から、ログに出していない部分を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ios-call
+          run-id: 52488611336
+          github-token: ${{ github.token }}
+      - run: |
+          ls | head -80
+          echo "##### hold-peer"; tail -5 hold-peer.log
+          echo "##### api"; grep -nE "ERROR|Traceback|Exception" api.log | head
+          for t in 28:0 28:2 28:3 28:5; do
+            echo "##### app 09:$t"
+            grep -aE "^2026-12-29 09:$t" phone-app.log | grep -a "Runner\[" | grep -aiE "session|engine|interrupt|activ|record|playout|webrtc|audio_device|error|fail" \
+              | grep -avE "CFBundle|User Defaults|ddagg|AXRuntime|xpc:|FrontBoard|UIKit|BackBoard" | cut -c12-330 | awk '!seen[substr($0,14,170)]++' | head -110
+          done
+      - run: |
+          pip install --quiet pillow
+          for f in phone-*電話の間*.png; do
+            python3 -c "
+          import sys, io, base64
+          from PIL import Image
+          i = Image.open(sys.argv[1]).convert('RGB'); i.thumbnail((620, 1350)); b = io.BytesIO(); i.save(b, 'JPEG', quality=80)
+          t = base64.b64encode(b.getvalue()).decode()
+          print('PIC', sys.argv[1]); [print('B64', t[k:k+4000]) for k in range(0, len(t), 4000)]" "$f"
+          done
