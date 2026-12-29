@@ -97,7 +97,8 @@ final class CallTests: XCTestCase {
             wait(7)
             signal("call.end")
             say("★ \(time)回目の電話が切れた（アプリは裏のまま）")
-            wait(17)
+            ask("電話の後、音声が戻るかを見る")
+            wait(15)
         }
         app.activate()
         say("★ アプリに戻った")
@@ -312,11 +313,10 @@ final class CallTests: XCTestCase {
         if find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) { return } // 前の試験でサインイン済み
         try type("label BEGINSWITH 'Your name'", "iPhone")
         try type("label BEGINSWITH 'Access code'", "dev-code\n")
-        if !find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) {
-            // 遅れてサインインできていることもある
+        // 試験のMacが重いと、サーバーの返事が間に合わないことがある。人と同じように、もう一度押す
+        for _ in 0..<4 where !find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 15) {
             let button = find("label == 'Sign in'")
             if button.exists { press(button) }
-            _ = find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 20)
         }
         picture("home")
     }
@@ -360,6 +360,7 @@ final class CallTests: XCTestCase {
             }
             if ended.waitForExistence(timeout: 15) { return describe("終わった後") }
             describe("終了を押しても、終わらない")
+            ask("アプリの中を調べる")
         }
         throw NSError(domain: "通話を終えられない", code: 1)
     }

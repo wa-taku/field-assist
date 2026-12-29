@@ -7,11 +7,13 @@
 import ctypes
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
 
 steps, folder = map(pathlib.Path, sys.argv[1:])
+name = steps.name.removesuffix("-steps.log")
 
 
 def run(*command):
@@ -42,6 +44,24 @@ def set_rate(name, rate):
         ctypes.byref(ctypes.c_double(rate)))
 
 
+def look_inside():
+    """アプリが固まったときに、どの処理が何を待っているかを残す。"""
+    record = folder / f"{name}-stack-{time.strftime('%H%M%S', time.gmtime())}.txt"
+    return run("sudo", "sample", run("pgrep", "-x", "Runner"), "2", "-mayDie", "-file", str(record))[-200:]
+
+
+def voice_returned():
+    """電話が切れた後、アプリが裏のままでも、iPhoneの音声が相手に届き始めるか。"""
+    since, limit = time.strftime("%H:%M:%S", time.gmtime()), time.time() + 9
+    while time.time() < limit:
+        for line in (folder / f"{name}-peer.log").read_text().splitlines():
+            if line[:8] > since and re.search(r"iPhoneから: .*音声 +[1-9]", line):
+                return f"戻った {line[:8]}"
+        time.sleep(0.5)
+    (folder / f"{name}.bad").touch()
+    return f"戻らない / {look_inside()}"
+
+
 def do(order):
     match order:
         case "回り込みを入れる":
@@ -63,6 +83,10 @@ def do(order):
             return f"{result} / {switch_both('BlackHole 64ch', 'BlackHole 64ch')}"
         case "元に戻す":
             return switch_both("BlackHole 2ch", "BlackHole 16ch")
+        case "電話の後、音声が戻るかを見る":
+            return voice_returned()
+        case "アプリの中を調べる":
+            return look_inside()
         case "アプリを止める":
             return run("pkill", "-STOP", "-x", "Runner")
         case "アプリを動かす":
