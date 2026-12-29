@@ -1,0 +1,24 @@
+# 一時的なもの：8回目の試験の記録から、アプリが裏で動く許可の部分を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ios-call
+          run-id: 52436570299
+          github-token: ${{ github.token }}
+      - run: |
+          ls -la
+          for f in without broadcast; do
+            grep -aE "runningboardd" $f-app.log | grep -av "xctrunner" | cut -c1-600 | gzip -9 | base64 -w 3000 | sed "s/^/RB_$f /"
+            grep -aE "Runner\[" $f-app.log | grep -aiE "AVAudioSession|RouteChange|interrupt|as_client|UIApplication.*state|suspend|didEnterBackground" | cut -c1-400 | awk '!seen[substr($0,30)]++' | gzip -9 | base64 -w 3000 | sed "s/^/RU_$f /"
+          done
