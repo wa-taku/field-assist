@@ -1,13 +1,17 @@
-# iPhoneシミュレーターで、サーバーにつないで通話できるかと、アプリを離れても続くかを確かめる
+# iPhoneシミュレーターで、サーバーにつないで通話し、アプリを離れたとき、着信、イヤホン、カメラの切り替えを確かめる
 # macOSは利用枠を多く使うため、手で動かしたときだけ動く
 name: iPhone版の通話
 
 on:
+  push: # 作っている間だけ
+    paths:
+      - ci/ios-call/**
+      - .github/workflows/ios-call.yml
   workflow_dispatch:
     inputs:
       scenes:
-        description: 試す場面（watch＝見る側、broadcast＝配信する側、without＝裏で続ける設定を外した比較）
-        default: watch broadcast without
+        description: 試す場面（camera＝カメラ、phone＝着信、headset＝イヤホン、watch＝見る側、broadcast＝配信する側、long＝画面を閉じて5分半）
+        default: camera phone headset watch broadcast long
 
 permissions:
   contents: read
@@ -31,6 +35,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # 書き間違いは、時間のかかる準備の前に見つける
+      - name: 試験の部品を検査する
+        run: |
+          mkdir -p "$OUT"
+          ci/ios-call/probe.sh "$OUT"
+          platform=$(xcrun --sdk iphonesimulator --show-sdk-platform-path)/Developer
+          xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 -target arm64-apple-ios16.0-simulator \
+            -F "$platform/Library/Frameworks" -I "$platform/usr/lib" ci/ios-call/CallTests.swift
+
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
@@ -40,10 +53,9 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          mkdir -p "$OUT"
-          pip install --quiet -r server/requirements.txt httpx sounddevice &
+          pip install --quiet -r server/requirements.txt httpx sounddevice numpy &
           brew install --quiet livekit postgresql@18 xcodegen switchaudio-osx
-          brew install --quiet --cask blackhole-2ch blackhole-16ch
+          brew install --quiet --cask blackhole-2ch blackhole-16ch blackhole-64ch
           wait $!
 
       # シミュレーターのマイクとスピーカーを、仮想の音声装置につなぐ
@@ -67,7 +79,7 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/Runner.app
-          key: ios-call-${{ hashFiles('app/lib/**', 'app/ios/**', 'app/pubspec.lock', 'ci/ios-call/camera.py') }}
+          key: ios-call-${{ hashFiles('app/lib/**', 'app/ios/**', 'app/pubspec.lock', 'ci/ios-call/simulator.py') }}
 
       - name: アプリを作る
         if: steps.cache.outputs.cache-hit != 'true'
@@ -76,7 +88,7 @@ jobs:
           export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
           cd app
           flutter pub get --enforce-lockfile
-          python ../ci/ios-call/camera.py ~/.pub-cache/hosted/pub.dev build/ios
+          python ../ci/ios-call/simulator.py ~/.pub-cache/hosted/pub.dev build/ios
           flutter build ios --simulator --debug --no-pub 2>&1 | tail -30
           grep -rqa "simulator camera" build/ios/iphonesimulator/Runner.app || { echo "::error::代わりの映像が、アプリに入っていません"; exit 1; }
           cp -R build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/"
@@ -91,8 +103,24 @@ jobs:
 
       - name: 通話する
         env:
-          SCENES: ${{ inputs.scenes }}
+          SCENES: ${{ inputs.scenes || 'camera phone headset' }}
         run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT" "$SCENES"
+
+      - name: 記録をログに出す（作っている間だけ）
+        if: always()
+        run: |
+          cd "$OUT"
+          shopt -s nullglob
+          for f in *-test.log; do echo "##### $f"; grep -vE "^ *(t =|$)" "$f" | tail -c 3000; done
+          for f in *-app.log; do
+            echo "##### $f"
+            grep "Runner\[" "$f" | grep -iE "flutter: |audioengine|audio_engine|AVAudioEngine|webrtc|\[LiveKit\]|exception|interrupt|as_client|simulator camera" |
+              grep -vE "User Defaults|CFBundle|BackgroundTask|FrontBoard|cameracapture" | cut -c12-300 | awk '!seen[substr($0,48)]++' | head -c 24000 || true
+            echo "##### $f（裏で動く許可）"
+            grep runningboardd "$f" | grep -v xctrunner | grep -E "Acquiring|Invalidating|suspend|Calculated state" |
+              grep -vE "bailing out|Snapshot|injecting|BSNS|Keyboard|AnimationFence" | cut -c12-300 | awk '!seen[substr($0,48)]++' | tail -40 || true
+          done
+          for f in *.png; do sips -Z 700 -s format jpeg -s formatOptions 45 "$f" --out p.jpg >/dev/null && echo "PICTURE $f $(base64 -i p.jpg)"; done
 
       - name: 記録を残す
         if: always()

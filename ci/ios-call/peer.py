@@ -12,6 +12,7 @@ import time
 from array import array
 
 import httpx
+import numpy as np
 from livekit import rtc
 
 RATE = 48000
@@ -22,8 +23,47 @@ def say(*words):
     print(time.strftime("%H:%M:%S", time.gmtime()), *words, flush=True)
 
 
-def is_loud(samples):
-    return sum(map(abs, samples)) / max(len(samples), 1) > 300
+def strength(x, hz, rate=16000):
+    """その高さの音の大きさ。最大は32767。"""
+    return 2 * abs(np.mean(x * np.exp(-2j * np.pi * hz * np.arange(len(x)) / rate)))
+
+
+def upright(width, height, turn):
+    """正しい向きで見たときの幅と高さと、その位置が、送られた絵のどこにあるかを返す関数。"""
+    if turn == 90:
+        return height, width, lambda u, v: (v, height - 1 - u)
+    if turn == 180:
+        return width, height, lambda u, v: (width - 1 - u, height - 1 - v)
+    if turn == 270:
+        return height, width, lambda u, v: (width - 1 - v, u)
+    return width, height, lambda u, v: (u, v)
+
+
+def picture(grey, turn, width=640, height=360, side=(255, 0, 0)):
+    """正しい向きで見ると、上が緑、左が赤になる絵。simulator.py と同じ模様。"""
+    w, h, at = upright(width, height, turn)
+    u, v = np.meshgrid(np.arange(w), np.arange(h))
+    image = np.full((height, width, 4), (grey, grey, grey, 255), np.uint8)
+    x, y = at(u, v)
+    for where, color in ((u < w / 4, side), (v < h / 4, (0, 176, 0))):
+        image[y[where], x[where]] = (*color, 255)
+    return image
+
+
+def describe(frame, turn):
+    """届いた絵の向きと、上と左の色。"""
+    w, h, at = upright(frame.width, frame.height, turn)
+    if frame.type != rtc.VideoBufferType.RGBA:
+        frame = frame.convert(rtc.VideoBufferType.RGBA)
+    image = np.frombuffer(frame.data, np.uint8).reshape(frame.height, frame.width, 4)
+
+    def color(u, v):
+        x, y = at(int(w * u), int(h * v))
+        r, g, b = map(int, image[y, x, :3])
+        return "緑" if g > max(r, b) + 60 else "赤" if r > max(g, b) + 60 else "青" if b > max(r, g) + 60 else "灰"
+
+    shape = "縦長" if h > w else "横長"
+    return f"{shape} 上={color(.5, .1)} 下={color(.5, .9)} 左={color(.1, .6)} 右={color(.9, .6)}"
 
 
 async def sign_in(name):
@@ -52,7 +92,7 @@ async def main(role, language="ja"):
     r.raise_for_status()
 
     room, gone, tasks = rtc.Room(), asyncio.Event(), []
-    count = {"映像": 0, "声": 0.0, "訳の声": 0.0}
+    count = {"映像": 0, "声": 0.0, "訳の声": 0.0, "回り込み": 0.0}
     captions, playing = {}, {}
     voice = None  # iPhoneの声のトラック
 
@@ -63,14 +103,26 @@ async def main(role, language="ja"):
         return "カメラ" if publication.source == rtc.TrackSource.SOURCE_CAMERA else "マイク"
 
     async def listen(track, name):
+        rest = np.zeros(0)
         async for event in rtc.AudioStream(track, sample_rate=16000, num_channels=1):
-            samples = array("h", event.frame.data.tobytes())
-            if is_loud(samples):
-                count[name] += len(samples) / 16000
+            rest = np.concatenate([rest, np.frombuffer(event.frame.data, np.int16)])
+            while len(rest) >= 1600:
+                block, rest = rest[:1600], rest[1600:]
+                if name == "声" and strength(block, 440) > max(100, strength(block, 300) / 2):
+                    count["回り込み"] += 0.1  # iPhoneが再生した訳の声（440Hz）が、マイクから戻ってきた
+                elif np.mean(np.abs(block)) > 300:
+                    count[name] += 0.1
 
     async def look(track):
-        async for _ in rtc.VideoStream(track):
+        seen, before = 0, ""
+        async for event in rtc.VideoStream(track):
             count["映像"] += 1
+            if seen % 5 == 0:
+                now = describe(event.frame, int(event.rotation) * 90)
+                if now != before:
+                    say("★ iPhoneの映像:", now)
+                before = now
+            seen += 1
 
     @room.on("track_subscribed")
     def subscribed(track, publication, participant):
@@ -118,17 +170,15 @@ async def main(role, language="ja"):
             await source.capture_frame(rtc.AudioFrame(data.tobytes(), RATE, 1, n))
 
     async def show():
-        """縦に動く帯。止まっていないことを、画面の写真で見分けられるようにする。"""
-        width, height = 640, 360
-        video = rtc.VideoSource(width, height)
+        """スマートフォンを縦に持って撮った映像と同じく、横長の絵に「90度回す」という印を付けて送る。"""
+        video = rtc.VideoSource(640, 360)
         await room.local_participant.publish_track(
             rtc.LocalVideoTrack.create_video_track("cam", video),
             rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_CAMERA))
-        green, white = bytes([0, 120, 60, 255]) * width, bytes([255, 255, 255, 255]) * width
+        frames = [rtc.VideoFrame(640, 360, rtc.VideoBufferType.RGBA, picture(60 + grey, 90).tobytes())
+                  for grey in range(0, 160, 8)]
         while True:
-            top = int(time.time() * 60) % (height - 40)
-            frame = green * top + white * 40 + green * (height - 40 - top)
-            video.capture_frame(rtc.VideoFrame(width, height, rtc.VideoBufferType.RGBA, frame))
+            video.capture_frame(frames[int(time.time() * 15) % len(frames)], rotation=rtc.VideoRotation.VIDEO_ROTATION_90)
             await asyncio.sleep(1 / 15)
 
     tasks.append(asyncio.create_task(speak()))
@@ -148,7 +198,7 @@ async def main(role, language="ja"):
         mine = sum(speaker == me for speaker in captions.values())
         say(f"iPhoneから: 映像 {(now['映像'] - before['映像']) / 2:4.1f}枚/秒 "
             f"音声 {max(total - sent, 0) / 2:3.0f}個/秒 声 {now['声'] - before['声']:3.1f}秒 "
-            f"訳の声 {now['訳の声'] - before['訳の声']:3.1f}秒 | 字幕 iPhone {len(captions) - mine} 相手 {mine}")
+            f"訳の声 {now['訳の声'] - before['訳の声']:3.1f}秒 回り込み {now['回り込み'] - before['回り込み']:3.1f}秒 | 字幕 iPhone {len(captions) - mine} 相手 {mine}")
         before, sent = now, total
     await http.post(f"/v1/broadcasts/{r.json()['broadcast_id']}/{'end' if role == 'broadcast' else 'leave'}")
     for task in tasks:

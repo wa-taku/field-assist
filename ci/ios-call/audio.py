@@ -1,35 +1,46 @@
 """iPhoneシミュレーターのマイクに声の代わりの音を入れ、スピーカーから出た音を2秒ごとに測る。
 
-仮想の音声装置（BlackHole）を2つ使う。Macの入力を2ch、出力を16chにしておく。
+仮想の音声装置（BlackHole）を使う。ふだんは、Macの入力を2ch、出力を16chにしておく。
+64chは、通話中に替える先（イヤホンの代わり）で、入力と出力の両方に使う。
+使い方: audio.py 合図のファイルを置くフォルダ
+  echo   があると、スピーカーの音を小さくしてマイクに戻す（イヤホンなしで使うときの回り込み）
+  other  の中身が変わると、64chを開き直す（周波数を変えた後に使う）
 """
 
+import pathlib
+import sys
 import time
 
 import numpy as np
 import sounddevice as sd
 
 RATE, CYCLE = 48000, 8
+LAG = RATE // 8  # スピーカーの音がマイクに戻るまでの遅れ
+folder = pathlib.Path(sys.argv[1])
+
+
+class Loop:
+    """スピーカーの音を、0.1秒ほど遅らせてマイクに戻す。"""
+
+    def __init__(self):
+        self.on, self.ring, self.wrote, self.read = False, np.zeros(RATE), 0, 0
+
+    def put(self, x):
+        self.ring[(self.wrote + np.arange(len(x))) % len(self.ring)] = x
+        self.wrote += len(x)
+
+    def take(self, frames):
+        if not self.on:
+            return 0
+        if not 0 <= self.wrote - self.read - frames <= 4 * LAG:
+            self.read = max(self.wrote - LAG - frames, 0)
+        x = self.ring[(self.read + np.arange(frames)) % len(self.ring)]
+        self.read += frames
+        return x * 0.5
 
 
 def device(name, key):
     return next(i for i, d in enumerate(sd.query_devices()) if name in d["name"] and d[key])
-
-
-phase = 0
-heard = []
-
-
-def play(out, frames, *_):
-    """4〜5秒の間だけ鳴らす。相手（peer.py）が話すのは0〜1秒。"""
-    global phase
-    t = (phase + np.arange(frames)) / RATE
-    phase += frames
-    level = 0.3 if 4 <= time.time() % CYCLE < 5 else 0
-    out[:] = (level * np.sin(2 * np.pi * 300 * t))[:, None]
-
-
-def record(data, *_):
-    heard.append(data[:, 0].copy())
 
 
 def strength(x, hz):
@@ -38,13 +49,67 @@ def strength(x, hz):
     return 2 * abs(np.mean(x * np.exp(-2j * np.pi * hz * t)))
 
 
-with (sd.OutputStream(RATE, device=device("BlackHole 2ch", "max_output_channels"), channels=2, callback=play),
-      sd.InputStream(RATE, device=device("BlackHole 16ch", "max_input_channels"), channels=2, callback=record)):
+def voice(loop=None):
+    """4〜5秒の間だけ鳴らす。相手（peer.py）が話すのは0〜1秒。"""
+    phase = 0
+
+    def play(out, frames, *_):
+        nonlocal phase
+        t = (phase + np.arange(frames)) / RATE
+        phase += frames
+        level = 0.3 if 4 <= time.time() % CYCLE < 5 else 0
+        x = level * np.sin(2 * np.pi * 300 * t)
+        out[:] = (x + loop.take(frames) if loop else x)[:, None]
+
+    return play
+
+
+def listener(heard, loop=None):
+    def record(data, *_):
+        heard.append(data[:, 0].copy())
+        if loop:
+            loop.put(data[:, 0])
+
+    return record
+
+
+def opened(name, heard, loop=None):
+    """nameが2つなら、マイクになる装置とスピーカーになる装置。"""
+    microphone, speaker = name
+    streams = [
+        sd.OutputStream(RATE, device=device(microphone, "max_output_channels"), channels=2, callback=voice(loop)),
+        sd.InputStream(RATE, device=device(speaker, "max_input_channels"), channels=2, callback=listener(heard, loop))]
+    for stream in streams:
+        stream.start()
+    return streams
+
+
+def measure(heard):
+    chunk = np.concatenate(heard) if heard else np.zeros(1)
+    heard.clear()
+    blocks = [chunk[i:i + RATE // 10] for i in range(0, len(chunk) - RATE // 10 + 1, RATE // 10)]
+    return (sum(strength(b, 440) > 0.002 for b in blocks) / 10,
+            sum(np.sqrt(np.mean(b * b)) > 0.0005 for b in blocks) / 10)
+
+
+def main():
+    loop, usual, other = Loop(), [], []
+    opened(("BlackHole 2ch", "BlackHole 16ch"), usual, loop)
+    streams, order = opened(("BlackHole 64ch", "BlackHole 64ch"), other), ""
     while True:
         time.sleep(2)
-        chunk, heard = np.concatenate(heard) if heard else np.zeros(1), []
-        blocks = [chunk[i:i + RATE // 10] for i in range(0, len(chunk) - RATE // 10 + 1, RATE // 10)]
-        translated = sum(strength(b, 440) > 0.002 for b in blocks) / 10
-        any_sound = sum(np.sqrt(np.mean(b * b)) > 0.0005 for b in blocks) / 10
+        loop.on = (folder / "echo").exists()
+        wanted = (folder / "other").read_text() if (folder / "other").exists() else ""
+        if wanted != order:
+            for stream in streams:
+                stream.close()
+            other.clear()
+            streams, order = opened(("BlackHole 64ch", "BlackHole 64ch"), other), wanted
+        (translated, any_sound), (moved, _) = measure(usual), measure(other)
         print(time.strftime("%H:%M:%S", time.gmtime()),
-              f"iPhoneのスピーカー: 訳の声 {translated:3.1f}秒 何かの音 {any_sound:3.1f}秒", flush=True)
+              f"iPhoneのスピーカー: 訳の声 {translated:3.1f}秒 何かの音 {any_sound:3.1f}秒 | 替えた先: 訳の声 {moved:3.1f}秒"
+              f"{' | 回り込みあり' if loop.on else ''}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

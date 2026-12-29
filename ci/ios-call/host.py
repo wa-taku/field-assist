@@ -1,0 +1,70 @@
+"""試験（CallTests.swift）の中からはできない操作を、Macの側で代わりに行う。
+
+操作の記録（steps.log）に「頼む: 操作」と書かれたら動く。
+使い方: host.py 操作の記録 合図のファイルを置くフォルダ
+"""
+
+import ctypes
+import json
+import pathlib
+import subprocess
+import sys
+import time
+
+steps, folder = map(pathlib.Path, sys.argv[1:])
+
+
+def run(*command):
+    done = subprocess.run(command, capture_output=True, text=True)
+    return (done.stdout + done.stderr).strip().replace("\n", " / ")
+
+
+def switch(kind, name):
+    return run("SwitchAudioSource", "-t", kind, "-s", name)
+
+
+def set_rate(name, rate):
+    """音声装置の周波数を変える。Bluetoothのイヤホンでマイクを使うと、16000Hzなどになる。"""
+    listed = subprocess.run(["SwitchAudioSource", "-a", "-f", "json"], capture_output=True, text=True).stdout
+    number = next(int(d["id"]) for d in map(json.loads, listed.splitlines()) if d["name"] == name)
+    code = lambda text: int.from_bytes(text.encode(), "big")
+    address = (ctypes.c_uint32 * 3)(code("nsrt"), code("glob"), 0)
+    core = ctypes.CDLL("/System/Library/Frameworks/CoreAudio.framework/CoreAudio")
+    return core.AudioObjectSetPropertyData(
+        ctypes.c_uint32(number), address, ctypes.c_uint32(0), None, ctypes.c_uint32(8),
+        ctypes.byref(ctypes.c_double(rate)))
+
+
+def do(order):
+    match order:
+        case "回り込みを入れる":
+            (folder / "echo").touch()
+        case "回り込みを切る":
+            (folder / "echo").unlink(missing_ok=True)
+        case "出力先だけ替える":
+            return switch("output", "BlackHole 64ch")
+        case "イヤホンに替える":  # マイクも替わり、周波数も変わる
+            result = f"周波数の変更 {set_rate('BlackHole 64ch', 16000)}"
+            time.sleep(1)
+            (folder / "other").write_text("16000")
+            return " / ".join([result, switch("input", "BlackHole 64ch"), switch("output", "BlackHole 64ch")])
+        case "元に戻す":
+            return " / ".join([switch("input", "BlackHole 2ch"), switch("output", "BlackHole 16ch")])
+        case "アプリを止める":
+            return run("pkill", "-STOP", "-x", "Runner")
+        case "アプリを動かす":
+            return run("pkill", "-CONT", "-x", "Runner")
+        case _:
+            return "知らない操作"
+
+
+if __name__ == "__main__":
+    done = 0
+    while True:
+        lines = steps.read_text().splitlines() if steps.exists() else []
+        for line in lines[done:]:
+            if " 頼む: " in line:
+                order = line.split(" 頼む: ")[1]
+                print(time.strftime("%H:%M:%S", time.gmtime()), order, do(order) or "", flush=True)
+        done = len(lines)
+        time.sleep(0.2)
