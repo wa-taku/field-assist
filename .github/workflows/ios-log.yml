@@ -1,0 +1,22 @@
+# 一時的なもの：試験の記録から、ログに出していない部分を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ios-call
+          run-id: 52440980276
+          github-token: ${{ github.token }}
+      - run: |
+          echo "##### audio.log"; head -c 3000 audio.log
+          echo "##### headset-app.log"
+          grep "Runner\[" headset-app.log | grep -aiE "flutter: |LiveKit|AudioEngine|input|mic|zero|sample rate" | grep -vE "KeyboardArbiter|RemoteTextInput|FrontBoard|cameracapture|UIKit" | cut -c12-330 | head -c 30000
