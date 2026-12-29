@@ -64,7 +64,7 @@ jobs:
 
       - name: 前に作ったアプリがあれば使う
         id: cache
-        uses: actions/cache@v5
+        uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/Runner.app
           key: ios-call-${{ hashFiles('app/lib/**', 'app/ios/**', 'app/pubspec.lock', 'ci/ios-call/camera.py') }}
@@ -80,8 +80,24 @@ jobs:
           flutter build ios --simulator --debug --no-pub 2>&1 | tail -30
           cp -R build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/"
 
+      # 通話の試験が失敗しても、次はビルドを省けるようにする
+      - name: 作ったアプリをとっておく
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/Runner.app
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
       - name: 通話する
         run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT"
+
+      - name: 記録をログに出す（作っている間だけ）
+        if: always()
+        run: |
+          cd "$OUT"
+          for f in *-test.log; do echo "##### $f"; grep -v "^STEP" "$f" | tail -c 6000; done
+          for f in *-app.log; do echo "##### $f"; grep -iE "flutter|audio|webrtc|livekit|exception|background|suspend" "$f" | cut -c1-260 | awk '!seen[substr($0,30)]++' | head -c 30000; done
+          for f in *.png; do sips -Z 700 -s format jpeg -s formatOptions 45 "$f" --out p.jpg >/dev/null && echo "PICTURE $f $(base64 -i p.jpg)"; done
 
       - name: 記録を残す
         if: always()

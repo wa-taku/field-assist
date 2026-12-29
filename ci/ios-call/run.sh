@@ -8,8 +8,8 @@ id=com.example.remoteAssist
 
 phone=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name == "iPhone 17")] | last | .udid')
 xcrun simctl bootstatus "$phone" -b >/dev/null
-xcodegen generate --quiet --project "$out"
-xcodebuild build-for-testing -quiet -project "$out/CallTests.xcodeproj" -scheme CallTests \
+xcodegen generate --quiet
+xcodebuild build-for-testing -quiet -project CallTests.xcodeproj -scheme CallTests \
   -destination "id=$phone" -derivedDataPath "$out/build" || exit 1
 
 # 名前、アプリ、試験、相手の役、アプリを離れる秒数
@@ -25,7 +25,7 @@ scenario() {
   local log=$!
   sleep 3
   TEST_RUNNER_SCENARIO=$name TEST_RUNNER_AWAY=$away TEST_RUNNER_OUTPUT=$out \
-    xcodebuild test-without-building -project "$out/CallTests.xcodeproj" -scheme CallTests -destination "id=$phone" \
+    xcodebuild test-without-building -project CallTests.xcodeproj -scheme CallTests -destination "id=$phone" \
     -derivedDataPath "$out/build" -only-testing "CallTests/CallTests/$test" >"$out/$name-test.log" 2>&1
   echo "結果: $(grep -oE "TEST EXECUTE (SUCCEEDED|FAILED)" "$out/$name-test.log")"
   sleep 4
