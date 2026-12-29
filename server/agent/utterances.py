@@ -46,12 +46,15 @@ log = logging.getLogger("utterances")
 # スピーカーで聞く人のマイクは、この間も止まっている。長いと、返事の出だしが消える
 OUTPUT_PAUSE = 0.3
 PAUSE = 0.7  # この秒数だけ黙ったら、1つの発言が終わったとみなす
-MIN_SPEECH = 0.1  # これより短い音は、声とみなさない
+MIN_SPEECH = 0.05  # これより短い音は、声とみなさない
+VOICE_SURENESS = 0.3  # 声らしさ（最大1）がこれ以上なら声とみなす。高いと、騒音の中の「止めて」が抜ける
 TICK = 0.1
 CROWD_AFTER = 5.0  # 声がこの長さ途切れなければ、周りの人の声が混ざっているとみなし、大きさでも区切る
 CROWD_MEMORY = 10.0  # 周りの声の大きさを、最近のこの長さから見積もる
-LOUDER = 2.0  # 周りの声よりこの倍率だけ大きければ、マイクの前の人の声とみなす
-LEAD_IN = 0.5  # 新しい発言に含める、声が大きくなる前の長さ
+LOUDER = 1.6  # 周りの声よりこの倍率だけ大きければ、マイクの前の人の声とみなす
+CROWD_PAUSE = 1.0  # この秒数だけ周りの声と同じ大きさなら、話し終えたとみなす
+RISE = 0.3  # 大きな声がこの秒数続いたら、話し始めたとみなす。周りの声の一瞬の強まりで区切らない
+LEAD_IN = 0.5  # 新しい発言に含める、大きな声が続く前の長さ
 CUSHION = 0.25  # 訳の声をこの長さだけためてから流す。届き方が乱れても、途切れにくくする
 ALIKE = 0.6  # 流れた訳とこれ以上似ていれば、マイクが拾った音とみなす
 JUDGE_AFTER = 0.8  # 話し始めてからこの長さで、拾った音かを調べる
@@ -103,7 +106,7 @@ class CrowdSplitter:
         self._reset()
 
     def _reset(self) -> None:
-        self._seconds = self._low = self._crowd = self._next = 0.0
+        self._seconds = self._low = self._high = self._crowd = self._next = 0.0
         self._level = 0.0  # ならした音の強さ（2乗）
         self._levels: deque[tuple[float, float]] = deque()  # 最近の時刻と大きさ
         self._quiet = False
@@ -122,11 +125,13 @@ class CrowdSplitter:
             if self._seconds >= self._next:  # 周りの声の大きさは、ときどき見積もり直せば足りる
                 self._crowd = float(np.percentile([x for _, x in self._levels], 20))
                 self._next = self._seconds + 0.2
-            self._low = 0.0 if level > self._crowd * LOUDER else self._low + frame.duration
-            if not self._quiet and self._low >= PAUSE:
+            loud = level > self._crowd * LOUDER
+            self._low = 0.0 if loud else self._low + frame.duration
+            self._high = self._high + frame.duration if loud else 0.0
+            if not self._quiet and self._low >= CROWD_PAUSE:
                 self._quiet = True
                 self._on_quiet()
-            elif self._quiet and not self._low:
+            elif self._quiet and self._high >= RISE:
                 self._quiet = False
                 self._on_end()
                 self._release()
@@ -134,7 +139,7 @@ class CrowdSplitter:
             self._on_speech(frame)
             return
         self._held.append(frame)
-        while sum(f.duration for f in self._held) > LEAD_IN:
+        while sum(f.duration for f in self._held) > LEAD_IN + RISE:
             self._on_speech(self._held.popleft())
 
     def _release(self) -> None:
@@ -154,7 +159,7 @@ class VoiceDetector:
                  on_end: Callable[[], None], on_quiet: Callable[[], None] = lambda: None) -> None:
         self._splitter = CrowdSplitter(on_speech, on_end, on_quiet)
         self._stream = inference.VAD(min_speech_duration=MIN_SPEECH,
-                                     min_silence_duration=PAUSE).stream()
+                                     min_silence_duration=PAUSE, activation_threshold=VOICE_SURENESS).stream()
         self._task = asyncio.create_task(self._run())
 
     def push(self, frame: rtc.AudioFrame) -> None:
@@ -393,7 +398,7 @@ class UtteranceSession(TranslationModelSession):
 
     def _on_quiet(self) -> None:
         self._voice, self._quiet = False, True
-        self._model.on_speaking(False, PAUSE)
+        self._model.on_speaking(False, CROWD_PAUSE)
 
     def _on_end(self) -> None:
         self._voice = self._quiet = False
