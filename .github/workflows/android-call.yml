@@ -47,7 +47,7 @@ jobs:
       - name: サーバーを動かす
         run: |
           python3 -m venv /tmp/python
-          /tmp/python/bin/pip install --quiet livekit==1.3.0 httpx numpy uiautomator2 &
+          /tmp/python/bin/pip install --quiet livekit==1.3.0 httpx numpy uiautomator2 grpcio &
           ci/android-call/server.sh "$OUT"
           wait $!
 
@@ -76,34 +76,11 @@ jobs:
           path: /tmp/app.apk
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      # 仮想端末のマイクに、仮想の音声装置から声を入れる。スピーカーは別の装置にして、回り込ませない
-      - name: 音声装置を用意する
-        run: |
-          sudo apt-get -qq update && sudo apt-get -qq install -y pulseaudio pulseaudio-utils libasound2-plugins >/dev/null
-          printf 'pcm.!default pulse\nctl.!default pulse\n' >~/.asoundrc # ALSAの音も、PulseAudioに流す
-          # 仮想端末は、このフォルダの pulse/pid を見て、PulseAudioが動いているかを決める
-          export XDG_RUNTIME_DIR=/tmp/runtime
-          mkdir -m 700 "$XDG_RUNTIME_DIR"
-          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >>"$GITHUB_ENV"
-          pulseaudio --start --exit-idle-time=-1
-          ls "$XDG_RUNTIME_DIR/pulse"
-          pactl load-module module-null-sink sink_name=speaker
-          pactl load-module module-null-sink sink_name=mic
-          pactl set-default-sink speaker
-          pactl set-default-source mic.monitor
-          nohup python3 ci/android-call/voice.py mic >"$OUT/voice.log" 2>&1 &
-
+      # 音声装置は使わず、仮想端末を操作する窓口（-grpc）から、マイクに声を入れる
       - name: 仮想端末を動かし、アプリを入れる
         run: |
-          find "$ANDROID_HOME/emulator" -name "*pulse*" -o -name "*asound*" | head; ldconfig -p | grep -E "pulse|asound"
-          for driver in alsa pa; do
-            PULSE_LOG=4 nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -allow-host-audio \
-              -audio $driver -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
-            sleep 20
-            grep -iE "audio|pulse|alsa|pcm" "$OUT/emulator.log" | head -40
-            grep -q "Could not init" "$OUT/emulator.log" || break
-            kill %% && sleep 5
-          done
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -no-audio -grpc 8554 \
+            -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
           timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           adb shell settings put system screen_off_timeout 1800000
           adb shell cmd locale set-app-locales com.example.remote_assist --locales en-US || true
@@ -113,8 +90,7 @@ jobs:
           done
           adb reverse tcp:8000 tcp:8000
           adb reverse tcp:7880 tcp:7880
-          adb emu avd hostmicon # 仮想端末のマイクを、このマシンの音声装置につなぐ
-          ! grep "Could not init" "$OUT/emulator.log" # 音声装置につながらないと、声の試験にならない
+          nohup /tmp/python/bin/python ci/android-call/voice.py >"$OUT/voice.log" 2>&1 &
 
       - name: 通話する
         env:
