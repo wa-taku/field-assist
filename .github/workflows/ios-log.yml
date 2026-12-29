@@ -1,0 +1,23 @@
+# 一時的なもの：iPhoneの試験の記録から、原因が分かっていない場面のアプリの記録を取り出す
+name: 記録の取り出し
+on:
+  push:
+    paths:
+      - .github/workflows/ios-log.yml
+permissions:
+  actions: read
+jobs:
+  log:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          gh run download 52552578370 --name ios-call --dir b
+          ls -la b
+          cut_out() { awk -v from="$2" -v to="$3" 'substr($2,1,8)>=from && substr($2,1,8)<=to' "$1" | cut -c1-420 | gzip -9 | base64 -w 3000 | sed "s/^/$4 /"; }
+          cut_out b/recall-app.log 15:52:28 15:52:44 NG1
+          cut_out b/recall-app.log 15:52:45 15:54:02 NG2
+          for f in b/recall-stack-*; do echo "== $f"; head -c 60000 $f | gzip -9 | base64 -w 3000 | sed "s/^/ST_$(basename $f .txt) /"; done
