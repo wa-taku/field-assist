@@ -83,6 +83,7 @@
   "endedLost": "Could not connect",
   "endedSignIn": "Please sign in again",
   "errorAccessCode": "That access code is not correct",
+  "errorTooManyAttempts": "Too many incorrect attempts. Wait about 5 minutes, then try again.",
   "errorOffline": "Cannot reach the server. Check the URL and your connection.",
   "errorUrl": "Check the server URL",
   "errorOther": "Something went wrong. Please try again.",

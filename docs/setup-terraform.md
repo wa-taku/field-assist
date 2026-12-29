@@ -98,7 +98,7 @@ PLAN_ONLY=true IMAGE_TAG=$(date +%Y%m%d%H%M) ci/deploy.sh    # 何が変わる�
 az containerapp delete --resource-group remote-assist --name api --yes
 ```
 
-終わると、アプリの「クラウド」に入れるURLが表示されます。サインインのコードは、次で見られます。
+終わると、アプリの「クラウド」に入れるURLが表示されます。GitHub Actionsでは伏せているので、Azure Portalで「api」のコンテナーアプリを開いて見ます。サインインのコードは、次で見られます。
 
 ```sh
 az keyvault secret show --vault-name "$(az keyvault list --resource-group remote-assist --query '[0].name' --output tsv)" \

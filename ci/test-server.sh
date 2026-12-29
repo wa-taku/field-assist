@@ -42,6 +42,7 @@ done
 compose run --rm --no-deps --no-TTY --user root \
   --volume "$PWD/tests:/app/tests:ro" \
   --volume "$PWD/pytest.ini:/app/pytest.ini:ro" \
+  --volume "$PWD/requirements.txt:/app/requirements.txt:ro" \
   --volume "$PWD/requirements-dev.txt:/app/requirements-dev.txt:ro" \
   --volume "$PWD/../app/lib/core/languages.dart:/app/lib/core/languages.dart:ro" \
   --env PYTHONDONTWRITEBYTECODE=1 \

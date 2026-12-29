@@ -83,6 +83,7 @@
   "endedLost": "接続できませんでした",
   "endedSignIn": "もう一度サインインしてください",
   "errorAccessCode": "アクセスコードが違います",
+  "errorTooManyAttempts": "続けて間違えたため、しばらく入れません。5分ほど待ってから、もう一度お試しください。",
   "errorOffline": "サーバーに接続できません。URLと通信状態を確認してください。",
   "errorUrl": "サーバーのURLを確認してください",
   "errorOther": "うまくいきませんでした。もう一度お試しください。",

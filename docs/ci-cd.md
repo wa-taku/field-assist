@@ -10,7 +10,7 @@
 
 | | GitHub Actions | Azure Pipelines |
 |---|---|---|
-| 準備 | 4つの値を登録するだけ | Azure DevOpsの組織、サービス接続、無料枠の申請 |
+| 準備 | 5つの値を登録するだけ | Azure DevOpsの組織、サービス接続、無料枠の申請 |
 | 反映の前の承認 | 非公開のリポジトリでは、Enterpriseプランだけ[^gh-review] | できる |
 | 無料枠 | 公開のリポジトリなら、標準のマシン（Macも含む）は無料[^gh-pub]。非公開では月2,000分で、iPhone版のビルドは10倍で数える[^gh-min] | 月1,800分、1回60分まで。新しい組織は申請が必要で、数日かかる[^ado-min] |
 | iPhone版のビルド | ある | 入れていない |
@@ -38,17 +38,20 @@
 
 先に[Terraformの最初の準備](setup-terraform.md#2-最初の準備1回だけ)を済ませます。
 
-1. Cloud Shellの `infra/setup` で `terraform output pipeline_variables` を実行します。4つの値が出ます。どれも秘密ではありません。
-2. GitHubのリポジトリで「Settings」→「Secrets and variables」→「Actions」→「**Variables**」を開き、「New repository variable」で4つとも同じ名前で登録します。
+1. Cloud Shellの `infra/setup` で `terraform output pipeline_variables` を実行します。4つの値が出ます。これだけではAzureに入れませんが、公開リポジトリのログに出さないように、次の手順で伏せます。
+2. GitHubのリポジトリで「Settings」→「Secrets and variables」→「Actions」→「**Secrets**」を開き、「New repository secret」で4つとも同じ名前で登録します。前に「Variables」に入れた同じ名前の値があれば、消します。
 
    `AZURE_CLIENT_ID`、`AZURE_TENANT_ID`、`AZURE_SUBSCRIPTION_ID`、`STATE_STORAGE_ACCOUNT`
 
-3. 「Actions」→「Azureへの反映」→「Run workflow」で、**まず計画だけを見ます**。「何が変わるかを見るだけで、反映しない」にチェックが入ったまま動かします。
-4. 計画に問題がなければ、`main` に変更を入れるか、チェックを外してもう一度動かすと、反映されます。
+3. 隣の「**Variables**」で、`DEPLOY_TO_AZURE` を `true` にします。反映を止めたいときは、これを消します。
+4. 「Actions」→「Azureへの反映」→「Run workflow」で、**まず計画だけを見ます**。「何が変わるかを見るだけで、反映しない」にチェックが入ったまま動かします。
+5. 計画に問題がなければ、`main` に変更を入れるか、チェックを外してもう一度動かすと、反映されます。
 
 **LiveKitの設定（`settings.auto.tfvars`）は、値を登録する前に `main` に入れてください。** 登録した後は、`main` に入れた時点で反映が始まります。
 
 登録するまでは、`main` に入れてもテストだけが動き、Azureには触れません。
+
+**サーバーのURLは、ログでは伏せています。** Azure Portalで「api」のコンテナーアプリを開くと見られます。ログには、ほかの部品の名前や設定は出ます。秘密の値を、設定ファイルに直接書かないでください。
 
 **手で動かすとき**は、「Actions」→「Azureへの反映」→「Run workflow」を使います。
 

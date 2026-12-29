@@ -1,6 +1,7 @@
 output "url" {
   description = "アプリの接続先（クラウド）に入れるURL"
   value       = "https://${azurerm_container_app.api.ingress[0].fqdn}"
+  sensitive   = true # 反映のログに出さない。見るときは terraform output -raw url
 }
 
 output "resource_group" {

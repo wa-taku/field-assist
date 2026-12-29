@@ -10,6 +10,8 @@ import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, StringConstraints
+from starlette.datastructures import Headers
+from starlette.types import Scope
 
 from agent import languages
 from agent.glossary import GLOSSARY, load_scenes
@@ -18,6 +20,7 @@ from . import auth
 from .auth import EntraVerifier, Identity, User
 from .config import Config
 from .jobs import RecorderJob
+from .limits import BODY_BYTES, CAPTIONS_BODY_BYTES, FailureLimit, LimitBody, client_address
 from .livekit_gateway import LiveKitGateway
 from .organizations import AlreadyMember, InvalidInvite, Organizations
 from .recorder import Recorder
@@ -291,7 +294,15 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 await blobs.aclose()
             await pool.close()
 
+    def body_limit(scope: Scope) -> int:
+        if scope["path"].startswith("/v1/internal/"):
+            with contextlib.suppress(jwt.InvalidTokenError):
+                agent_claims(Headers(scope=scope), "captions")
+                return CAPTIONS_BODY_BYTES
+        return BODY_BYTES
+
     app = FastAPI(title="Remote Assist API", lifespan=lifespan)
+    app.add_middleware(LimitBody, allowed=body_limit)
     app.add_middleware(CORSMiddleware, allow_origins=list(config.allowed_origins),
                        allow_methods=["GET", "POST", "PATCH", "DELETE"],
                        allow_headers=["authorization", "content-type"])
@@ -319,10 +330,19 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         return ServerInfo(login=login, recording_available=config.can_record, scenes=scenes)
 
     if config.access_code:
+        wrong_codes = FailureLimit()
+
         @app.post("/v1/sessions")
-        async def sign_in(body: SignIn) -> Session:
-            identity, token = auth.sign_in(body.access_code, body.name, expected=config.access_code,
-                                           secret=config.session_secret)
+        async def sign_in(request: Request, body: SignIn) -> Session:
+            address = client_address(request)
+            wrong_codes.check(address)
+            try:
+                identity, token = auth.sign_in(body.access_code, body.name,
+                                               expected=config.access_code,
+                                               secret=config.session_secret)
+            except HTTPException:
+                wrong_codes.failed(address)
+                raise
             return Session(user_id=identity.id, name=identity.name, token=token)
 
     @app.get("/v1/me")
@@ -465,12 +485,15 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     # ---- 内部からの通知 ----
 
+    def agent_claims(headers: Headers, audience: str) -> dict:
+        token = headers.get("authorization", "").removeprefix("Bearer ")
+        return jwt.decode(token, config.livekit_api_secret, algorithms=["HS256"],
+                          audience=audience, options={"require": ["exp", "sub"]})
+
     def check_agent(request: Request, subject: str, audience: str) -> None:
         """翻訳エージェントか録画係からの要求かを、LiveKitと共通の秘密の値で確かめる。"""
-        token = request.headers.get("authorization", "").removeprefix("Bearer ")
         try:
-            claims = jwt.decode(token, config.livekit_api_secret, algorithms=["HS256"],
-                                audience=audience, options={"require": ["exp", "sub"]})
+            claims = agent_claims(request.headers, audience)
         except jwt.InvalidTokenError:
             raise HTTPException(401, "invalid_token") from None
         if claims["sub"] != subject:
@@ -520,9 +543,10 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
     @app.post("/v1/livekit/webhook")
     async def webhook(request: Request) -> Response:
+        body = await request.body()
         try:
             event = request.app.state.livekit.read_webhook(
-                (await request.body()).decode(), request.headers.get("authorization", ""))
+                body.decode(), request.headers.get("authorization", ""))
         except Exception:
             raise HTTPException(401, "invalid_signature") from None
         store, room, person = request.app.state.store, event.room.name, event.participant
