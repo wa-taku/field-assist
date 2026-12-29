@@ -174,8 +174,6 @@ def broadcast(peer):
     expect("Test translation", seconds=60)
     peer.flowing(time.time())
     describe("通話中")
-    print(subprocess.run(["pactl", "list", "short", "source-outputs"], capture_output=True, text=True).stdout)
-    print(adb("shell", "dumpsys audio | grep -A 12 -i 'recording activity'")[-1500:])
 
     (out / "ask").touch()
     expect("sent a picture to the AI")

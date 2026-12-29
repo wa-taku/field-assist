@@ -83,10 +83,12 @@ jobs:
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=speaker
           pactl load-module module-null-sink sink_name=mic
+          # 仮想端末は、この接続口を PULSE_SERVER で見つける
+          pactl load-module module-native-protocol-unix socket=/tmp/pulse.sock auth-anonymous=1
+          echo PULSE_SERVER=unix:/tmp/pulse.sock >>"$GITHUB_ENV"
           pactl set-default-sink speaker
           pactl set-default-source mic.monitor
-          python3 ci/android-call/voice.py /tmp/voice.wav
-          nohup bash -c 'while true; do paplay --device=mic /tmp/voice.wav; done' >"$OUT/voice.log" 2>&1 &
+          nohup python3 ci/android-call/voice.py mic >"$OUT/voice.log" 2>&1 &
 
       - name: 仮想端末を動かし、アプリを入れる
         run: |
@@ -102,6 +104,7 @@ jobs:
           adb reverse tcp:8000 tcp:8000
           adb reverse tcp:7880 tcp:7880
           adb emu avd hostmicon # 仮想端末のマイクを、このマシンの音声装置につなぐ
+          ! grep "Could not init" "$OUT/emulator.log" # 音声装置につながらないと、声の試験にならない
 
       - name: 通話する
         env:
