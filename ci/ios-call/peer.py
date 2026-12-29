@@ -92,7 +92,7 @@ async def main(role, language="ja"):
     r = await http.post(path, json={"language": language})
     r.raise_for_status()
 
-    room, gone, tasks = rtc.Room(), asyncio.Event(), []
+    room, gone, tasks, watching = rtc.Room(), asyncio.Event(), [], {}
     count = {"映像": 0, "声": 0.0, "訳の声": 0.0, "回り込み": 0.0}
     captions, playing = {}, {}
     voice = None  # iPhoneの声のトラック
@@ -129,11 +129,18 @@ async def main(role, language="ja"):
     def subscribed(track, publication, participant):
         nonlocal voice
         if track.kind == rtc.TrackKind.KIND_VIDEO:
-            tasks.append(asyncio.create_task(look(track)))
+            work = look(track)
         else:
             if is_phone(participant):
                 voice = track
-            tasks.append(asyncio.create_task(listen(track, "声" if is_phone(participant) else "訳の声")))
+            work = listen(track, "声" if is_phone(participant) else "訳の声")
+        watching[track.sid] = asyncio.create_task(work)
+
+    @room.on("track_unsubscribed")
+    def unsubscribed(track, publication, participant):
+        # 残すと、iPhoneが入り直した後に、別の人の音や映像まで数えてしまう
+        if task := watching.pop(track.sid, None):
+            task.cancel()
 
     @room.on("data_received")
     def received(packet):
@@ -203,7 +210,7 @@ async def main(role, language="ja"):
             f"訳の声 {now['訳の声'] - before['訳の声']:3.1f}秒 回り込み {now['回り込み'] - before['回り込み']:3.1f}秒 | 字幕 iPhone {len(captions) - mine} 相手 {mine}")
         before, sent = now, total
     await http.post(f"/v1/broadcasts/{r.json()['broadcast_id']}/{'end' if role == 'broadcast' else 'leave'}")
-    for task in tasks:
+    for task in (*tasks, *watching.values()):
         task.cancel()
     await room.disconnect()
 

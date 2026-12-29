@@ -3,10 +3,6 @@
 name: iPhone版の通話
 
 on:
-  push: # 作っている間だけ
-    paths:
-      - ci/ios-call/**
-      - .github/workflows/ios-call.yml
   workflow_dispatch:
     inputs:
       scenes:
@@ -113,24 +109,8 @@ jobs:
 
       - name: 通話する
         env:
-          SCENES: ${{ inputs.scenes || 'phone headset' }}
+          SCENES: ${{ inputs.scenes }}
         run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT" "$SCENES"
-
-      - name: 記録をログに出す（作っている間だけ）
-        if: always()
-        run: |
-          cd "$OUT"
-          shopt -s nullglob
-          for f in *-test.log; do echo "##### $f"; grep -vE "^ *(t =|$)" "$f" | tail -c 3000; done
-          for f in *-app.log; do
-            echo "##### $f"
-            grep "Runner\[" "$f" | grep -iE "flutter: |audioengine|audio_engine|AVAudioEngine|webrtc|\[LiveKit\]|exception|interrupt|as_client|simulator camera" |
-              grep -vE "User Defaults|CFBundle|BackgroundTask|FrontBoard|cameracapture" | cut -c12-300 | awk '!seen[substr($0,48)]++' | head -c 24000 || true
-            echo "##### $f（裏で動く許可）"
-            grep runningboardd "$f" | grep -v xctrunner | grep -E "Acquiring|Invalidating|suspend|Calculated state" |
-              grep -vE "bailing out|Snapshot|injecting|BSNS|Keyboard|AnimationFence" | cut -c12-300 | awk '!seen[substr($0,48)]++' | tail -40 || true
-          done
-          for f in *.png; do sips -Z 700 -s format jpeg -s formatOptions 45 "$f" --out p.jpg >/dev/null && echo "PICTURE $f $(base64 -i p.jpg)"; done
 
       - name: 記録を残す
         if: always()
