@@ -3,7 +3,7 @@
 # サーバーと音声装置は、先に用意しておく
 # 使い方: run.sh Runner.app 記録を置くフォルダ [試す場面]
 set -uo pipefail
-app=$1 out=$2 scenes=${3:-camera phone recall hold headset watch broadcast long}
+app=$1 out=$2 scenes=${3:-camera phone recall hold ask headset watch broadcast long}
 cd "$(dirname "$0")"
 id=com.example.remoteAssist
 
@@ -13,11 +13,13 @@ xcodegen generate --quiet
 xcodebuild build-for-testing -quiet -project CallTests.xcodeproj -scheme CallTests \
   -destination "id=$phone" -derivedDataPath "$out/build" || exit 1
 ./probe.sh "$out" || exit 1
+# シミュレーターは、動き始めの数分は準備で重く、通信も操作も間に合わないことがある
+sleep 300
 
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
   local name=$1 test=$2 role=$3 engine=${4:-}
-  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/echo" "${out:?}/other" "${out:?}/hold"
+  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
@@ -55,6 +57,9 @@ scenario() {
     sed 's/^\([0-9:]*\) /\1 [操作] /' "$out/$name-steps.log"
     sed 's/^\([0-9:]*\) /\1 [アプリ] /' "$out/$name-probe.log"
     sed 's/^\([0-9:]*\) /\1 [Mac] /' "$out/$name-host.log"
+    # アプリが書き出した言葉（取り込みの失敗の理由など）
+    grep -aE "flutter: |\[CaptureFrame\]" "$out/$name-app.log" | cut -c1-400 | tail -100 |
+      sed -E 's/^[0-9-]+ ([0-9:]{8})[^ ]* .*(flutter: |\[CaptureFrame\])/\1 [アプリ] \2/' | grep -E "^[0-9:]{8} "
     [ -n "$os" ] && grep -E "^[0-9:]{8}" "$out/$name-os.log" | sed 's/^\([0-9:]*\) /\1 [OS] /'
     grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
     first=$(head -1 "$out/$name-steps.log" | cut -d' ' -f1)
@@ -62,19 +67,38 @@ scenario() {
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
   grep -q Traceback "$out/$name-peer.log" && tail -3 "$out/$name-peer.log"
+  local stack
+  for stack in "$out/$name"-stack-*; do
+    [ -e "$stack" ] && { echo "--- アプリの中: $stack"; sed '/^Binary Images/,$d' "$stack" | cut -c1-220 | head -1500; }
+  done
+  # 映像がほとんど動かない不具合は、画面の言葉を見るだけでは分からない
+  if grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
+    local fast
+    if [ "$role" = broadcast ]; then
+      fast=$(grep -cE "届いた映像 ([5-9]|[1-9][0-9])" "$out/$name-probe.log")
+    else
+      fast=$(grep -cE "iPhoneから: 映像 +([5-9]|[1-9][0-9])" "$out/$name-peer.log")
+    fi
+    echo "滑らかな映像（毎秒5枚以上）が届いた記録: ${fast}行"
+    [ "$fast" -ge 5 ] || { echo "映像が、滑らかに届いていない"; touch "$out/$name.bad"; }
+  fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
     grep -a " F  Runner\[" "$out/$name-app.log" | tail -3 | cut -c1-300
+    find "$out" -name "Runner-*.ips" -newer "$out/$name.start" -exec python crash.py {} \;
   fi
 }
 
-# 通話の始まりで固まったときだけ、2回までやり直す
+# 通話が始まる前に止まったときだけ、2回までやり直す
 try() {
   local _
   for _ in 1 2 3; do
     scenario "$@"
-    grep -q "TEST EXECUTE SUCCEEDED" "$out/$1-test.log" && return
-    grep -qE "通話が始まった|見つからない" "$out/$1-steps.log" && break
+    if grep -q "TEST EXECUTE SUCCEEDED" "$out/$1-test.log"; then
+      [ -e "$out/$1.bad" ] && failed=1
+      return
+    fi
+    grep -q "通話が始まった" "$out/$1-steps.log" && break
   done
   failed=1
 }
@@ -93,7 +117,9 @@ for scene in $scenes; do
     phone) try phone testPhone watch engine ;;             # 通話中に電話がかかってくる
     recall) lifecycle=1 try recall testRecall watch engine ;; # 裏にいる間に、短い電話がくり返しかかってくる
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
+    ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
+    taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き
     *) echo "知らない場面: $scene" && failed=1 ;;
   esac

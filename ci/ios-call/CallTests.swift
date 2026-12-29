@@ -23,6 +23,9 @@ final class CallTests: XCTestCase {
 
     func testBroadcast() throws {
         try startBroadcast()
+        ask("相手がAIに聞く")
+        expect("label CONTAINS 'sent a picture to the AI'", shown: true)
+        describe("相手がAIに画像を送った後")
         leave("ホームに戻った", for: 45, by: { XCUIDevice.shared.press(.home) }, back: {})
         leave("画面を閉じた", for: 45, by: lock, back: unlock)
         try end()
@@ -94,11 +97,24 @@ final class CallTests: XCTestCase {
             wait(7)
             signal("call.end")
             say("★ \(time)回目の電話が切れた（アプリは裏のまま）")
-            wait(17)
+            ask("電話の後、音声が戻るかを見る")
+            wait(15)
         }
         app.activate()
         say("★ アプリに戻った")
         expect(myHold, shown: false)
+        try end()
+    }
+
+    /// 通話中に、下のボタンと画面の中ほどを何度も押す。届いたか、取り消されたかは、アプリの記録（指が…）で数える。
+    func testTaps() throws {
+        try startWatching()
+        for time in 1...80 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+                .withOffset(time % 2 == 0 ? CGVector(dx: 201, dy: 350) : CGVector(dx: 60, dy: 787)).tap()
+            sleep(1)
+        }
+        describe("80回押した後")
         try end()
     }
 
@@ -159,6 +175,65 @@ final class CallTests: XCTestCase {
         wait(24)
         describe("終わりを知らされずに戻った後")
         try end()
+    }
+
+    /// 見る側で、映像の1枚についてAIに聞く。相手が保留の間は使えない。終わった後は、履歴に要約が出る。
+    func testAsk() throws {
+        try startWatching()
+        try askAI()
+
+        ask("相手を保留にする")
+        wait(3)
+        try tap("label == 'Capture again'", "保留中に撮り直す")
+        expect("label BEGINSWITH 'Could not capture the video'", shown: true)
+        expect(answered, shown: true)
+        describe("保留中に撮り直した")
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        expect(peerHold, shown: true)
+        expect("label == 'Ask AI'", shown: false)
+        describe("保留中の通話の画面")
+        ask("相手の保留を終える")
+        expect("label == 'Ask AI'", shown: true)
+        wait(3)
+        try askAI()
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        try end()
+
+        wait(45) // 要約は、終わって30〜40秒後に作り始める
+        try tap("label == 'Back'", "一覧に戻る")
+        wait(2)
+        try tap("label == 'Back'", "最初の画面に戻る")
+        try tap("label == 'History'", "履歴")
+        try tap("label CONTAINS 'Worker'", "履歴の通話")
+        expect("label CONTAINS 'Call summary'", shown: true)
+        describe("履歴の要約")
+    }
+
+    private let answered = "label CONTAINS 'AI answer, for reference'"
+
+    private func askAI() throws {
+        try tap("label == 'Ask AI'", "AIに聞く")
+        let question = find("label == 'Read the gauge'")
+        let failure = find("label BEGINSWITH 'Could not capture the video'")
+        var limit = Date().addingTimeInterval(20), failures = 0
+        while !(question.exists && question.isEnabled) {
+            if failure.exists, failures < 3 {
+                failures += 1
+                describe("映像を取り込めない（\(failures)回目）")
+                try tap("label == 'Capture again'", "撮り直す")
+                limit = Date().addingTimeInterval(20)
+            }
+            guard Date() < limit else {
+                describe("映像を取り込めない")
+                throw NSError(domain: "映像を取り込めない", code: 1)
+            }
+            usleep(300_000)
+        }
+        describe("映像を取り込んだ")
+        try tap("label == 'Read the gauge'", "質問")
+        expect(answered, shown: true)
+        wait(3)
+        describe("AIの答え")
     }
 
     /// イヤホンの付け外し、音声装置の切り替え、スピーカーの音のマイクへの回り込み。
@@ -250,9 +325,12 @@ final class CallTests: XCTestCase {
         if find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) { return } // 前の試験でサインイン済み
         try type("label BEGINSWITH 'Your name'", "iPhone")
         try type("label BEGINSWITH 'Access code'", "dev-code\n")
-        if !find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 10) {
-            try tap("label == 'Sign in'", "サインイン")
-            _ = find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 20)
+        // 試験のMacが重いと、サーバーの返事が間に合わないことがある。人と同じように、もう一度押す
+        for _ in 0..<4 where !find("label BEGINSWITH 'Watch'").waitForExistence(timeout: 15) {
+            // 打った字が、入力欄に入っていないこともある
+            if find("label CONTAINS 'Required'").exists { try type("label BEGINSWITH 'Your name'", "iPhone") }
+            let button = find("label == 'Sign in'")
+            if button.exists { press(button) }
         }
         picture("home")
     }
@@ -286,13 +364,19 @@ final class CallTests: XCTestCase {
     }
 
     private func end() throws {
-        try tap("label == 'End'", "終了")
-        if find("label BEGINSWITH 'End the broadcast'").waitForExistence(timeout: 3) {
-            let buttons = app.buttons.matching(NSPredicate(format: "label == 'End'")).allElementsBoundByIndex
-            if let confirm = buttons.last { press(confirm) }
+        let ended = find("label BEGINSWITH 'Call ended'")
+        for _ in 0..<3 {
+            say("終了ボタンの位置: \(find("label == 'End'").frame)")
+            try tap("label == 'End'", "終了")
+            if find("label BEGINSWITH 'End the broadcast'").waitForExistence(timeout: 3) {
+                let buttons = app.buttons.matching(NSPredicate(format: "label == 'End'")).allElementsBoundByIndex
+                if let confirm = buttons.last { press(confirm) }
+            }
+            if ended.waitForExistence(timeout: 15) { return describe("終わった後") }
+            describe("終了を押しても、終わらない")
+            ask("アプリの中を調べる")
         }
-        _ = find("label BEGINSWITH 'Call ended'").waitForExistence(timeout: 15)
-        describe("終わった後")
+        throw NSError(domain: "通話を終えられない", code: 1)
     }
 
     private func leave(_ what: String, for away: Int, by go: () -> Void, back: () -> Void) {
@@ -340,11 +424,21 @@ final class CallTests: XCTestCase {
             CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("assist.\(name)" as CFString), nil, nil, true)
     }
 
-    /// Macの側での操作を、host.py に頼む。
+    /// Macの側での操作を、host.py に頼み、終わるまで待つ。Macが重いと、20秒ほど遅れることがある。
     private func ask(_ order: String) {
+        orders += 1
         say("頼む: \(order)")
         sleep(2)
+        let log = folder.appendingPathComponent("\(scenario)-host.log")
+        for _ in 0..<40 {
+            let done = (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").count ?? 0
+            if done >= orders { return }
+            sleep(1)
+        }
+        say("Macの側での操作が終わらない: \(order)")
     }
+
+    private var orders = 0
 
     // MARK: - 許可
 
@@ -474,6 +568,25 @@ final class CallTests: XCTestCase {
         say("画面（\(title)）: " + all.filter { seen.insert($0).inserted }.joined(separator: " | ")
             .replacingOccurrences(of: "\n", with: " "))
         picture(title)
+        say("画面の色: \(colors())")
+    }
+
+    /// 相手役の映像（上が緑、左が赤）が、画面に見えているか。
+    private func colors() -> String {
+        let (width, height) = (90, 195)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let image = XCUIScreen.main.screenshot().image.cgImage,
+              let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return "分からない" }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var (green, red) = (0, 0)
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let (r, g, b) = (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
+            if g > max(r, b) + 60 { green += 1 }
+            if r > max(g, b) + 100 { red += 1 }
+        }
+        return "緑 \(green * 100 / (width * height))% 赤 \(red * 100 / (width * height))%"
     }
 
     private func labels(_ element: any XCUIElementSnapshot) -> [String] {

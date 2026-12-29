@@ -1,0 +1,333 @@
+"""Androidの仮想端末に入れたアプリを操作し、通話中に起きることを試す。
+
+電話は、仮想端末の機能で本当にかける。相手役は、iPhoneの試験と同じもの（ci/ios-call/peer.py）を使う。
+GitHubのマシンでは仮想端末のマイクに音を入れられないので、声は、端末の録音が続いている（OSに止められていない）ことで確かめる。
+使い方: call.py 記録を置くフォルダ [試す場面]
+"""
+
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+import uiautomator2
+
+APP = "com.example.remote_assist"
+PEER = pathlib.Path(__file__).parents[1] / "ios-call" / "peer.py"
+out = pathlib.Path(sys.argv[1])
+scenes = sys.argv[2].split() if len(sys.argv) > 2 else ["broadcast", "watch"]
+phone = uiautomator2.connect()
+MY_HOLD = "The other person can see this"
+PEER_HOLD = "The other person is on hold"
+ANSWERED = "AI answer, for reference"
+
+
+missing = []  # 映像が届かなかったか、録音が止まっていた場面
+
+
+class Failed(Exception):
+    pass
+
+
+def adb(*command):
+    done = subprocess.run(["adb", *command], capture_output=True, text=True, timeout=60)
+    return (done.stdout + done.stderr).strip()
+
+
+def say(*words):
+    print(time.strftime("%H:%M:%S", time.gmtime()), *words, flush=True)
+
+
+def screen():
+    """画面にある言葉と、その真ん中の位置、押せるか。"""
+    found = []
+    for node in re.findall(r"<node [^>]*>", phone.dump_hierarchy()):
+        part = dict(re.findall(r'([\w-]+)="([^"]*)"', node))
+        words = " ".join(filter(None, (part.get("text"), part.get("content-desc"), part.get("hint"))))
+        if words:
+            left, top, right, bottom = map(int, re.findall(r"\d+", part["bounds"]))
+            words = words.replace("&#10;", " / ").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&")
+            found.append((words, ((left + right) // 2, (top + bottom) // 2), part["enabled"] == "true"))
+    return found
+
+
+def describe(title):
+    say(f"画面（{title}）:", " | ".join(words for words, *_ in screen()))
+    phone.screenshot(str(out / f"{time.strftime('%H%M%S')}-{title}.png"))
+
+
+def look(pattern):
+    return next((item for item in screen() if re.search(pattern, item[0])), None)
+
+
+def expect(pattern, shown=True, seconds=10):
+    limit = time.time() + seconds
+    while bool(look(pattern)) != shown:
+        if time.time() > limit:
+            describe("期待と違う")
+            raise Failed(f"「{pattern}」が{'出ない' if shown else '消えない'}")
+        time.sleep(0.3)
+    say(f"○ 「{pattern}」が{'出た' if shown else '消えた'}")
+
+
+def tap(pattern, seconds=30):
+    limit = time.time() + seconds
+    while not ((item := look(pattern)) and item[2]):
+        if time.time() > limit:
+            describe("見つからない")
+            raise Failed(f"「{pattern}」を押せない")
+        time.sleep(0.3)
+    phone.click(*item[1])
+    say(f"押した: {pattern}")
+    time.sleep(1)
+
+
+def write(pattern, text):
+    tap(pattern)
+    adb("shell", "input", "text", text)
+    time.sleep(1)
+
+
+def start_app():
+    adb("shell", "am", "force-stop", APP)
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
+    limit = time.time() + 60
+    while time.time() < limit:
+        if look("^Watch"):
+            time.sleep(3)  # 開いた直後は、押しても届かないことがある
+            return
+        if look("Access code"):
+            write("^Your name", "Android")
+            write("^Access code", "dev-code")
+            adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")  # キーボードを閉じる
+            time.sleep(1)
+            tap("^Sign in$")
+            expect("^Watch", seconds=20)
+            return
+        time.sleep(1)
+    describe("アプリが始まらない")
+    raise Failed("アプリが始まらない")
+
+
+def recordings(since):
+    """[since] の後に始まった（または続いている）、このアプリの録音の記録。"""
+    after = time.strftime("%H:%M:%S", time.gmtime(since))
+    found = re.findall(rf"^\S+ [\d:]+ rec (?:start|update) .*{APP}", adb("shell", "dumpsys", "audio"), re.M)
+    return [x for x in found if x.split()[1] >= after]
+
+
+def moving():
+    """見る側で、相手の映像が動いているか。相手役の映像は、明るさが変わり続ける。"""
+    shades = set()
+    for _ in range(12):
+        image = phone.screenshot()
+        shades.add(image.convert("L").getpixel((image.width // 2, image.height * 3 // 10)))
+    say(("○ 相手の映像が動いている" if len(shades) >= 6 else "× 相手の映像がほとんど動かない") + f"（12枚の画面で、明るさが{len(shades)}通り）")
+    if len(shades) < 6:
+        missing.append("watch")
+
+
+class Peer:
+    def __init__(self, role, scene):
+        self.log = out / f"{scene}-peer.log"
+        for order in ("hold", "ask"):
+            (out / order).unlink(missing_ok=True)
+        self.process = subprocess.Popen([sys.executable, str(PEER), role, str(out)],
+                                        stdout=self.log.open("w"), stderr=subprocess.STDOUT)
+
+    def lines(self, since=0.0):
+        after = time.strftime("%H:%M:%S", time.gmtime(since))
+        return [x for x in self.log.read_text().splitlines() if re.match(r"\d\d:\d\d:\d\d ", x) and x[:8] >= after]
+
+    def wait_for(self, words, since, seconds=15):
+        limit = time.time() + seconds
+        while not (found := [x for x in self.lines(since) if words in x]):
+            if time.time() > limit:
+                raise Failed(f"相手に「{words}」が届かない")
+            time.sleep(0.3)
+        say("○ 相手の記録:", found[-1])
+
+    def flowing(self, since, video=True, seconds=20):
+        """相手に映像が届き、端末がマイクを録音しているか。アプリは、相手の訳を流す間だけ録音を止め、8秒ごとに始め直す。"""
+        limit, frames, records = time.time() + seconds, [], []
+        while time.time() < limit:
+            time.sleep(1)
+            seen = [re.search(r"映像 +([\d.]+)枚/秒", x) for x in self.lines(since)]
+            frames = [float(m[1]) for m in seen if m][1:]  # 1行目には、前の分が混ざる
+            records = recordings(since)
+            if any("not silenced" in x for x in records) and (not video or (frames and frames[-1] > 3)):
+                say(f"○ {f'映像 {frames[-1]}枚/秒が届き、' if video else ''}{records[0].split()[1]} からマイクを録音している")
+                return
+        # 続きの場面も確かめられるように、ここでは止めず、最後に失敗にする
+        say("× 映像が届かないか、録音が止まっている:", frames, records)
+        missing.append(self.log.stem)
+
+    def close(self):
+        self.process.kill()
+
+
+def call(accept):
+    adb("emu", "gsm", "call", "5551234")
+    say("★ 電話がかかってきた")
+    time.sleep(6)
+    if accept:
+        adb("emu", "gsm", "accept", "5551234")
+        say("★ 電話に出た")
+
+
+def hang_up():
+    adb("emu", "gsm", "cancel", "5551234")
+    say("★ 電話が切れた")
+
+
+def back_to_app():
+    adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
+    say("★ アプリに戻った")
+    time.sleep(2)
+
+
+def broadcast(peer):
+    start_app()
+    tap("^Broadcast")
+    tap("^Start broadcast$")
+    expect("Test translation", seconds=60)
+    peer.flowing(time.time())
+    describe("通話中")
+
+    (out / "ask").touch()
+    expect("sent a picture to the AI")
+
+    now = time.time()
+    call(accept=False)
+    hang_up()
+    time.sleep(3)
+    back_to_app()
+    peer.flowing(time.time())
+    describe("電話を断った後")
+
+    now = time.time()
+    call(accept=True)
+    peer.wait_for("★ iPhoneが保留中", now)
+    describe("電話の間")
+    back_to_app()
+    expect(MY_HOLD)
+    describe("電話の間に、アプリに戻った")
+    now = time.time()
+    hang_up()
+    peer.wait_for("★ iPhoneの保留が終わった", now)
+    expect(MY_HOLD, shown=False)
+    peer.flowing(time.time())
+
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    say("★ ホームに戻った")
+    time.sleep(20)
+    peer.flowing(time.time())
+    back_to_app()
+
+    adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+    say("★ 画面を消した")
+    time.sleep(75)  # OSが裏のアプリの録音を止める、1分より長い
+    peer.flowing(time.time())
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    adb("shell", "wm", "dismiss-keyguard")
+    back_to_app()
+    peer.flowing(time.time())
+    describe("画面を消した後")
+
+    adb("shell", "am", "start", "-a", "android.media.action.STILL_IMAGE_CAMERA")
+    say("★ カメラのアプリを開いた")
+    time.sleep(10)
+    describe("カメラのアプリ")
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    back_to_app()
+    peer.flowing(time.time(), seconds=30)
+    describe("カメラのアプリから戻った後")
+
+    tap("^End$")
+    ends = [x for x in screen() if x[0] == "End"]
+    phone.click(*ends[-1][1])
+    expect("^Call ended", seconds=15)
+    describe("終わった後")
+
+
+def ask_ai():
+    tap("^Ask AI$")
+    tap("^Read the gauge$")
+    expect(ANSWERED, seconds=20)
+    time.sleep(2)
+    describe("AIの答え")
+
+
+def watch(peer):
+    limit = time.time() + 60
+    while not any("入った" in x for x in peer.lines()) and time.time() < limit:
+        time.sleep(1)
+    start_app()
+    tap("^Watch")
+    tap("Worker.*Open|Open")
+    expect("Test translation", seconds=60)
+    time.sleep(15)
+    describe("通話中")
+    moving()
+    ask_ai()
+
+    (out / "hold").touch()
+    time.sleep(3)
+    tap("^Capture again$")
+    expect("^Could not capture the video")
+    expect(ANSWERED)
+    tap("^Close$")
+    expect(PEER_HOLD)
+    expect("^Ask AI$", shown=False)
+    describe("相手が保留中")
+    (out / "hold").unlink()
+    expect("^Ask AI$")
+    time.sleep(2)
+    ask_ai()
+    tap("^Close$")
+
+    now = time.time()
+    call(accept=True)
+    peer.wait_for("★ iPhoneが保留中", now)
+    back_to_app()
+    expect(MY_HOLD)
+    now = time.time()
+    hang_up()
+    peer.wait_for("★ iPhoneの保留が終わった", now)
+    expect(MY_HOLD, shown=False)
+    peer.flowing(time.time(), video=False)
+
+    tap("^End$")
+    expect("^Call ended", seconds=15)
+    time.sleep(45)  # 要約は、終わって30〜40秒後に作り始める
+    tap("^Back$")
+    tap("^Back$")
+    tap("^History$")
+    tap("Worker")
+    expect("Call summary", seconds=15)
+    describe("履歴の要約")
+
+
+failed = []
+for scene in scenes:
+    say(f"== {scene}")
+    peer = Peer("watch" if scene == "broadcast" else "broadcast", scene)
+    try:
+        {"broadcast": broadcast, "watch": watch}[scene](peer)
+        say(f"結果: {scene} " + ("映像か録音が止まった所があった" if missing else "成功"))
+    except Exception as error:
+        say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")
+        failed.append(scene)
+        hang_up()
+        try:
+            describe("失敗したとき")
+        except Exception as e:
+            say("画面を記録できない:", e)
+        print("\n".join(peer.lines()[-15:]))
+        print(adb("shell", "logcat", "-d", "-t", "60", "*:E")[-4000:])
+    finally:
+        peer.close()
+        print("--- 相手の記録（★だけ）")
+        print("\n".join(x for x in peer.lines() if "★" in x), flush=True)
+sys.exit(bool(failed or missing))

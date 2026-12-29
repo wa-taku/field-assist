@@ -256,7 +256,9 @@ class CallController extends ChangeNotifier {
   /// 直前の発言が伝わらなかったので、もう一度話してもらう。
   bool get shouldSpeakAgain => _notice != null;
 
-  /// 映像の1枚について、AIに質問できるか。保留中は、止まる前の古い映像で答えてしまうので使えない。
+  /// 映像の1枚について、AIに質問できるか。
+  ///
+  /// 保留中は使えない。電話に出ている配信者は、画像を送ったという知らせを見られず、iPhoneでは映像も止まる。
   bool get canAsk =>
       !isBroadcaster && _assist && _phase == CallPhase.talking && !isOnHold && !isPeerOnHold;
 
@@ -476,7 +478,11 @@ class CallController extends ChangeNotifier {
       await room.connect(
         connection.url,
         connection.token,
-        connectOptions: const ConnectOptions(autoSubscribe: false),
+        connectOptions: const ConnectOptions(
+          autoSubscribe: false,
+          // 送りと受けを1つの接続にまとめると、相手の映像が2〜3秒に1枚しか映らない（livekit_client 2.16.0とLiveKit 1.14.1で確認）
+          singlePeerConnection: false,
+        ),
       );
       if (_phase == CallPhase.ended) throw StateError('ended while connecting');
       _room = room;

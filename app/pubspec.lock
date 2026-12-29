@@ -138,7 +138,7 @@ packages:
     source: hosted
     version: "3.4.2"
   dart_webrtc:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: dart_webrtc
       sha256: "834142def86af91976666e674705a655f5bbabe185a80bfd0446e65cc905096a"
@@ -923,7 +923,7 @@ packages:
     source: hosted
     version: "1.7.0"
   web:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: web
       sha256: e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b

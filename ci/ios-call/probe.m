@@ -1,15 +1,17 @@
 // 試験のときだけアプリに差し込む部品（DYLD_INSERT_LIBRARIES）。配るアプリには関わらない。
 //
 // ・シミュレーターでは起こせない出来事（着信、イヤホンの付け外し）を、OSと同じ通知で起こす
-// ・音声の設定と、受け取った通知を記録する
+// ・音声の設定、受け取った通知、届いた映像の速さを記録する
 // ・音声装置が作り直される瞬間に、画面の効果音が古い装置を使い始めると固まるので、装置を作った後に少し待つ
 // ・声の処理（エコー除去など）をする装置は、GitHubのMacで確かめていないので、しない装置に替える
 #import <AVFAudio/AVFAudio.h>
 #import <AudioToolbox/AudioToolbox.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <os/log.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -156,8 +158,118 @@ static void received(CFNotificationCenterRef center, void *observer, CFStringRef
   if ([order isEqual:@"describe"]) describe(@"音声の設定");
 }
 
+// MARK: - 映像
+
+static _Atomic int shown;  // 前に記録してから、画面に届いた映像の枚数
+
+/// 相手の映像が画面に届く速さと、「AIに聞く」の取り込みにかかった時間を記録する。
+static void watchVideo(void) {
+  SEL render = @selector(renderFrame:);
+  Method screen = class_getInstanceMethod(NSClassFromString(@"FlutterRTCVideoRenderer"), render);
+  Method still = class_getInstanceMethod(NSClassFromString(@"FlutterRTCFrameCapturer"), render);
+  if (!screen || !still) return note(@"映像の部品が見つからない");
+  void (*show)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(screen);
+  method_setImplementation(screen, imp_implementationWithBlock(^(id renderer, id frame) {
+                             shown++;
+                             show(renderer, render, frame);
+                           }));
+  void (*take)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(still);
+  static char taken;
+  method_setImplementation(still, imp_implementationWithBlock(^(id capturer, id frame) {
+                             BOOL first = !objc_getAssociatedObject(capturer, &taken);
+                             objc_setAssociatedObject(capturer, &taken, @YES, OBJC_ASSOCIATION_RETAIN);
+                             NSDate *from = NSDate.date;
+                             if (first) note(@"取り込む1枚が届いた");
+                             take(capturer, render, frame);
+                             if (first) note([NSString stringWithFormat:@"1枚を書き出した（%.1f秒）", -from.timeIntervalSinceNow]);
+                           }));
+  static dispatch_source_t timer;
+  timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, 0);
+  __block BOOL flowing = NO;
+  dispatch_source_set_event_handler(timer, ^{
+    const int count = atomic_exchange(&shown, 0);
+    if (count || flowing) note([NSString stringWithFormat:@"届いた映像 %.1f枚/秒", count / 2.0]);
+    flowing = count > 0;
+  });
+  dispatch_resume(timer);
+}
+
+// MARK: - 画面に触れた指
+
+/// 試験が押した場所が、アプリに届いているか。
+static void watchTouches(void) {
+  Class application = NSClassFromString(@"UIApplication");
+  SEL send = NSSelectorFromString(@"sendEvent:");
+  Method method = class_getInstanceMethod(application, send);
+  if (!method) return note(@"画面の部品が見つからない");
+  void (*original)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(method);
+  method_setImplementation(method, imp_implementationWithBlock(^(id app, id event) {
+                             for (id touch in [[event valueForKey:@"allTouches"] allObjects]) {
+                               const long phase = [[touch valueForKey:@"phase"] longValue];
+                               if (phase != 0 && phase != 3 && phase != 4) continue;  // 触れた、離した、取り消された
+                               SEL place = NSSelectorFromString(@"locationInView:");
+                               CGPoint at = ((CGPoint (*)(id, SEL, id))[touch methodForSelector:place])(touch, place, nil);
+                               note([NSString stringWithFormat:@"指が%@ (%.0f, %.0f)", phase == 0 ? @"触れた" : phase == 3 ? @"離れた" : @"取り消された", at.x, at.y]);
+                               // 取り消したのが、アプリの中か、外（OSや試験の道具）かを見分ける
+                               if (phase == 4) note([[NSThread.callStackSymbols componentsJoinedByString:@" / "]
+                                   stringByReplacingOccurrencesOfString:@"   " withString:@""]);
+                             }
+                             original(app, send, event);
+                           }));
+}
+
+/// 通信の部品が数えている、映像の届き方と送り方を記録する。
+static void watchNetwork(void) {
+  static NSHashTable *connections;
+  connections = [NSHashTable weakObjectsHashTable];
+  SEL answer = NSSelectorFromString(@"setRemoteDescription:completionHandler:");
+  Method method = class_getInstanceMethod(NSClassFromString(@"RTCPeerConnection"), answer);
+  if (!method) return note(@"通信の部品が見つからない");
+  void (*set)(id, SEL, id, id) = (void (*)(id, SEL, id, id))method_getImplementation(method);
+  method_setImplementation(method, imp_implementationWithBlock(^(id connection, id description, id done) {
+                             @synchronized(connections) { [connections addObject:connection]; }
+                             set(connection, answer, description, done);
+                           }));
+  static dispatch_source_t timer;
+  timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC, 0);
+  dispatch_source_set_event_handler(timer, ^{
+    NSArray *all;
+    @synchronized(connections) { all = connections.allObjects; }
+    for (id connection in all) {
+      void (^done)(id) = ^(id report) {
+        for (id one in [[report valueForKey:@"statistics"] allValues]) {
+          NSDictionary *v = [one valueForKey:@"values"];
+          NSString *type = [one valueForKey:@"type"];
+          if (![v[@"kind"] isEqual:@"video"]) continue;
+          if ([type isEqual:@"inbound-rtp"]) {
+            note([NSString stringWithFormat:@"映像の受信: %@x%@ 届いた %@枚 戻した %@枚（鍵 %@） 捨てた %@枚 | %@個 失った %@個 誤り訂正 %@個 | 再送の依頼 %@ 鍵の依頼 %@ 戻す時間 %.1f秒 待ち %.1f秒",
+                                            v[@"frameWidth"], v[@"frameHeight"], v[@"framesReceived"], v[@"framesDecoded"], v[@"keyFramesDecoded"],
+                                            v[@"framesDropped"], v[@"packetsReceived"], v[@"packetsLost"], v[@"fecPacketsReceived"], v[@"nackCount"],
+                                            v[@"pliCount"], [v[@"totalDecodeTime"] doubleValue], [v[@"jitterBufferDelay"] doubleValue]]);
+          }
+          if ([type isEqual:@"outbound-rtp"]) {
+            note([NSString stringWithFormat:@"映像の送信 %@: %@x%@ %@枚（鍵 %@） %@個 使用 %@ 抑えた理由 %@ 鍵の依頼 %@", v[@"rid"] ?: @"", v[@"frameWidth"],
+                                            v[@"frameHeight"], v[@"framesEncoded"], v[@"keyFramesEncoded"], v[@"packetsSent"], v[@"active"],
+                                            v[@"qualityLimitationReason"], v[@"pliCount"]]);
+          }
+        }
+      };
+      SEL ask = NSSelectorFromString(@"statisticsWithCompletionHandler:");
+      ((void (*)(id, SEL, id))[connection methodForSelector:ask])(connection, ask, done);
+    }
+  });
+  dispatch_resume(timer);
+}
+
 __attribute__((constructor)) static void start(void) {
   replaceRoute();
+  dispatch_async(dispatch_get_main_queue(), ^{
+    watchVideo();
+    watchNetwork();
+    watchTouches();
+  });
   for (NSString *order in @[ @"call.begin", @"call.end", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,
                                     (__bridge CFStringRef)[@"assist." stringByAppendingString:order], NULL,

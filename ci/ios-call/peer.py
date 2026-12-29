@@ -4,9 +4,11 @@ python peer.py broadcast [フォルダ]   配信する側になり、iPhoneが�
 python peer.py watch [フォルダ]       iPhoneの配信を見つけて、見る側になる
 
 フォルダに hold というファイルがある間は、アプリと同じ知らせを送り、保留中になる。
+見る側のとき、ask というファイルができたら、AIに画像を1枚送る。
 """
 
 import asyncio
+import base64
 import json
 import math
 import pathlib
@@ -79,11 +81,20 @@ async def sign_in(name):
 
 
 async def find_broadcast(http):
+    """これから始まる配信を待つ。前の試験が途中で止まって残った配信には、入らない。"""
+    old = None
     async with asyncio.timeout(240):
         while True:
-            live = [b for b in (await http.get("/v1/broadcasts")).json() if b["available"]]
-            if live:
-                return live[0]["id"]
+            try:
+                live = (await http.get("/v1/broadcasts")).json()
+            except httpx.TransportError as error:  # Macが混んでいると、つなぎ直しになることがある
+                say(f"一覧を取れない（{type(error).__name__}）")
+            else:
+                if old is None:
+                    old = {b["id"] for b in live}
+                for b in live:
+                    if b["available"] and b["id"] not in old:
+                        return b["id"]
             await asyncio.sleep(1)
 
 
@@ -92,7 +103,8 @@ async def main(role, folder=".", language="ja"):
     path = "/v1/broadcasts"
     if role == "watch":
         path += f"/{await find_broadcast(http)}/join"
-    r = await http.post(path, json={"language": language})
+    # 履歴と要約も確かめられるよう、配信するときは字幕を残す
+    r = await http.post(path, json={"language": language, **({"keep_captions": True} if role == "broadcast" else {})})
     r.raise_for_status()
 
     room, gone, tasks, watching = rtc.Room(), asyncio.Event(), [], {}
@@ -168,8 +180,9 @@ async def main(role, folder=".", language="ja"):
     def left(p):
         if is_phone(p):
             say("★ iPhoneが抜けた")
-            if role == "broadcast":
-                gone.set()  # 見る側のiPhoneが通話を終えた。配信する側のiPhoneなら、戻ってくるのを待つ
+            if role == "broadcast":  # 見る側のiPhoneが戻らなければ、通話を終えたとみなす。配信する側のiPhoneなら、待ち続ける
+                asyncio.get_running_loop().call_later(
+                    8, lambda: any(map(is_phone, room.remote_participants.values())) or gone.set())
 
     room.on("disconnected", lambda *_: (say("★ 通話が終わった"), gone.set()))
     await room.connect(r.json()["livekit_url"], r.json()["token"])
@@ -212,7 +225,21 @@ async def main(role, folder=".", language="ja"):
                 before, sent_at = now, time.time()
             await asyncio.sleep(0.2)
 
+    async def question():
+        file = pathlib.Path(folder, "ask")
+        file.unlink(missing_ok=True)
+        while True:
+            if file.exists():
+                file.unlink()
+                photo = base64.b64encode(b"\xff\xd8\xff" + bytes(1000)).decode()  # テスト用のAIは、中身を見ない
+                answer = await http.post(f"/v1/broadcasts/{r.json()['broadcast_id']}/questions",
+                                         json={"image": photo, "question": "型番は？"})
+                say("★ AIに聞いた:", answer.status_code, answer.text.replace("\n", " ")[:80])
+            await asyncio.sleep(0.2)
+
     tasks += [asyncio.create_task(speak()), asyncio.create_task(hold())]
+    if role == "watch":
+        tasks.append(asyncio.create_task(question()))
     if role == "broadcast":
         tasks.append(asyncio.create_task(show()))
 
