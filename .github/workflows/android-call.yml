@@ -1,0 +1,96 @@
+# Androidの仮想端末で、サーバーにつないで通話し、電話、画面を消したとき、AIに聞くなどを確かめる
+name: Android版の通話
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenes:
+        description: 試す場面（broadcast＝配信する側、watch＝見る側）
+        default: broadcast watch
+  push:
+    paths:
+      - ci/android-call/**
+      - .github/workflows/android-call.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-call-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  call:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OUT: /tmp/android-call
+      SDK: system-images;android-35;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: 仮想端末を用意する
+        run: |
+          mkdir -p "$OUT"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          (yes || true) | "$tools/sdkmanager" --licenses >/dev/null
+          "$tools/sdkmanager" --install platform-tools emulator "$SDK" >/dev/null
+          echo no | "$tools/avdmanager" create avd --name phone --package "$SDK" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >>"$GITHUB_PATH"
+
+      - name: サーバーを動かす
+        run: |
+          python3 -m venv /tmp/python
+          /tmp/python/bin/pip install --quiet livekit==1.3.0 httpx numpy uiautomator2 &
+          ci/android-call/server.sh "$OUT"
+          wait $!
+
+      - name: アプリを作る
+        run: |
+          ci/install-flutter.sh
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          cd app
+          flutter build apk --release --target-platform android-x64
+        env:
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -Dkotlin.compiler.execution.strategy=in-process
+
+      - name: 仮想端末を動かし、アプリを入れる
+        run: |
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-boot-anim -no-snapshot -noaudio \
+            -gpu swiftshader_indirect -memory 3072 -camera-back emulated -camera-front emulated >"$OUT/emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          adb shell settings put system screen_off_timeout 1800000
+          adb shell cmd locale set-app-locales com.example.remote_assist --locales en-US || true
+          adb install app/build/app/outputs/flutter-apk/app-release.apk
+          for name in CAMERA RECORD_AUDIO POST_NOTIFICATIONS BLUETOOTH_CONNECT; do
+            adb shell pm grant com.example.remote_assist android.permission.$name
+          done
+          adb reverse tcp:8000 tcp:8000
+          adb reverse tcp:7880 tcp:7880
+
+      - name: 通話する
+        env:
+          SCENES: ${{ inputs.scenes || 'broadcast watch' }}
+        run: /tmp/python/bin/python -u ci/android-call/call.py "$OUT" "$SCENES"
+
+      - name: サーバーの記録
+        if: failure()
+        run: |
+          cd server
+          docker compose --file compose.yaml --env-file "$OUT/settings" logs --tail 60 api agent
+          tail -20 "$OUT/emulator.log"
+
+      - name: 記録を残す
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-call
+          path: |
+            ${{ env.OUT }}/*.log
+            ${{ env.OUT }}/*.png
+          retention-days: 7
