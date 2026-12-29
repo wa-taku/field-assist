@@ -66,6 +66,7 @@ class AssistConfig:
     location: str = "global"
     url: str = ""                   # local のときの、OpenAI互換の窓口（http://localhost:11434/v1 など）
     questions_per_call: int = 30    # 1回の通話で聞ける回数
+    questions_per_day: int = 100    # 通話をせずに、1人が1日に聞ける回数
 
 
 def assist_config(env: Mapping[str, str]) -> AssistConfig | None:
@@ -102,7 +103,7 @@ class Config:
     recorder_job: str | None = None
     identity_client_id: str = ""
     summary: SummaryConfig | None = None  # なければ、要約と作業報告を作らない
-    assist: AssistConfig | None = None  # なければ、支援者は「AIに聞く」を使えない
+    assist: AssistConfig | None = None  # なければ、「AIに聞く」を使えない
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
     # 同時に翻訳できる通話の数。Geminiの同時接続の上限を超えると、通話中の全員の訳が抜けるため。0なら制限しない
     max_translated_calls: int = 0

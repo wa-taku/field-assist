@@ -84,6 +84,7 @@ class Me(BaseModel):
     user_id: str
     name: str
     organization: str | None = None
+    assist: bool = False  # 通話をせずに、写真についてAIに質問できるか
 
 
 class Enter(BaseModel):
@@ -118,6 +119,19 @@ class Connection(BaseModel):
 class Ask(BaseModel):
     image: Annotated[str, Field(max_length=assistant.MAX_IMAGE_BYTES * 4 // 3 + 4)]  # base64のJPEG
     question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+    def photo(self) -> bytes:
+        try:
+            image = base64.b64decode(self.image, validate=True)
+        except binascii.Error:
+            image = b""
+        if not image.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "invalid_image")
+        return image
+
+
+class AskAlone(Ask, Enter):
+    scene: Annotated[str, StringConstraints(max_length=40)] | None = None
 
 
 class Broadcast(BaseModel):
@@ -361,6 +375,15 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         return config.entra is None or await request.app.state.organizations.may_ask(
             user.organization_id)
 
+    def known_scene(id: str | None) -> str | None:
+        """サーバーから場面を消した後に、アプリが古い選択のまま送ってきても、断らずに続ける。"""
+        return id if any(s.id == id for s in scenes) else None
+
+    def answer(request: Request, *asked) -> StreamingResponse:
+        return StreamingResponse(request.app.state.assistant.answer(*asked),
+                                 media_type="application/x-ndjson",
+                                 headers={"cache-control": "no-store"})
+
     @app.get("/healthz")
     async def healthz() -> dict:
         return {"ok": True}
@@ -396,12 +419,14 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
     async def me(request: Request, identity: CurrentIdentity) -> Me:
         """organizationがNoneなら、招待コードの入力が必要。"""
         if config.entra is None:
-            return Me(user_id=identity.id, name=identity.name, organization="")
+            return Me(user_id=identity.id, name=identity.name, organization="",
+                      assist=request.app.state.assistant is not None)
         member = await request.app.state.organizations.member(identity.id)
         if member is None:
             return Me(user_id=identity.id, name=identity.name)
-        return Me(user_id=identity.id, name=member["name"],
-                  organization=member["organization_name"])
+        user = User(identity.id, member["name"], member["organization_id"])
+        return Me(user_id=user.id, name=user.name, organization=member["organization_name"],
+                  assist=await may_ask(request, user))
 
     @app.post("/v1/organization", status_code=204)
     async def join_organization(request: Request, body: JoinOrganization,
@@ -429,8 +454,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(409, "recording_unavailable")
         retention = Retention(body.keep_recording, body.recording_days,
                               body.keep_captions, body.captions_days)
-        # サーバーから場面を消した後に、古い選択のまま始めても、配信は止めない
-        scene = body.scene if any(s.id == body.scene for s in scenes) else None
+        scene = known_scene(body.scene)
         broadcast_id, replaced = await store.create(user, body.language, retention, body.portrait,
                                                     scene, body.topic)
         try:
@@ -470,12 +494,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         """映像の1枚についての質問に、AIが答える。通話中の支援者だけが使える。"""
         if not await may_ask(request, user):
             raise HTTPException(403, "assist_unavailable")
-        try:
-            image = base64.b64decode(body.image, validate=True)
-        except binascii.Error:
-            image = b""
-        if not image.startswith(b"\xff\xd8\xff"):
-            raise HTTPException(422, "invalid_image")
+        image = body.photo()
         try:
             call = await request.app.state.store.ask(broadcast_id, user,
                                                      config.assist.questions_per_call)
@@ -488,10 +507,22 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         except Exception:
             log.exception("failed to tell the broadcaster about a question")
             raise HTTPException(503, "assist_failed") from None
-        return StreamingResponse(
-            request.app.state.assistant.answer(broadcast_id, assistant.Question(
-                image, body.question, assistant.instruction(call["language"], call["scene"]))),
-            media_type="application/x-ndjson", headers={"cache-control": "no-store"})
+        return answer(request, assistant.Question(
+            image, body.question, assistant.instruction(call["language"], call["scene"])),
+            broadcast_id)
+
+    @app.post("/v1/questions")
+    async def ask_alone(request: Request, body: AskAlone, user: CurrentUser) -> StreamingResponse:
+        """写真1枚についての質問に、AIが答える。通話をせずに、1人で使える。"""
+        if not await may_ask(request, user):
+            raise HTTPException(403, "assist_unavailable")
+        image = body.photo()
+        try:
+            await request.app.state.store.ask_alone(user, config.assist.questions_per_day)
+        except Full:
+            raise HTTPException(429, "assist_limit") from None
+        return answer(request, assistant.Question(
+            image, body.question, assistant.instruction(body.language, known_scene(body.scene))))
 
     @app.post("/v1/broadcasts/{broadcast_id}/leave", status_code=204)
     async def leave(request: Request, broadcast_id: str, user: CurrentUser) -> None:

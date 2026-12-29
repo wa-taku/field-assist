@@ -1,5 +1,6 @@
 """映像の1枚についての質問。モデルにはつながず、通信だけを差し替える。"""
 
+import asyncio
 import base64
 import dataclasses
 import json
@@ -40,7 +41,7 @@ def lines(text):
 
 async def collect(helper):
     question = assistant.Question(JPEG, "型番は？", "x")
-    return lines("".join([line async for line in helper.answer("b_1", question)]))
+    return lines("".join([line async for line in helper.answer(question, "b_1")]))
 
 
 async def test_contents_never_reach_the_log(caplog):
@@ -60,7 +61,6 @@ async def test_a_model_that_never_answers_is_given_up(monkeypatch):
 
     class Stuck(Model):
         async def answer(self, question):
-            import asyncio
             await asyncio.sleep(10)
             yield "late"
 
@@ -139,7 +139,8 @@ async def test_gemini(reason):
 # ---- 窓口（PostgreSQLを使う） ----
 
 on = pytest.mark.parametrize(
-    "world", [{"assist": dataclasses.replace(FAKE, questions_per_call=2)}], indirect=True)
+    "world", [{"assist": dataclasses.replace(FAKE, questions_per_call=2, questions_per_day=2)}],
+    indirect=True)
 needs_database = test_api.pytestmark
 
 
@@ -225,13 +226,19 @@ async def test_only_companies_that_agreed_can_use_it(world):  # noqa: F811
         assert (await person.post("/v1/organization", invite=invite, name=oid)).status_code == 204
         return person
 
+    async def may_ask_alone(person):
+        me = (await world.client.get("/v1/me", headers=person.headers)).json()
+        return me["assist"], (await ask_alone(person)).status_code
+
     worker, supporter = await member("p1"), await member("p2")
+    assert await may_ask_alone(worker) == (False, 403)
     broadcast = await worker.broadcast()
     assert (await supporter.join(broadcast)).json()["assist"] is False
     assert (await ask(supporter, broadcast)).status_code == 403
     await orgs.set_assist(company, True)
     assert (await supporter.join(broadcast)).json()["assist"] is True
     assert (await worker.join(broadcast)).json()["assist"] is False
+    assert await may_ask_alone(worker) == (True, 200)
 
 
 @needs_database
@@ -241,3 +248,58 @@ async def test_the_largest_photo_is_accepted(world):  # noqa: F811
     world.app.state.assistant._model = Model("ABC-1")
     photo = JPEG + b"x" * (assistant.MAX_IMAGE_BYTES - len(JPEG))
     assert (await ask(supporter, broadcast, photo)).status_code == 200
+
+
+# ---- 通話をせずに、1人で聞く ----
+
+async def ask_alone(person, image=JPEG, **body):
+    return await person.post("/v1/questions", image=base64.b64encode(image).decode(),
+                             **{"question": "型番は？", "language": "ja"} | body)
+
+
+@needs_database
+async def test_asking_alone_is_off_unless_the_server_turns_it_on(world):  # noqa: F811
+    person = await world.user("作業者")
+    assert (await world.client.get("/v1/me", headers=person.headers)).json()["assist"] is False
+    r = await ask_alone(person)
+    assert (r.status_code, r.json()["detail"]) == (403, "assist_unavailable")
+
+
+@needs_database
+@on
+async def test_asking_alone(world):  # noqa: F811
+    world.livekit.told = []
+    person = await world.user("作業者")
+    assert (await world.client.get("/v1/me", headers=person.headers)).json()["assist"] is True
+    model = world.app.state.assistant._model = Model("ABC-1")
+    r = await ask_alone(person, scene="maintenance")
+    assert lines(r.text) == [{"text": "ABC-1"}, {"done": True}]
+    assert (model.asked[0].image, model.asked[0].text) == (JPEG, "型番は？")
+    assert "日本語で短く" in model.asked[0].instruction
+    assert "electrical panels" in model.asked[0].instruction
+
+    # 送れないものは、回数に数えずに断る
+    assert (await ask_alone(person, b"<html>")).status_code == 422
+    assert (await ask_alone(person, question=" ")).status_code == 422
+    assert (await ask_alone(person, language="xx")).status_code == 422
+    assert (await world.client.post("/v1/questions", json={})).status_code == 401
+
+    # サーバーから消えた場面は、選んでいないことにする
+    assert (await ask_alone(person, scene="gone", language="en")).status_code == 200
+    assert "英語で短く" in model.asked[1].instruction
+    r = await ask_alone(person)
+    assert (r.status_code, r.json()["detail"]) == (429, "assist_limit")
+
+    # ほかの人の回数とは別に数え、日が変わると、また聞ける
+    assert (await ask_alone(await world.user("Other"))).status_code == 200
+    await world.sql("UPDATE solo_questions SET day = day - 1 WHERE user_id = %s", person.id)
+    assert [(await ask_alone(person)).status_code for _ in range(3)] == [200, 200, 429]
+
+
+@needs_database
+@on
+async def test_the_daily_limit_holds_when_asked_at_the_same_time(world):  # noqa: F811
+    person = await world.user("作業者")
+    world.app.state.assistant._model = Model("ABC-1")
+    replies = await asyncio.gather(*[ask_alone(person) for _ in range(8)])
+    assert sorted(r.status_code for r in replies) == [200] * 2 + [429] * 6

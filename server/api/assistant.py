@@ -1,6 +1,6 @@
-"""支援者が送った静止画1枚と質問に、AIが答える。
+"""静止画1枚と質問に、AIが答える。通話中の支援者と、1人で作業している人が使う。
 
-画像、質問、答えは、保存せず、記録にも出さない。残すのは、通話ごとの回数と、かかった時間だけ。
+画像、質問、答えは、保存せず、記録にも出さない。残すのは、回数と、かかった時間だけ。
 """
 
 import asyncio
@@ -27,7 +27,7 @@ MAX_OUTPUT_TOKENS = 4000     # 考える分を含む
 FIRST_SECONDS, REST_SECONDS = 15, 15  # 答え始めるまでと、そこから答え終わるまで
 LOCAL_SECONDS = 300          # 手元のPCのCPUだけで動かすと、答え始めるまでに時間がかかる
 
-# 答えを書く言語。ほかの言語を話す支援者には、英語で答える
+# 答えを書く言語。ほかの言語を話す人には、英語で答える
 LANGUAGES = {"ja": "日本語", "en": "英語", "zh": "中国語（簡体字）", "zh-Hant": "中国語（繁体字）"}
 
 # poc/vision/engines.py の指示と同じ決まりにする。変えたときは、写真での評価をやり直す
@@ -177,7 +177,7 @@ class Assistant:
         self._model = model or create_model(config)
         self._seconds = LOCAL_SECONDS if config.engine == "local" else FIRST_SECONDS
 
-    async def answer(self, broadcast_id: str, question: Question) -> AsyncIterator[str]:
+    async def answer(self, question: Question, broadcast_id: str = "no call") -> AsyncIterator[str]:
         """答えを1行ずつのJSONで返す。{"text"} が続き、最後は {"done"} か {"error"}。"""
         began, first, state = time.monotonic(), None, "canceled"
         clock = asyncio.get_running_loop().time
