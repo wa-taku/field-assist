@@ -25,7 +25,8 @@
 | [`infra.yml`](../.github/workflows/infra.yml) | Terraformを変えたとき | 書式と内容の検査、クラウドに触れないテスト |
 | [`app.yml`](../.github/workflows/app.yml) | アプリを変えたとき | 検査、テスト、Android版のビルド |
 | [`ios-build.yml`](../.github/workflows/ios-build.yml) | iPhone版に関わるファイルを変えたとき | iPhone版のビルド |
-| [`ios-call.yml`](../.github/workflows/ios-call.yml) | 手で動かしたとき | iPhoneシミュレーターで通話し、アプリを離れたとき、着信、保留の表示、イヤホン、カメラなどを確かめる。2つの場面なら15分ほど、すべてだと45分近くかかる。非公開のリポジトリではMacの時間が高いので、必要な場面だけを選ぶ |
+| [`ios-call.yml`](../.github/workflows/ios-call.yml) | 手で動かしたとき | iPhoneシミュレーターで通話し、アプリを離れたとき、着信、保留の表示、「AIに聞く」、イヤホン、カメラなどを確かめる。2つの場面なら15分ほど、すべてだと45分近くかかる。非公開のリポジトリではMacの時間が高いので、必要な場面だけを選ぶ |
+| [`android-call.yml`](../.github/workflows/android-call.yml) | 手で動かしたときと、この試験を変えたとき | Androidの仮想端末で通話し、電話、画面を消したとき、カメラを使うほかのアプリ、「AIに聞く」、履歴の要約を確かめる |
 | [`deploy.yml`](../.github/workflows/deploy.yml) | サーバーかTerraformの変更が `main` に入ったとき | テストに通ったら、Azureに反映する |
 
 反映では、次の順に進みます。途中で失敗すると止まります。
