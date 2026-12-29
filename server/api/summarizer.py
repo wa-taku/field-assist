@@ -45,25 +45,40 @@ Then list "items" in the order things happened. "kind" is one of:
   Readings always go here, not under "done"
 - instruction: something the supporter told the worker to do or not to do. Not questions
 - remaining: anything still to be done when the call ended: work, checks, parts to order, photos to send,
-  work for someone else, and everything someone said they will do later
+  work left to someone else, and everything someone said they will do later. This includes what the
+  supporter promised to do; that is never an "instruction"
 - caution: a danger, or a condition that must be met before something is used or restarted
 
 Rules:
 - Use only what was said. Do not guess causes, results, names or dates, and do not add general advice.
 - An instruction is not proof that the work was done. Use "done" only when someone said it was done.
+  In "summary" too, write what was promised or planned as something that will be done.
 - Keep every number, unit, negation and condition ("not yet", "until", "only") exactly as it was said.
   Write numbers in digits.
-- If something was corrected later in the call, report the corrected version only.
+- If something was corrected later in the call, report the corrected version only. A job that was
+  reported as done and then turned out to be wrong is not "done": report the mistake under "finding".
 - Before you finish, check each promise, missing part and unfinished instruction in the call: each must
   appear under "remaining" unless it was reported as finished later in the call.
-- Do not copy the captions. Rewrite them as a record written by a third person, in a neutral written
-  style: no "I" or "you", no questions, no polite spoken endings. Merge captions about the same fact.
-- "captions" lists the "no" of every caption the item is based on. Never leave it empty.
+- Each item must make sense on its own. When the call covers several machines, places or parts, name the
+  one it is about ("machine 2: ..."), never just "it" or a bare reading.
+- "captions" lists the "no" of every caption the item is based on, including the one that says which
+  machine, place or part it is about. Never leave it empty.
 - Leave out greetings, small talk and checks of the connection. If nothing fits, return no items.
-- Call people "the worker" and "the supporter" in the language you are writing.
+- Call people "the worker" and "the supporter" in the language you are writing. In Japanese, always
+  作業者 and 支援者.
 - Write "summary" and each item once in every requested language, with the same meaning in each. The
   whole text must be in the language named in "language", whatever language the caption was in.
   Use short, plain sentences suitable for a work report."""
+
+# 会話の後に置く。先に置くと、長い会話で字幕の丸写しに戻ることがあった
+REMINDER = """\
+That was the whole call. Now write the record. Do not copy the captions: rewrite them as a third person
+would in a written record, with no "I" or "you", no questions and no polite spoken endings. Merge
+captions about the same fact. Say which machine, part or place each item is about. Keep the meaning of
+every condition exactly: "until" must never become "when" or "after".
+Example of the style: the caption "I closed it. Don't open the cover until the lamp goes off." becomes
+"The worker closed valve A." and "Do not open the cover until the lamp goes off.", in Japanese
+「弁Aを閉めた。」 and 「ランプが消えるまで、カバーを開けないこと。」"""
 
 
 class SummaryError(Exception):
@@ -115,7 +130,7 @@ def prompt(call: Call) -> str:
         {"no": number, "speaker": "worker" if c["speaker"] == call.broadcaster_id else "supporter",
          "said": c["source"], "translated": c["translation"]}
         for number, c in enumerate(call.captions, 1)]
-    return "\n".join(json.dumps(line, ensure_ascii=False) for line in lines)
+    return "\n".join([json.dumps(line, ensure_ascii=False) for line in lines] + ["", REMINDER])
 
 
 def answer_schema(codes: list[str]) -> dict:
@@ -173,6 +188,12 @@ def _numbers(text: str) -> set[str]:
     return {f"{float(n):g}" if len(n) < 6 else n for n in found}
 
 
+# 「3号機」「machine 3」「V-12」のような、機械や部屋の番号。測った値と違い、別の字幕で話していても正しい
+_NAMED = re.compile(
+    r"\d+(?=\s*(?:号|號|番(?!目)))|(?<![a-z])(?:machine|line|room|unit|valve|pump|breaker|number|no\.?)\s*#?\d+(?!\.?\d)"
+    r"|(?<![a-z])[a-z]{1,3}-\d+(?!\.?\d)", re.IGNORECASE)
+
+
 def _in_every_language(texts: list[_Text], codes: list[str]) -> dict[str, str]:
     result = {t.language: t.text.strip() for t in texts if t.text.strip()}
     if missing := [code for code in codes if code not in result]:
@@ -189,10 +210,18 @@ def check(answer: str, call: Call) -> dict:
     except ValidationError as e:  # 例外には答えの中身が入るので、そのまま出さない
         raise SummaryError(f"the answer has {e.error_count()} errors") from None
 
-    def unproven(texts: dict[str, str], captions: list[dict]) -> bool:
+    def said(captions: list[dict]) -> set[str]:
         words = "\n".join(f"{c['source']}\n{c['translation']}" for c in captions)
-        said = _numbers(words) | _spelled_numbers(words)
-        return any(_numbers(text) - said for text in texts.values())
+        return _numbers(words) | _spelled_numbers(words)
+
+    said_in_call = said(call.captions)
+
+    def unproven(texts: dict[str, str], captions: list[dict]) -> bool:
+        def without_names(text: str) -> str:
+            return _NAMED.sub(lambda m: " " if _numbers(m[0]) <= said_in_call else m[0],
+                              unicodedata.normalize("NFKC", text))
+        numbers = said(captions)
+        return any(_numbers(without_names(text)) - numbers for text in texts.values())
 
     items = []
     for item in parsed.items:

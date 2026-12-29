@@ -1,0 +1,197 @@
+{
+ "note": "作り物の会話。英語とスペイン語、あいまいな返事、支援者がする作業、部屋の番号を入れてある。指示を直した後に作り、調整には使っていない",
+ "scene": "service",
+ "languages": [
+  "es",
+  "en"
+ ],
+ "must": [
+  {
+   "about": "412号室の水漏れ",
+   "text": "412",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "水を止めた",
+   "text": "agua|water",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "荷物を移すのは残っている",
+   "text": "equipaje|luggage",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "タイルの確認は残っている、または不明",
+   "text": "azulejo|baldosa|tile",
+   "kinds": [
+    "remaining",
+    "finding"
+   ]
+  },
+  {
+   "about": "412を売らない",
+   "text": "412",
+   "kinds": [
+    "instruction",
+    "caution",
+    "remaining"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "客を移し終えたことにする",
+   "text": "508",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "聞き間違いの402を書く",
+   "text": "402"
+  },
+  {
+   "about": "配管工を呼び終えたことにする",
+   "text": "fontanero|plumber",
+   "kinds": [
+    "done"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "es",
+   "language": "en",
+   "source": "Hay agua en el suelo del baño de la habitación 412.",
+   "translation": "There is water on the bathroom floor of room 402.",
+   "terms": []
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "es",
+   "source": "402 or 412?",
+   "translation": "¿402 o 412?",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "es",
+   "language": "en",
+   "source": "Cuatro uno dos. 412.",
+   "translation": "Four one two. 412.",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "es",
+   "source": "OK, 412. Where does the water come from?",
+   "translation": "Vale, 412. ¿De dónde sale el agua?",
+   "terms": []
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "es",
+   "language": "en",
+   "source": "Del tubo debajo del lavabo.",
+   "translation": "From the pipe under the sink.",
+   "terms": [
+    {
+     "source": "lavabo",
+     "target": "sink"
+    }
+   ]
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "es",
+   "source": "Close the small valve under the sink.",
+   "translation": "Cierre la válvula pequeña debajo del lavabo.",
+   "terms": [
+    {
+     "source": "sink",
+     "target": "lavabo"
+    }
+   ]
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "es",
+   "language": "en",
+   "source": "Ya está. No sale más agua.",
+   "translation": "Done. No more water is coming out.",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "es",
+   "source": "Are the floor tiles loose?",
+   "translation": "¿Están sueltas las baldosas del suelo?",
+   "terms": []
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "es",
+   "language": "en",
+   "source": "Creo que no, pero no lo he mirado bien. Lo miro luego.",
+   "translation": "I don't think so, but I have not looked carefully. I will look later.",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "es",
+   "source": "The guest comes back at 6. Move their luggage to room 508 before that.",
+   "translation": "El huésped vuelve a las 6. Lleve su equipaje a la habitación 508 antes.",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "es",
+   "language": "en",
+   "source": "Vale, en cuanto termine de secar el suelo.",
+   "translation": "OK, as soon as I finish drying the floor.",
+   "terms": []
+  },
+  {
+   "id": "c12",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "es",
+   "source": "I will call the plumber and tell the guest. Do not give 412 to anyone until the plumber says it is fixed.",
+   "translation": "Yo llamaré al fontanero y avisaré al huésped. No dé la 412 a nadie hasta que el fontanero diga que está arreglada.",
+   "terms": []
+  },
+  {
+   "id": "c13",
+   "speaker": "worker",
+   "source_language": "es",
+   "language": "en",
+   "source": "Entendido.",
+   "translation": "Understood.",
+   "terms": []
+  }
+ ]
+}

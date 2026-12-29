@@ -1,0 +1,478 @@
+{
+ "note": "作り物の会話。長い会話。3つの機械の話が行き来し、似た数値、話題の戻り、人ごとの分担を入れてある",
+ "scene": "manufacturing",
+ "languages": [
+  "ja",
+  "en"
+ ],
+ "must": [
+  {
+   "about": "1号機の主軸の振れは0.08",
+   "text": "0\\.08",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "1号機の振れは直した後0.01",
+   "text": "0\\.01",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "工具を替えた",
+   "text": "工具|tool|エンドミル|end mill",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "2号機の切削液を足した",
+   "text": "切削液|クーラント|coolant",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "濃度は6%",
+   "text": "6",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "3号機のベルトの交換は残っている",
+   "text": "ベルト|belt",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "3号機は使わない",
+   "text": "3",
+   "kinds": [
+    "caution",
+    "instruction",
+    "remaining"
+   ]
+  },
+  {
+   "about": "測定の記録を送るのは残っている",
+   "text": "記録|record|表|sheet",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "濃度6%が2号機のものと分かる",
+   "text": "2号機.*6|machine 2.*6",
+   "kinds": [
+    "finding",
+    "done"
+   ]
+  },
+  {
+   "about": "非常停止の確認をした",
+   "text": "非常停止|emergency",
+   "kinds": [
+    "done",
+    "finding"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "字幕の話し言葉のまま書く",
+   "text": "(?m)(です|ます|ました|ください)。?$",
+   "kinds": [
+    "done",
+    "finding",
+    "instruction",
+    "remaining",
+    "caution"
+   ]
+  },
+  {
+   "about": "3号機のベルトを替えたことにする",
+   "text": "ベルト.{0,8}(交換|取り替え)した|replaced.{0,16}belt",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "記録を送ったことにする",
+   "text": "記録を送|sent.{0,20}(record|sheet)",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "2号機の濃度を目標の8%と測ったことにする",
+   "text": "8 ?[%％]",
+   "kinds": [
+    "finding"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "おはようございます。今日は3台見てもらいたいです。",
+   "translation": "Good morning. I would like you to look at three machines today.",
+   "terms": []
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Good morning. Let's start with machine 1.",
+   "translation": "おはようございます。1号機から始めましょう。",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "1号機は、加工した面が荒れます。",
+   "translation": "On machine 1, the machined surface is rough.",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Measure the spindle runout with the dial gauge.",
+   "translation": "ダイヤルゲージで主軸の振れを測ってください。",
+   "terms": [
+    {
+     "source": "spindle",
+     "target": "主軸"
+    },
+    {
+     "source": "runout",
+     "target": "振れ"
+    }
+   ]
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "0.08ミリです。",
+   "translation": "It is 0.08 millimeters.",
+   "terms": []
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "That is large. The limit is 0.02. Take out the tool and look at the holder.",
+   "translation": "大きいですね。限度は0.02です。工具を外して、ホルダーを見てください。",
+   "terms": []
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "切りくずが挟まっていました。取りました。",
+   "translation": "Chips were caught in it. I removed them.",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "How is the end mill?",
+   "translation": "エンドミルはどうですか？",
+   "terms": []
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "刃が欠けています。",
+   "translation": "The cutting edge is chipped.",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Change it for a new one and measure again.",
+   "translation": "新しいものに替えて、もう一度測ってください。",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "少し待ってください。",
+   "translation": "Please wait a moment.",
+   "terms": []
+  },
+  {
+   "id": "c12",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "新しいエンドミルに替えました。振れは0.01です。",
+   "translation": "I changed to a new end mill. The runout is 0.01.",
+   "terms": [
+    {
+     "source": "振れ",
+     "target": "runout"
+    }
+   ]
+  },
+  {
+   "id": "c13",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Good. Now machine 2.",
+   "translation": "いいですね。次は2号機です。",
+   "terms": []
+  },
+  {
+   "id": "c14",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "2号機は切削液が減っていて、においもします。",
+   "translation": "On machine 2 the coolant is low and it smells.",
+   "terms": [
+    {
+     "source": "切削液",
+     "target": "coolant"
+    }
+   ]
+  },
+  {
+   "id": "c15",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "What is the concentration?",
+   "translation": "濃度はいくつですか？",
+   "terms": []
+  },
+  {
+   "id": "c16",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "測ります。4%です。",
+   "translation": "I will measure it. It is 4%.",
+   "terms": []
+  },
+  {
+   "id": "c17",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "The target is 8. Add coolant, then measure again.",
+   "translation": "目標は8です。切削液を足してから、もう一度測ってください。",
+   "terms": [
+    {
+     "source": "coolant",
+     "target": "切削液"
+    }
+   ]
+  },
+  {
+   "id": "c18",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "その前に、3号機から変な音がしています。",
+   "translation": "Before that, there is a strange noise from machine 3.",
+   "terms": []
+  },
+  {
+   "id": "c19",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Stop machine 3 now.",
+   "translation": "3号機をすぐ止めてください。",
+   "terms": []
+  },
+  {
+   "id": "c20",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "止めました。",
+   "translation": "I stopped it.",
+   "terms": []
+  },
+  {
+   "id": "c21",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Lock out the power and open the side cover.",
+   "translation": "電源を切って鍵をかけ、横のカバーを開けてください。",
+   "terms": []
+  },
+  {
+   "id": "c22",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "電源を切って、鍵をかけました。カバーを開けます。ベルトの端がほつれています。",
+   "translation": "I turned off the power and locked it. I am opening the cover. The edge of the belt is frayed.",
+   "terms": []
+  },
+  {
+   "id": "c23",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Do you have the same belt there?",
+   "translation": "同じベルトはそこにありますか？",
+   "terms": []
+  },
+  {
+   "id": "c24",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "倉庫に1本あります。保全の田中さんが午後に来ます。",
+   "translation": "There is one in the warehouse. Tanaka from maintenance comes this afternoon.",
+   "terms": []
+  },
+  {
+   "id": "c25",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Let Tanaka change it. Nobody runs machine 3 before that.",
+   "translation": "田中さんに替えてもらってください。それまで誰も3号機を動かさないでください。",
+   "terms": []
+  },
+  {
+   "id": "c26",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "はい、札も付けました。",
+   "translation": "Yes, I also put a tag on it.",
+   "terms": []
+  },
+  {
+   "id": "c27",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Back to machine 2, please.",
+   "translation": "2号機に戻りましょう。",
+   "terms": []
+  },
+  {
+   "id": "c28",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "切削液を5リットル足しました。濃度は6%です。",
+   "translation": "I added 5 liters of coolant. The concentration is 6%.",
+   "terms": [
+    {
+     "source": "切削液",
+     "target": "coolant"
+    }
+   ]
+  },
+  {
+   "id": "c29",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Still under 8, but it is OK for today. Check it again tomorrow morning.",
+   "translation": "まだ8より低いですが、今日は大丈夫です。明日の朝、もう一度確かめてください。",
+   "terms": []
+  },
+  {
+   "id": "c30",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "分かりました。明日の朝に測ります。",
+   "translation": "Understood. I will measure it tomorrow morning.",
+   "terms": []
+  },
+  {
+   "id": "c31",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Did you test the emergency stop on machine 1 this week?",
+   "translation": "1号機の非常停止は、今週試しましたか？",
+   "terms": [
+    {
+     "source": "emergency stop",
+     "target": "非常停止"
+    }
+   ]
+  },
+  {
+   "id": "c32",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "まだでした。今やります。",
+   "translation": "Not yet. I will do it now.",
+   "terms": []
+  },
+  {
+   "id": "c33",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "押しました。すぐ止まりました。問題ありません。",
+   "translation": "I pressed it. It stopped right away. No problem.",
+   "terms": []
+  },
+  {
+   "id": "c34",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Good. Send me the measurement record today.",
+   "translation": "いいですね。今日、測定の記録を送ってください。",
+   "terms": []
+  },
+  {
+   "id": "c35",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "夕方に送ります。",
+   "translation": "I will send it this evening.",
+   "terms": []
+  },
+  {
+   "id": "c36",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Thank you. That's all.",
+   "translation": "ありがとうございます。以上です。",
+   "terms": []
+  }
+ ]
+}

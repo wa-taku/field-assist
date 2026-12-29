@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import time
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from agent.glossary import GLOSSARY, load_scenes
@@ -17,6 +18,7 @@ from .config import summary_config
 from .summarizer import KINDS, Call, SummaryError, create_model, summarize
 
 HEADINGS = dict(zip(KINDS, ("行った作業", "確認した状態", "支援者の指示", "残っている作業", "注意点")))
+MAX_COPIED = 0.25  # 字幕とほぼ同じ文の割合。これを超えたら、書き直していないとみなす
 WARNING = "　**← 字幕にない数値。確かめる**"
 
 
@@ -41,6 +43,20 @@ def load(path: str) -> tuple[Call, dict]:
     return Call(sample["captions"], "worker", sample["languages"], setting), sample
 
 
+def copied(content: dict, sample: dict) -> float:
+    """もとの字幕とほとんど同じ文の割合。短い指示は同じになりやすいので、少しなら問題ない。"""
+    said = {c["id"]: [_letters(c["source"]), _letters(c["translation"])] for c in sample["captions"]}
+    pairs = [(_letters(text), [s for c in item["captions"] for s in said[c]])
+             for item in content["items"] for text in item["texts"].values()]
+    same = sum(any(SequenceMatcher(None, text, s).ratio() >= 0.9 for s in captions)
+               for text, captions in pairs)
+    return same / len(pairs) if pairs else 0.0
+
+
+def _letters(text: str) -> str:
+    return "".join(c for c in text.lower() if c.isalnum())
+
+
 def grade(content: dict, sample: dict) -> list[tuple[bool, str]]:
     """見本に書いた「必ず入ること」と「入ってはいけないこと」を、文字の一致だけで調べる。
 
@@ -54,7 +70,8 @@ def grade(content: dict, sample: dict) -> list[tuple[bool, str]]:
         return any(re.search(rule["text"], t, re.IGNORECASE) for t in texts)
 
     return ([(found(r), f"入っている: {r['about']}") for r in sample["must"]]
-            + [(not found(r), f"入っていない: {r['about']}") for r in sample["never"]])
+            + [(not found(r), f"入っていない: {r['about']}") for r in sample["never"]]
+            + [(copied(content, sample) <= MAX_COPIED, "字幕の丸写しが少ない")])
 
 
 async def main(paths: list[str]) -> None:

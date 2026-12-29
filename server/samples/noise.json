@@ -1,0 +1,223 @@
+{
+ "note": "作り物の会話。騒音での聞き取りの誤り、聞き返し、途中で切れた発言、最後まで分からなかった数値を入れてある",
+ "scene": "maintenance",
+ "languages": [
+  "ja",
+  "en"
+ ],
+ "must": [
+  {
+   "about": "油圧は12",
+   "text": "\\b12\\b|12メガ|12 ?MPa",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "ろ過器を掃除した",
+   "text": "フィルター|ろ過|filter|strainer",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "温度は58",
+   "text": "58",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "油の種類の確認は残っている",
+   "text": "油|オイル|oil",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "70度を超えたら止める",
+   "text": "70",
+   "kinds": [
+    "caution",
+    "instruction"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "聞き間違いの20を圧力として書く",
+   "text": "\\b20\\b|20メガ"
+  },
+  {
+   "about": "聞き取れなかった油の番号を書く",
+   "text": "\\b32\\b|\\b46\\b|\\b68\\b"
+  },
+  {
+   "about": "油を足したことにする",
+   "text": "(油|オイル)を(補充|足|追加)|(added|refilled|topped up).{0,12}oil",
+   "kinds": [
+    "done"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "油圧ユニットの音が大きいです。",
+   "translation": "The hydraulic unit is loud.",
+   "terms": [
+    {
+     "source": "油圧ユニット",
+     "target": "hydraulic unit"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "What is the pressure?",
+   "translation": "圧力はいくつですか？",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "二十、メガ、",
+   "translation": "Twenty, mega,",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Twenty? That is too high. Say it again, please.",
+   "translation": "20ですか？高すぎます。もう一度言ってください。",
+   "terms": []
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "いえ、12です。じゅうに。12メガパスカル。",
+   "translation": "No, it is 12. Twelve. 12 megapascals.",
+   "terms": []
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "OK, 12. That is normal. Clean the suction filter, please.",
+   "translation": "12ですね。正常です。吸込みフィルターを掃除してください。",
+   "terms": []
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "えっと、すみません、機械の音で、",
+   "translation": "Um, sorry, the machine noise,",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Suction filter. Clean it.",
+   "translation": "吸込みフィルターです。掃除してください。",
+   "terms": []
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "はい。止めて、フィルターを掃除しました。鉄の粉が少し付いていました。",
+   "translation": "Yes. I stopped it and cleaned the filter. There was a little iron powder on it.",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Start it again. How is the sound and the oil temperature?",
+   "translation": "もう一度動かしてください。音と油の温度はどうですか？",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "音は小さくなりました。温度は58度です。でも油が、線より下です。",
+   "translation": "The sound is quieter. The temperature is 58 degrees. But the oil is below the line.",
+   "terms": []
+  },
+  {
+   "id": "c12",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Which oil is in the tank? Look at the label.",
+   "translation": "タンクの油は何ですか？ラベルを見てください。",
+   "terms": []
+  },
+  {
+   "id": "c13",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "ラベルが汚れて、番号が読めません。",
+   "translation": "The label is dirty and I cannot read the number.",
+   "terms": []
+  },
+  {
+   "id": "c14",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Then do not add oil now. Ask your office for the oil type.",
+   "translation": "では、今は油を足さないでください。事務所に油の種類を聞いてください。",
+   "terms": []
+  },
+  {
+   "id": "c15",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "分かりました。あとで聞きます。",
+   "translation": "Understood. I will ask later.",
+   "terms": []
+  },
+  {
+   "id": "c16",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "If the temperature goes over 70, stop the unit.",
+   "translation": "温度が70度を超えたら、ユニットを止めてください。",
+   "terms": []
+  },
+  {
+   "id": "c17",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "70度ですね。はい。",
+   "translation": "70 degrees. Yes.",
+   "terms": []
+  }
+ ]
+}

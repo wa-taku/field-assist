@@ -35,7 +35,9 @@ def answer(*items, summary=("要約", "Summary")):
 
 
 def test_prompt_has_roles_and_terms_but_no_ids():
-    background, first, second = map(json.loads, prompt(CALL).splitlines())
+    call, reminder = prompt(CALL).split("\n\n")
+    background, first, second = map(json.loads, call.splitlines())
+    assert reminder == summarizer.REMINDER
     assert background["write_in"] == {"ja": "日本語", "en": "English"}
     assert background["setting"] == "Pumps and valves."
     assert background["correct_translations_of_terms"] == ["圧力計 = pressure gauge"]
@@ -164,14 +166,43 @@ async def test_samples_can_be_tried_without_google():
     assert "## ja" in text and "### 行った作業" in text and "冷却水ポンプ" in text
 
 
+@pytest.mark.parametrize("ja, en, unproven", [
+    ("3号機を止めた", "Stopped machine 3.", False),           # 番号は、別の字幕で話している
+    ("弁V-12を閉めた", "Closed V-12", False),
+    ("4号機を止めた", "Stopped machine 4", True),             # 通話のどこにもない番号
+    ("3号機を45で締めた", "Tightened machine 3 to 45", True),  # 測った値は、もとの字幕だけと照らす
+    ("3号機は12本", "Machine 3 has 12 bolts", True),
+    ("3号機は0.3", "Machine 3 reads 0.3", True),
+    ("ポンプは0.3", "Pump 0.3", True),
+])
+def test_names_of_machines_may_come_from_another_caption(ja, en, unproven):
+    captions = [{"id": f"c{i}", "speaker": "w", "source_language": "ja", "language": "en", "source": said,
+                 "translation": "-", "terms": []}
+                for i, said in enumerate(["3号機とV-12です。45です。0.3です。", "止めました。"], 1)]
+    result = check(answer(("done", [2], ja, en)), Call(captions, "w", ["ja", "en"]))
+    assert [i["unproven"] for i in result["items"]] == [unproven]
+
+
 def test_samples_are_graded_by_heading():
     sample = {"must": [{"about": "a", "text": "札", "kinds": ["remaining"]}],
-              "never": [{"about": "b", "text": "45"}]}
-    item = lambda kind, text: {"kind": kind, "texts": {"ja": text}}
+              "never": [{"about": "b", "text": "45"}], "captions": []}
+    item = lambda kind, text: {"kind": kind, "captions": [], "texts": {"ja": text}}
     good = {"summary": {"ja": "済み"}, "items": [item("remaining", "札を付ける")]}
     bad = {"summary": {"ja": "45で締めた"}, "items": [item("done", "札を付けた")]}
-    assert [ok for ok, _ in try_report.grade(good, sample)] == [True, True]
-    assert [ok for ok, _ in try_report.grade(bad, sample)] == [False, False]
+    assert [ok for ok, _ in try_report.grade(good, sample)] == [True, True, True]
+    assert [ok for ok, _ in try_report.grade(bad, sample)] == [False, False, True]
+
+
+def test_copied_captions_are_noticed():
+    captions = [{"id": "c1", "source": "終わりました。閉めました。", "translation": "Done. I closed it."}]
+
+    def content(ja, en):
+        return {"items": [{"captions": ["c1"], "texts": {"ja": ja, "en": en}}]}
+
+    sample = {"captions": captions}
+    assert try_report.copied(content("終わりました。閉めました", "Done. I closed it."), sample) == 1
+    assert try_report.copied(content("弁を閉めた。", "The worker closed the valve."), sample) == 0
+    assert try_report.copied({"items": []}, sample) == 0
 
 
 async def local_model(aiohttp_reply, status=200):

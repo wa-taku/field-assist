@@ -6,66 +6,62 @@
 
 ## 日本語で話す人に見えるもの
 
-冷却水ポンプからの水漏れを確認するため、遠隔サポートが行われました。オイルシールのひび割れとフランジボルトの緩みが発見され、ボルトの締め付け作業を行いました。予備のオイルシールがないため、部品の注文とポンプの停止措置を行うことで終了しました。
+冷却水ポンプからの水漏れを確認するため、ポンプを停止し、電圧の有無を確認した。オイルシールにひびがあり、フランジのボルトが緩んでいることが判明した。オイルシールの予備がないため、部品の注文と遮断器への札の取り付けを行う予定である。
 
 ### 行った作業
 
 - ポンプを停止し、遮断器を切った。（5）
 - 検電器で電圧がないことを確認した。（7）
-- トルクレンチを使用して2本のボルトを54ニュートンメートルで締めた。（11）
+- トルクレンチでボルト2本とも54ニュートンメートルで締めた。（11）
 
 ### 確認した状態
 
-- 冷却水ポンプの下から水が漏れており、圧力計は0.35メガパスカルを示している。（1, 3）
-- オイルシールにひびが入っており、フランジのボルトも2本緩んでいることが確認された。（9）
-- 予備のオイルシールがないことが確認された。（13）
+- 冷却水ポンプの下から水が漏れており、圧力計は0.35メガパスカルである。（1, 3）
+- オイルシールにひびがあり、フランジのボルトが2本緩んでいる。（9）
+- オイルシールの予備がない。（13）
 
 ### 支援者の指示
 
-- 遮断器を切るまでカバーを開けないように、まずポンプを止めるよう指示された。（4）
-- 検電器で電圧がないことを確認するよう指示された。（6）
-- カバーを開けてオイルシールを確認するよう指示された。（8）
-- ボルトを54ニュートンメートルで締めるよう指示された。（10）
-- シールを交換するまでポンプを再起動せず、遮断器に札を付けるよう指示された。（14）
+- 遮断器を切るまで、カバーを開けないこと。（4）
+- 検電器で電圧がないことを確認すること。（6）
+- ボルトを54ニュートンメートルで締めること。（10）
+- シールを交換するまでポンプを再起動しないこと。遮断器に札を付けること。（14）
 
 ### 残っている作業
 
-- 遮断器に札を付ける作業が残っている。（15）
-- オイルシールの注文と、部品到着後の再連絡が必要である。（13, 14）
+- オイルシールを注文し、部品が届いたら連絡する。シールを交換するまでポンプを再起動せず、遮断器に札を付ける。（14, 15, 16）
 
 ## 英語で話す人に見えるもの
 
-The call was held to address a water leak from the cooling water pump. The worker identified a cracked oil seal and loose flange bolts, and the bolts were tightened. Since a spare oil seal was unavailable, the call ended with instructions to order the part and tag the breaker to prevent restarting the pump.
+The worker and supporter discussed a water leak from the cooling water pump. The worker stopped the pump, checked for voltage, and found a cracked oil seal and loose flange bolts. Since no spare oil seal is available, the worker will order a part and tag the breaker until the repair is complete.
 
 ### 行った作業
 
 - The worker stopped the pump and turned off the circuit breaker.（5）
 - The worker confirmed there is no voltage with the voltage detector.（7）
-- The worker tightened both bolts to 54 newton meters using a torque wrench.（11）
+- The worker tightened both bolts to 54 newton meters with a torque wrench.（11）
 
 ### 確認した状態
 
 - Water is leaking from under the cooling water pump, and the pressure gauge reads 0.35 megapascals.（1, 3）
 - The oil seal is cracked and two flange bolts are loose.（9）
-- It was confirmed that there is no spare oil seal.（13）
+- There is no spare oil seal.（13）
 
 ### 支援者の指示
 
-- The worker was instructed to stop the pump first and not to open the cover until the circuit breaker is off.（4）
-- The worker was instructed to check for the absence of voltage with a voltage detector.（6）
-- The worker was instructed to open the cover and look at the oil seal.（8）
-- The worker was instructed to tighten the bolts to 54 newton meters.（10）
-- The worker was instructed not to restart the pump until the seal is replaced and to put a tag on the breaker.（14）
+- Do not open the cover until the breaker is off.（4）
+- Check that there is no voltage with the voltage detector.（6）
+- Tighten the bolts to 54 newton meters.（10）
+- Do not restart the pump until the seal is replaced. Put a tag on the breaker.（14）
 
 ### 残っている作業
 
-- The worker still needs to put a tag on the breaker.（15）
-- The oil seal needs to be ordered, and a follow-up call is required once the part arrives.（13, 14）
+- Order the oil seal and contact the supporter when the part arrives. Do not restart the pump until the seal is replaced and put a tag on the breaker.（14, 15, 16）
 
 ## 気になる点
 
-- 日本語の要約に、「札をまだ付けていない」ことが出てこない（箇条書きの「残っている作業」にはある）
-- 「部品到着後の再連絡」のもとの字幕は16番だが、14番と答えている
+- 「残っている作業」に、注文、連絡、再起動の条件、札の4つが1項目にまとまっている。分かれているほうが見やすい
+- 「まずポンプを止める」「カバーを開けてオイルシールを見る」の2つの指示が、指示の一覧から抜けた（どちらも済んだ作業）
 
 ## もとの字幕
 
