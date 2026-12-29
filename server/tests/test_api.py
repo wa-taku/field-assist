@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from livekit import api as lkapi
 
 from agent.archive import authorization
-from api import jobs, recorder
+from api import jobs, recorder, summarizer
 from api.auth import EntraVerifier
 from api.config import Config, EntraConfig, StorageConfig
 from api.limits import FailureLimit
@@ -34,7 +34,8 @@ pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL が�
 CONFIG = Config(database_url=DATABASE_URL or "", livekit_url="ws://livekit.test",
                 livekit_api_url="http://livekit.test", livekit_api_key="devkey",
                 livekit_api_secret="s" * 32, session_secret="x" * 32, access_code="open-sesame",
-                storage=StorageConfig(account="assist", key="a2V5"), settle_seconds=0)
+                storage=StorageConfig(account="assist", key="a2V5"), settle_seconds=0,
+                report_wait_seconds=0)
 
 
 class FakeLiveKit(LiveKitGateway):
@@ -92,6 +93,21 @@ class FakeJob:
 
     async def start(self):
         self.started += 1
+
+
+class ScriptedModel(summarizer.FakeModel):
+    """通信だけを置き換える。受け取った通話を残し、途中で何かを起こせる。"""
+
+    def __init__(self):
+        self.calls, self.error, self.meanwhile = [], None, None
+
+    async def answer(self, call):
+        self.calls.append(call)
+        if self.meanwhile:
+            await self.meanwhile()
+        if self.error:
+            raise self.error
+        return await super().answer(call)
 
 
 class World:
@@ -189,12 +205,13 @@ class Person:
 async def world(request):
     config = dataclasses.replace(CONFIG, **getattr(request, "param", {}))
     async with await psycopg.AsyncConnection.connect(DATABASE_URL, autocommit=True) as c:
-        await c.execute("DROP TABLE IF EXISTS captions, recordings, participants, broadcasts, "
+        await c.execute("DROP TABLE IF EXISTS reports, captions, recordings, participants, broadcasts, "
                         "members, organizations")
     livekit = FakeLiveKit(config)
     storage = FakeStorage(config.storage) if config.storage else None
     app = create_app(config, livekit, storage,
-                     EntraVerifier(config.entra, fetch_entra) if config.entra else None)
+                     EntraVerifier(config.entra, fetch_entra) if config.entra else None,
+                     summarizer=ScriptedModel())
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -829,6 +846,112 @@ async def test_recording_and_captions_expire_separately(world):
     await world.sql("UPDATE broadcasts SET ended_at = now() - interval '20 years'")
     await purge()
     assert len(await a.history()) == 1  # 日数なしの字幕は、自動では消えない
+
+
+# ---- 要約と作業報告 ----
+
+async def ended_call(world, **options):
+    """字幕を残して終わった通話。"""
+    worker, supporter, broadcast = await talk(world, **{"keep_captions": True, **options})
+    await save_captions(world, broadcast, caption(speaker=worker.id))
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    return worker, supporter, broadcast
+
+
+async def report_of(person, broadcast):
+    r = await person.request("GET", f"/v1/history/{broadcast}")
+    assert r.status_code == 200, r.text
+    return r.json()["report"]
+
+
+async def test_report_is_made_after_the_call_in_both_languages(world):
+    reporter, model = world.app.state.reporter, world.app.state.reporter._model
+    worker, supporter, broadcast = await talk(world, keep_captions=True, scene="maintenance")
+    await save_captions(world, broadcast, caption(speaker=worker.id))
+    await reporter.work()
+    assert not model.calls  # 通話中は作らない
+    await worker.post(f"/v1/broadcasts/{broadcast}/end")
+    assert await report_of(worker, broadcast) is None
+    await reporter.work()
+    await reporter.work()
+    [call] = model.calls  # 1回だけ
+    assert call.languages == ["ja", "en"] and call.broadcaster_id == worker.id
+    assert call.setting.startswith("Inspection and repair")
+    for person in (worker, supporter):
+        report = await report_of(person, broadcast)
+        assert report["state"] == "saved" and set(report["summary"]) == {"ja", "en"}
+        assert report["items"] == [{"kind": "done", "captions": ["c1"], "unproven": False,
+                                    "texts": {"ja": "配電盤を開けて", "en": "Open the panel"}}]
+
+
+async def test_no_report_without_kept_captions(world):
+    worker, _, broadcast = await talk(world, keep_recording=True)
+    await save_captions(world, broadcast, caption())
+    await finish(world, worker, broadcast, await world.claim())
+    empty, _, second = await talk(world, keep_captions=True)  # 字幕が1つもない
+    await empty.post(f"/v1/broadcasts/{second}/end")
+    await world.app.state.reporter.work()
+    assert not world.app.state.reporter._model.calls
+    assert (await (await world.sql("SELECT count(*) FROM reports")).fetchone())[0] == 0
+
+
+async def test_old_calls_are_not_summarized_all_at_once(world):
+    _, _, broadcast = await ended_call(world)
+    await world.sql("UPDATE broadcasts SET ended_at = now() - interval '2 days'")
+    await world.app.state.reporter.work()
+    assert not world.app.state.reporter._model.calls
+
+
+async def test_report_disappears_with_the_captions(world):
+    reporter = world.app.state.reporter
+    worker, _, broadcast = await ended_call(world, captions_days=7, keep_recording=True)
+    await reporter.work()
+    await world.sql("UPDATE broadcasts SET ended_at = now() - interval '8 days'")
+    await world.sql("INSERT INTO recordings (id, broadcast_id, path, state) "
+                    "VALUES ('r', %s, 'p', 'saved')", broadcast)
+    assert await report_of(worker, broadcast) is None  # 消す処理が動く前でも出さない
+    await world.app.state.recorder.purge()
+    assert (await (await world.sql("SELECT count(*) FROM reports")).fetchone())[0] == 0
+
+
+async def test_deleting_while_the_report_is_made_leaves_nothing(world):
+    reporter = world.app.state.reporter
+    worker, _, broadcast = await ended_call(world)
+
+    async def delete():
+        assert (await worker.request("DELETE", f"/v1/history/{broadcast}")).status_code == 204
+    reporter._model.meanwhile = delete
+    await reporter.work()
+    assert reporter._model.calls
+    assert (await (await world.sql("SELECT count(*) FROM reports")).fetchone())[0] == 0
+
+
+async def test_failed_report_is_tried_again_and_then_given_up(world, caplog):
+    reporter = world.app.state.reporter
+    worker, _, broadcast = await ended_call(world)
+    reporter._model.error = ValueError("配電盤を開けて")
+    for attempt in range(1, 6):
+        await reporter.work()
+        await reporter.work()  # すぐには繰り返さない
+        assert len(reporter._model.calls) == min(attempt, 3)
+        assert (await report_of(worker, broadcast))["state"] == ("working" if attempt < 3 else "failed")
+        await world.sql("UPDATE reports SET changed_at = now() - interval '2 minutes'")
+    assert "配電盤" not in caplog.text  # 会話の内容を記録に出さない
+
+
+async def test_report_left_by_a_crash_is_made_again_only_once(world):
+    reporter, store = world.app.state.reporter, world.app.state.store
+    worker, _, broadcast = await ended_call(world)
+    lost = await store.claim_report()
+    await reporter.work()
+    assert not reporter._model.calls  # ほかのAPIが作っている間は、手を出さない
+    await world.sql("UPDATE reports SET changed_at = now() - interval '6 minutes'")
+    claims = await asyncio.gather(*(store.claim_report() for _ in range(5)))
+    [again] = [c for c in claims if c]
+    assert again["attempts"] == 2
+    assert not await store.finish_report(broadcast, lost["attempts"], {"summary": {}}, "late")
+    assert await store.finish_report(broadcast, 2, {"summary": {"ja": "済み"}, "items": []}, "m")
+    assert (await report_of(worker, broadcast))["summary"] == {"ja": "済み"}
 
 
 async def test_only_the_broadcaster_can_change_or_delete(world):

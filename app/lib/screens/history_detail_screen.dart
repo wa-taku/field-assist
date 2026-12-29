@@ -9,9 +9,10 @@ import 'caption_panel.dart';
 import 'errors.dart';
 import 'history_screen.dart';
 import 'recording_player.dart';
+import 'report_card.dart';
 import 'retention.dart';
 
-/// 1回の通話の録画と字幕。配信者は、保存期間の変更と削除ができる。
+/// 1回の通話の録画、要約と作業報告、字幕。配信者は、保存期間の変更と削除ができる。
 class HistoryDetailScreen extends StatefulWidget {
   const HistoryDetailScreen({super.key, required this.settings, required this.id});
 
@@ -153,6 +154,16 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
                 RecordingState.failed => _note(strings.recordingLost),
               },
             if (playable) _note(strings.recordingSides),
+            if (detail.report case final report?)
+              ReportCard(
+                report: report,
+                language: myLanguage,
+                title:
+                    '${dateTimeLabel(context, item.startedAt)}  ${item.people.map((p) => p.name).join(' / ')}',
+                captions: log.items,
+                me: me,
+                names: names,
+              ),
             if (item.retention.recording)
               _period(
                 item,

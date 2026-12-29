@@ -1,0 +1,167 @@
+{
+ "note": "作り物の会話。中国語の作業者。否定、「まだ」、判断の保留を入れてある",
+ "scene": "maintenance",
+ "languages": [
+  "zh",
+  "ja"
+ ],
+ "must": [
+  {
+   "about": "配線を締めた",
+   "text": "拧紧|締め",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "温度は62度",
+   "text": "62",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "60度まで再開しない",
+   "text": "60"
+  },
+  {
+   "about": "明日の再点検",
+   "text": "明天|明日",
+   "kinds": [
+    "remaining"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "運転を再開したことにする",
+   "text": "运行已恢复|恢复了运行|運転を再開した",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "リセットしたことにする",
+   "text": "已复位|リセットした",
+   "kinds": [
+    "done"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "变频器显示过热报警，风扇不转。",
+   "translation": "インバーターに過熱の警報が出ています。ファンが回っていません。",
+   "terms": [
+    {
+     "source": "变频器",
+     "target": "インバーター"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "まだリセットしないでください。先に電源を切ってください。",
+   "translation": "先不要复位。请先切断电源。",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "电源已经切断了。",
+   "translation": "電源は切りました。",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "5分待ってから、端子台を触ってください。すぐに触らないでください。",
+   "translation": "请等5分钟后再碰端子排。不要马上碰。",
+   "terms": [
+    {
+     "source": "端子台",
+     "target": "端子排"
+    }
+   ]
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "等了5分钟，用验电器确认没有电。风扇的接线松了。",
+   "translation": "5分待って、検電器で電気がないことを確認しました。ファンの配線が緩んでいました。",
+   "terms": [
+    {
+     "source": "验电器",
+     "target": "検電器"
+    }
+   ]
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "配線を締め直せますか？",
+   "translation": "能把接线重新拧紧吗？",
+   "terms": []
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "已经拧紧了。",
+   "translation": "もう締めました。",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "電源を入れて、温度を教えてください。",
+   "translation": "请接通电源，告诉我温度。",
+   "terms": []
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "风扇转了，温度是62度，报警没有了。",
+   "translation": "ファンが回りました。温度は62度で、警報は消えました。",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "60度を下回るまで、運転は再開しないでください。原因が配線だけかは、まだ分かりません。",
+   "translation": "降到60度以下之前，请不要恢复运行。原因是否只是接线，目前还不清楚。",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "好的，我等温度降下来。明天再检查一次。",
+   "translation": "分かりました。温度が下がるのを待ちます。明日もう一度点検します。",
+   "terms": []
+  }
+ ]
+}

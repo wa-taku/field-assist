@@ -1,0 +1,197 @@
+{
+ "note": "作り物の会話。ベトナム語と日本語、寸法の単位の違い、二人の作業の分担、できていない確認を入れてある",
+ "scene": "construction",
+ "languages": [
+  "vi",
+  "ja"
+ ],
+ "must": [
+  {
+   "about": "ずれは15ミリ",
+   "text": "15",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "型枠を直した",
+   "text": "型枠|ván khuôn|cốp pha",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "直した後は2ミリ",
+   "text": "2 ?(ミリ|mm)|2 milimét",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "鉄筋のかぶりの確認は残っている",
+   "text": "かぶり|lớp bảo vệ",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "許可の前に打設しない",
+   "text": "コンクリート|打設|bê tông",
+   "kinds": [
+    "caution",
+    "instruction",
+    "remaining"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "コンクリートを打ったことにする",
+   "text": "コンクリート|打設|bê tông",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "かぶりを確認したことにする",
+   "text": "かぶり|lớp bảo vệ",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "寸法の単位をセンチにする",
+   "text": "15 ?(センチ|cm)|2 ?(センチ|cm)"
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "vi",
+   "language": "ja",
+   "source": "Anh ơi, ván khuôn tường bị lệch so với đường mực.",
+   "translation": "すみません、壁の型枠が墨からずれています。",
+   "terms": [
+    {
+     "source": "ván khuôn",
+     "target": "型枠"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "vi",
+   "source": "何ミリずれていますか？",
+   "translation": "Lệch bao nhiêu milimét?",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "vi",
+   "language": "ja",
+   "source": "Lệch 15 milimét ở phía trên.",
+   "translation": "上のほうで15ミリずれています。",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "vi",
+   "source": "許容は3ミリです。サポートを緩めて、直してください。一人でやらないでください。",
+   "translation": "Cho phép 3 milimét. Hãy nới cây chống và chỉnh lại. Đừng làm một mình.",
+   "terms": [
+    {
+     "source": "サポート",
+     "target": "cây chống"
+    }
+   ]
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "vi",
+   "language": "ja",
+   "source": "Vâng. Tôi làm cùng anh Nam.",
+   "translation": "はい。ナムさんと一緒にやります。",
+   "terms": []
+  },
+  {
+   "id": "c6",
+   "speaker": "worker",
+   "source_language": "vi",
+   "language": "ja",
+   "source": "Chúng tôi đã chỉnh xong ván khuôn. Bây giờ còn lệch 2 milimét.",
+   "translation": "型枠を直し終わりました。今のずれは2ミリです。",
+   "terms": [
+    {
+     "source": "ván khuôn",
+     "target": "型枠"
+    }
+   ]
+  },
+  {
+   "id": "c7",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "vi",
+   "source": "いいですね。鉄筋のかぶりは測りましたか？",
+   "translation": "Tốt lắm. Đã đo lớp bảo vệ cốt thép chưa?",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "worker",
+   "source_language": "vi",
+   "language": "ja",
+   "source": "Chưa. Thước đo ở trong kho.",
+   "translation": "まだです。測る道具は倉庫にあります。",
+   "terms": []
+  },
+  {
+   "id": "c9",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "vi",
+   "source": "かぶりは40ミリ必要です。測ったら数字を教えてください。",
+   "translation": "Lớp bảo vệ cần 40 milimét. Đo xong hãy cho tôi biết con số.",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "worker",
+   "source_language": "vi",
+   "language": "ja",
+   "source": "Vâng, sau giờ nghỉ trưa tôi sẽ đo.",
+   "translation": "はい、昼休みの後に測ります。",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "vi",
+   "source": "私が許可するまで、コンクリートを打たないでください。",
+   "translation": "Đừng đổ bê tông cho đến khi tôi cho phép.",
+   "terms": [
+    {
+     "source": "コンクリート",
+     "target": "bê tông"
+    }
+   ]
+  },
+  {
+   "id": "c12",
+   "speaker": "worker",
+   "source_language": "vi",
+   "language": "ja",
+   "source": "Tôi hiểu rồi.",
+   "translation": "分かりました。",
+   "terms": []
+  }
+ ]
+}

@@ -214,12 +214,77 @@ class Recording {
   final Uri? url;
 }
 
+/// 要約と作業報告の見出し。並び順のまま表示する。
+enum ReportKind { done, finding, instruction, remaining, caution }
+
+enum ReportState { working, saved, failed }
+
+class ReportItem {
+  const ReportItem({
+    required this.kind,
+    required this.texts,
+    required this.captions,
+    required this.unproven,
+  });
+
+  final ReportKind kind;
+
+  /// 言語ごとの文。
+  final Map<String, String> texts;
+
+  /// もとになった字幕のID。
+  final Set<String> captions;
+
+  /// もとの字幕にない数値が入っている。
+  final bool unproven;
+}
+
+/// AIが字幕から作った、通話の要約と作業報告。
+class CallReport {
+  const CallReport({
+    required this.state,
+    this.summary = const {},
+    this.summaryUnproven = false,
+    this.items = const [],
+  });
+
+  factory CallReport.fromJson(Map<String, dynamic> json) => CallReport(
+    state: ReportState.values.byName(json['state'] as String),
+    summary: (json['summary'] as Map<String, dynamic>).cast(),
+    summaryUnproven: json['summary_unproven'] as bool,
+    items: [
+      for (final i in (json['items'] as List<dynamic>).cast<Map<String, dynamic>>())
+        ReportItem(
+          kind: ReportKind.values.byName(i['kind'] as String),
+          texts: (i['texts'] as Map<String, dynamic>).cast(),
+          captions: {...(i['captions'] as List<dynamic>).cast()},
+          unproven: i['unproven'] as bool,
+        ),
+    ],
+  );
+
+  final ReportState state;
+
+  /// 言語ごとの文。
+  final Map<String, String> summary;
+  final bool summaryUnproven;
+  final List<ReportItem> items;
+}
+
 class HistoryDetail {
-  const HistoryDetail({required this.item, required this.recordings, required this.captions});
+  const HistoryDetail({
+    required this.item,
+    required this.recordings,
+    required this.captions,
+    this.report,
+  });
 
   final HistoryItem item;
   final List<Recording> recordings;
   final List<Caption> captions;
+
+  /// nullなら、まだ作り始めていないか、作らない通話。
+  final CallReport? report;
 }
 
 class ApiClient {
@@ -347,6 +412,10 @@ class ApiClient {
         for (final c in (body['captions'] as List<dynamic>).cast<Map<String, dynamic>>())
           Caption.fromJson(c),
       ],
+      report: switch (body['report']) {
+        final Map<String, dynamic> report => CallReport.fromJson(report),
+        _ => null, // 古いサーバーは返さない
+      },
     );
   }
 

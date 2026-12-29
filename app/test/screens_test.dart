@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -38,11 +39,35 @@ class FakeServer {
     this.scenes = false,
     this.organization = '山田工業',
     this.serverLanguages = const ['ja', 'en', 'zh', 'vi', 'th', 'pt-BR'],
+    this.report = savedReport,
   });
+
+  static const savedReport = {
+    'state': 'saved',
+    'summary': {'ja': '冷却水ポンプの漏れを調べた。', 'en': 'They looked into a leak in the cooling water pump.'},
+    'summary_unproven': false,
+    'items': [
+      {
+        'kind': 'remaining',
+        'texts': {'ja': 'オイルシールを交換する', 'en': 'Replace the oil seal'},
+        'captions': ['2'],
+        'unproven': false,
+      },
+      {
+        'kind': 'finding',
+        'texts': {'ja': '圧力は0.53だった', 'en': 'The pressure was 0.53'},
+        'captions': ['1'],
+        'unproven': true,
+      },
+    ],
+  };
 
   final bool entra;
   final bool scenes;
   final List<String>? serverLanguages;
+
+  /// nullなら、まとめを返さない古いサーバー。
+  final Map<String, Object>? report;
   bool recording;
   String? organization;
   int recordingDays = 30;
@@ -98,6 +123,7 @@ class FakeServer {
       case ('GET', _):
         reply = {
           ...history,
+          'report': ?report,
           'recordings': [
             {
               'state': 'processing',
@@ -633,6 +659,81 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '削除'));
     await tester.pumpAndSettle();
     expect(find.text('残っている履歴はありません'), findsOneWidget);
+  });
+
+  testWidgets('通話のまとめを、自分の言語で、もとの字幕と一緒に読める', (tester) async {
+    tester.view
+      ..physicalSize = const Size(600, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      call,
+    ) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    await tester.pumpWidget(app(HistoryDetailScreen(settings: await settings(), id: 'b_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('冷却水ポンプの漏れを調べた。'), findsOneWidget);
+    expect(find.text('Replace the oil seal'), findsNothing);
+    expect(find.text('字幕にない数値があります。確かめてください'), findsOneWidget);
+    expect(find.text('行った作業'), findsNothing); // 項目のない見出しは出さない
+    // 届いた順ではなく、見出しの順に並べる
+    expect(
+      tester.getTopLeft(find.text('確認した状態')).dy,
+      lessThan(tester.getTopLeft(find.text('残っている作業')).dy),
+    );
+
+    await tester.tap(find.byTooltip('まとめをコピー'));
+    await tester.pumpAndSettle();
+    expect(copied, contains('山田 / Alexandra Thompson'));
+    expect(copied, contains('・圧力は0.53だった（字幕にない数値があります。確かめてください）'));
+    expect(copied, contains('AIが字幕から作りました'));
+
+    await tester.tap(find.text('オイルシールを交換する'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byType(BottomSheet), matching: find.textContaining('訳2')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(BottomSheet), matching: find.textContaining('原文1')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('まとめがないときや、まだのときも、字幕は読める', (tester) async {
+    tester.view
+      ..physicalSize = const Size(600, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final (report, shown) in [
+      (null, null),
+      (
+        const {'state': 'working', 'summary': {}, 'summary_unproven': false, 'items': []},
+        'まとめを作っています',
+      ),
+      (
+        const {'state': 'failed', 'summary': {}, 'summary_unproven': false, 'items': []},
+        '作れませんでした',
+      ),
+    ]) {
+      final server = FakeServer(report: report);
+      await tester.pumpWidget(
+        app(
+          HistoryDetailScreen(
+            key: UniqueKey(),
+            settings: await settings(server: server),
+            id: 'b_1',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('まとめ'), shown == null ? findsNothing : findsOneWidget);
+      if (shown != null) expect(find.textContaining(shown), findsOneWidget);
+      expect(find.textContaining('原文1'), findsOneWidget);
+    }
   });
 
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる

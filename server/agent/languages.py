@@ -61,9 +61,9 @@ def base(code: str | None) -> str:
 
 
 @cache
-def _script(letter: str) -> str:
-    script = re.split("[ -]", unicodedata.name(letter, "?"))[0]
-    return "CJK" if script == "IDEOGRAPHIC" else script  # 「々」
+def script(letter: str) -> str:
+    name = re.split("[ -]", unicodedata.name(letter, "?"))[0]
+    return "CJK" if name == "IDEOGRAPHIC" else name  # 「々」
 
 
 def written_in(text: str, source: str, target: str, share: float = 0.6) -> bool | None:
@@ -71,7 +71,7 @@ def written_in(text: str, source: str, target: str, share: float = 0.6) -> bool 
 
     shareは、訳す先の言語の文字が占める割合の下限。
     """
-    count = Counter(_script(c) for c in unicodedata.normalize("NFKC", text) if c.isalpha())
+    count = Counter(script(c) for c in unicodedata.normalize("NFKC", text) if c.isalpha())
     ours, theirs = SCRIPTS[source], SCRIPTS[target]
     letters = lambda scripts: sum(count[s] for s in scripts)
     if not letters(theirs):

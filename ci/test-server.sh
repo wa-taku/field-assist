@@ -26,6 +26,7 @@ LIVEKIT_API_SECRET=$secret
 ACCESS_CODE=$code
 SESSION_SECRET=$(openssl rand -hex 32)
 TRANSLATION_ENGINE=fake
+SUMMARY_ENGINE=fake
 AZURE_STORAGE_ACCOUNT=local
 AZURE_STORAGE_KEY=$(openssl rand -base64 32)
 AZURE_BLOB_ENDPOINT=http://azurite:10000/local
@@ -41,6 +42,7 @@ done
 
 compose run --rm --no-deps --no-TTY --user root \
   --volume "$PWD/tests:/app/tests:ro" \
+  --volume "$PWD/samples:/app/samples:ro" \
   --volume "$PWD/pytest.ini:/app/pytest.ini:ro" \
   --volume "$PWD/requirements.txt:/app/requirements.txt:ro" \
   --volume "$PWD/requirements-dev.txt:/app/requirements-dev.txt:ro" \

@@ -1,0 +1,223 @@
+{
+ "note": "作り物の会話。早合点の取り消し、支援者の約束、直した後の測定値を入れてある。指示を直した後に作り、調整には使っていない",
+ "scene": "maintenance",
+ "languages": [
+  "ja",
+  "en"
+ ],
+ "must": [
+  {
+   "about": "絶縁は0.3",
+   "text": "0\\.3",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "直した後は25",
+   "text": "25",
+   "kinds": [
+    "finding",
+    "done"
+   ]
+  },
+  {
+   "about": "図面を送るのは残っている",
+   "text": "図面|drawing",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "端子の締め直しをした",
+   "text": "端子|terminal",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "7番のブレーカーは入れない",
+   "text": "ブレーカー|遮断器|breaker",
+   "kinds": [
+    "caution",
+    "instruction",
+    "remaining"
+   ]
+  },
+  {
+   "about": "ヒーターの交換は残っている",
+   "text": "ヒーター|heater",
+   "kinds": [
+    "remaining"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "図面をもう送ったことにする",
+   "text": "図面|drawing",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "ヒーターを替えたことにする",
+   "text": "ヒーター.{0,8}(交換|取り替え)した|replaced.{0,12}heater",
+   "kinds": [
+    "done"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "乾燥機の漏電ブレーカーが何度も落ちます。",
+   "translation": "The earth leakage breaker of the dryer keeps tripping.",
+   "terms": [
+    {
+     "source": "漏電ブレーカー",
+     "target": "earth leakage breaker"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Turn off all the breakers of the dryer first.",
+   "translation": "まず乾燥機のブレーカーを全部切ってください。",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "全部切りました。",
+   "translation": "I turned them all off.",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "I can still see a green lamp on number 7.",
+   "translation": "7番の緑のランプがまだついていますよ。",
+   "terms": []
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "本当だ。7番を見落としていました。今、切りました。",
+   "translation": "You are right. I missed number 7. I have turned it off now.",
+   "terms": []
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Measure the insulation of the fan motor and the heater.",
+   "translation": "ファンモーターとヒーターの絶縁を測ってください。",
+   "terms": []
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "モーターは0.3メガオーム、ヒーターは0です。",
+   "translation": "The motor is 0.3 megaohms and the heater is 0.",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "The heater is dead. For the motor, dry the terminal box and tighten the terminals.",
+   "translation": "ヒーターはだめですね。モーターは、端子箱を乾かして、端子を締め直してください。",
+   "terms": [
+    {
+     "source": "terminal",
+     "target": "端子"
+    }
+   ]
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "水が入っていました。拭いて乾かして、端子も締め直しました。",
+   "translation": "There was water in it. I wiped and dried it, and tightened the terminals too.",
+   "terms": [
+    {
+     "source": "端子",
+     "target": "terminal"
+    }
+   ]
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Measure the motor again.",
+   "translation": "モーターをもう一度測ってください。",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "25メガオームになりました。",
+   "translation": "It is 25 megaohms now.",
+   "terms": []
+  },
+  {
+   "id": "c12",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Good. I will send you the drawing of the heater tonight. Order it with that.",
+   "translation": "いいですね。今夜、ヒーターの図面を送ります。それで注文してください。",
+   "terms": []
+  },
+  {
+   "id": "c13",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "お願いします。届いたら替えます。",
+   "translation": "Thank you. I will replace it when it arrives.",
+   "terms": []
+  },
+  {
+   "id": "c14",
+   "speaker": "supporter",
+   "source_language": "en",
+   "language": "ja",
+   "source": "Until then, keep breaker 7 off. The others can go back on.",
+   "translation": "それまで7番のブレーカーは切ったままにしてください。ほかは入れて構いません。",
+   "terms": []
+  },
+  {
+   "id": "c15",
+   "speaker": "worker",
+   "source_language": "ja",
+   "language": "en",
+   "source": "分かりました。",
+   "translation": "Understood.",
+   "terms": []
+  }
+ ]
+}

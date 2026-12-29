@@ -82,6 +82,17 @@ variable "translation_engine" {
   }
 }
 
+variable "summary_engine" {
+  description = "通話後の要約と作業報告。off = 作らない / fake = テスト用 / gemini = 本物"
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "fake", "gemini"], var.summary_engine)
+    error_message = "off、fake、gemini のどれかにしてください。"
+  }
+}
+
 variable "allowed_origins" {
   description = "APIを使えるブラウザ版の置き場所。スマートフォンのアプリには関係しない"
   type        = list(string)

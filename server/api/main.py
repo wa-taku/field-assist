@@ -24,6 +24,7 @@ from .limits import BODY_BYTES, CAPTIONS_BODY_BYTES, FailureLimit, LimitBody, cl
 from .livekit_gateway import LiveKitGateway
 from .organizations import AlreadyMember, InvalidInvite, Organizations
 from .recorder import Recorder
+from .reports import Model, Reporter
 from .storage import Storage
 from .store import Full, NotFound, Retention, Store, TranslationFull, open_pool
 
@@ -158,9 +159,26 @@ class SavedCaption(BaseModel):
     spoken_at: datetime.datetime
 
 
+class ReportItem(BaseModel):
+    kind: Literal["done", "finding", "instruction", "remaining", "caution"]
+    texts: dict[str, str]  # 言語ごとの文
+    captions: list[str]    # もとになった字幕のID
+    unproven: bool         # もとの字幕にない数値が入っている
+
+
+class Report(BaseModel):
+    """AIが字幕から作った、通話の要約と作業報告。"""
+
+    state: Literal["working", "saved", "failed"]
+    summary: dict[str, str] = {}
+    summary_unproven: bool = False
+    items: list[ReportItem] = []
+
+
 class HistoryDetail(HistoryItem):
     recordings: list[Recording]
     captions: list[SavedCaption]
+    report: Report | None  # まだ作り始めていないか、作らない通話ならNone
 
 
 class ChangeRetention(BaseModel):
@@ -254,7 +272,8 @@ async def close_ended(store: Store, livekit: LiveKitGateway, rooms: set[str]) ->
 
 
 def create_app(config: Config, livekit: LiveKitGateway | None = None,
-               storage: Storage | None = None, entra: EntraVerifier | None = None) -> FastAPI:
+               storage: Storage | None = None, entra: EntraVerifier | None = None,
+               summarizer: Model | None = None) -> FastAPI:
     scenes = [Scene(id=s["id"], names=s["names"]) for s in load_scenes(GLOSSARY)]
 
     @contextlib.asynccontextmanager
@@ -266,6 +285,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         job = (RecorderJob(config.recorder_job, config.identity_client_id)
                if config.recorder_job else None)
         recorder = Recorder(store, blobs, job)
+        reporter = app.state.reporter = Reporter(store, config.summary, summarizer)
         app.state.config, app.state.store, app.state.livekit = config, store, gateway
         app.state.storage, app.state.recorder = blobs, recorder
         app.state.organizations = Organizations(pool)
@@ -281,7 +301,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
 
         tasks = [asyncio.create_task(every(config.sweep_seconds,
                                            lambda: sweep(store, gateway, recorder))),
-                 asyncio.create_task(every(config.purge_seconds, recorder.purge))]
+                 asyncio.create_task(every(config.purge_seconds, recorder.purge)),
+                 asyncio.create_task(every(config.report_seconds, reporter.work))]
         try:
             yield
         finally:
@@ -289,6 +310,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await recorder.idle()
+            await reporter.aclose()
             await gateway.aclose()
             if blobs:
                 await blobs.aclose()
@@ -452,6 +474,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         item = await visible(request, broadcast_id, user)
         store, blobs = request.app.state.store, request.app.state.storage
         recordings = await store.recordings(broadcast_id) if item["has_recording"] else []
+        report = await store.report(broadcast_id) if item["has_captions"] else None
         return HistoryDetail(
             **item,
             recordings=[Recording(
@@ -459,7 +482,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 started_at=r["started_at"], seconds=r["seconds"],
                 url=blobs.url(r["path"]) if blobs and r["state"] == "saved" else None)
                 for r in recordings],
-            captions=await store.captions(broadcast_id) if item["has_captions"] else [])
+            captions=await store.captions(broadcast_id) if item["has_captions"] else [],
+            report=Report(state=report["state"], **(report["content"] or {})) if report else None)
 
     @app.patch("/v1/history/{broadcast_id}", status_code=204)
     async def change_retention(request: Request, broadcast_id: str, body: ChangeRetention,

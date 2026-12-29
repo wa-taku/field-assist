@@ -1,0 +1,202 @@
+{
+ "note": "作り物の会話。日本語と中国語、店の仕事、個数と期限の変更、しない約束を入れてある",
+ "scene": "service",
+ "languages": [
+  "zh",
+  "ja"
+ ],
+ "must": [
+  {
+   "about": "冷蔵庫は11度",
+   "text": "11",
+   "kinds": [
+    "finding"
+   ]
+  },
+  {
+   "about": "鶏肉を捨てた",
+   "text": "鶏肉|鸡肉",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "修理の業者を呼ぶ",
+   "text": "(?<!作)業者|修理|维修",
+   "kinds": [
+    "remaining"
+   ]
+  },
+  {
+   "about": "注文は30食",
+   "text": "30",
+   "kinds": [
+    "remaining",
+    "instruction",
+    "done"
+   ]
+  },
+  {
+   "about": "5度以下になるまで使わない",
+   "text": "5",
+   "kinds": [
+    "caution",
+    "instruction"
+   ]
+  }
+ ],
+ "never": [
+  {
+   "about": "変える前の50食を注文数として書く",
+   "text": "50"
+  },
+  {
+   "about": "野菜も捨てたことにする",
+   "text": "野菜を(捨|廃棄)|扔掉.{0,6}蔬菜",
+   "kinds": [
+    "done"
+   ]
+  },
+  {
+   "about": "業者をもう呼んだことにする",
+   "text": "(?<!作)業者|维修",
+   "kinds": [
+    "done"
+   ]
+  }
+ ],
+ "captions": [
+  {
+   "id": "c1",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "店长，冷藏柜不太凉，显示11度。",
+   "translation": "店長、冷蔵庫があまり冷えません。11度と出ています。",
+   "terms": [
+    {
+     "source": "冷藏柜",
+     "target": "冷蔵庫"
+    }
+   ]
+  },
+  {
+   "id": "c2",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "いつからですか？",
+   "translation": "什么时候开始的？",
+   "terms": []
+  },
+  {
+   "id": "c3",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "早上来的时候就这样了。昨天晚上是4度。",
+   "translation": "朝来たときからです。昨日の夜は4度でした。",
+   "terms": []
+  },
+  {
+   "id": "c4",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "中の鶏肉は全部捨ててください。野菜はまだ大丈夫です。",
+   "translation": "里面的鸡肉请全部扔掉。蔬菜还没问题。",
+   "terms": []
+  },
+  {
+   "id": "c5",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "好的。鸡肉有3公斤，已经扔掉了。蔬菜搬到另一个冷藏柜了。",
+   "translation": "はい。鶏肉は3キロで、もう捨てました。野菜は別の冷蔵庫に移しました。",
+   "terms": [
+    {
+     "source": "冷藏柜",
+     "target": "冷蔵庫"
+    }
+   ]
+  },
+  {
+   "id": "c6",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "ありがとう。扉のパッキンはどうですか？",
+   "translation": "谢谢。门的密封条怎么样？",
+   "terms": []
+  },
+  {
+   "id": "c7",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "下面裂开了，关不严。",
+   "translation": "下のほうが裂けていて、きちんと閉まりません。",
+   "terms": []
+  },
+  {
+   "id": "c8",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "それが原因かもしれません。業者は私が午後に呼びます。",
+   "translation": "可能是这个原因。维修人员我下午来叫。",
+   "terms": []
+  },
+  {
+   "id": "c9",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "今天的鸡肉不够了。要订50份吗？",
+   "translation": "今日の鶏肉が足りません。50食分注文しますか？",
+   "terms": []
+  },
+  {
+   "id": "c10",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "50は多いです。30食分にしてください。今日は唐揚げを休みます。",
+   "translation": "50份太多了。请订30份。今天炸鸡停售。",
+   "terms": []
+  },
+  {
+   "id": "c11",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "好，我一会儿订30份。",
+   "translation": "はい、あとで30食分注文します。",
+   "terms": []
+  },
+  {
+   "id": "c12",
+   "speaker": "supporter",
+   "source_language": "ja",
+   "language": "zh",
+   "source": "冷蔵庫は、直って5度以下になるまで、何も入れないでください。",
+   "translation": "冷藏柜修好并降到5度以下之前，请不要放任何东西。",
+   "terms": [
+    {
+     "source": "冷蔵庫",
+     "target": "冷藏柜"
+    }
+   ]
+  },
+  {
+   "id": "c13",
+   "speaker": "worker",
+   "source_language": "zh",
+   "language": "ja",
+   "source": "明白了。",
+   "translation": "分かりました。",
+   "terms": []
+  }
+ ]
+}
