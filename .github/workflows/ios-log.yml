@@ -17,16 +17,10 @@ jobs:
           run-id: 52445379028
           github-token: ${{ github.token }}
       - run: |
-          find . -name "*.ips" | while read -r f; do echo "##### $f"; python3 - "$f" <<'P'
-          import json, sys
-          head, body = open(sys.argv[1], encoding="utf-8").read().split("\n", 1)
-          d = json.loads(body); images = d["usedImages"]
-          print({k: d.get(k) for k in ("procLaunch", "captureTime", "exception", "termination", "asi", "faultingThread", "lastExceptionBacktrace")})
-          for i, t in enumerate(d["threads"]):
-              print("---", i, t.get("name"), t.get("queue"), "★" if t.get("triggered") else "")
-              for f in t["frames"][:22]:
-                  print("   ", images[f["imageIndex"]].get("name"), f.get("symbol"), f.get("imageOffset"))
-          P
-          done
-          echo "##### headset-app.log"
-          grep -a "Runner\[" headset-app.log | grep -aE "^[^ ]* ?04:(20:3[5-9]|20:4|21:0|21:1)" | cut -c1-260 | head -150
+          ls -la | head -60
+          echo "##### before"
+          grep -aE "^2026-12-29 04:20:3[67]" headset-app.log | grep -a "Runner\[" | awk '$2>"04:20:36.3"' | grep -avE "CFBundle|User Defaults|ddagg|AudioConverter|as_client|SimulatorDeviceSettings|AXRuntime|MEDeviceStream|aqme\]|xpc:|FrontBoard|RemoteIOServer" | cut -c12-250 | head -120
+          echo "##### main thread, last lines"
+          grep -a "Runner\[62782:2806a\]" headset-app.log | tail -40 | cut -c12-260
+          echo "##### errors after"
+          grep -aE "^2026-12-29 04:(20:[45]|21:)" headset-app.log | grep -aE " (E|F|Df) " | grep -avE "defaults|AccessoryVoice" | cut -c12-300 | awk '!seen[substr($0,14,120)]++' | head -120
