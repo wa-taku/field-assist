@@ -348,13 +348,18 @@ final class CallTests: XCTestCase {
     }
 
     private func end() throws {
-        try tap("label == 'End'", "終了")
-        if find("label BEGINSWITH 'End the broadcast'").waitForExistence(timeout: 3) {
-            let buttons = app.buttons.matching(NSPredicate(format: "label == 'End'")).allElementsBoundByIndex
-            if let confirm = buttons.last { press(confirm) }
+        let ended = find("label BEGINSWITH 'Call ended'")
+        for _ in 0..<3 {
+            say("終了ボタンの位置: \(find("label == 'End'").frame)")
+            try tap("label == 'End'", "終了")
+            if find("label BEGINSWITH 'End the broadcast'").waitForExistence(timeout: 3) {
+                let buttons = app.buttons.matching(NSPredicate(format: "label == 'End'")).allElementsBoundByIndex
+                if let confirm = buttons.last { press(confirm) }
+            }
+            if ended.waitForExistence(timeout: 15) { return describe("終わった後") }
+            describe("終了を押しても、終わらない")
         }
-        _ = find("label BEGINSWITH 'Call ended'").waitForExistence(timeout: 15)
-        describe("終わった後")
+        throw NSError(domain: "通話を終えられない", code: 1)
     }
 
     private func leave(_ what: String, for away: Int, by go: () -> Void, back: () -> Void) {
