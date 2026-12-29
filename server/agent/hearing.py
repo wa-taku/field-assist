@@ -28,6 +28,8 @@ def loudness(frame: rtc.AudioFrame) -> float:
 class HearingCheck:
     def __init__(self, now: Callable[[], float]) -> None:
         self._now = now
+        self._voice = True  # 声と物音を見分ける部品が、声と判断しているか。つながなければ大きさだけで決める
+        self._lead = 0.0  # 声と分かるまでに過ぎた、発言の出だしの長さ
         self._loud = self._quiet = 0.0
         self._started = 0.0
         self._pending: list[tuple[float, float]] = []  # 話し始めと、話し終わりの時刻
@@ -35,19 +37,32 @@ class HearingCheck:
         self._transcribed_at = -math.inf
 
     def on_audio(self, seconds: float, level: float) -> None:
-        if level >= LOUD:
+        if level >= LOUD and self._voice:
             if not self._loud:
-                self._started = self._now() - seconds
+                self._started = self._now() - seconds - self._lead
+                self._loud, self._lead = self._lead, 0.0
             self._loud, self._quiet = self._loud + seconds, 0.0
         elif self._loud:
             self._quiet += seconds
             if self._quiet >= PAUSE:
-                span = (self._started, self._now() - self._quiet)
-                self.spoken.append(span)
-                # 話している途中から文字になっていれば、聞こえている
-                if self._loud >= MIN_SPEECH and self._transcribed_at < self._started:
-                    self._pending.append(span)
-                self._loud = self._quiet = 0.0
+                self._finish(self._now() - self._quiet)
+
+    def on_voice(self, speaking: bool, delay: float) -> None:
+        """声が始まったか、終わったか。delayは、それが分かるまでにかかった秒数。
+
+        騒音が大きいと、話し終えても静かにならず、大きさだけでは発言の終わりが分からない。
+        """
+        self._voice, self._lead = speaking, delay if speaking else 0.0
+        if not speaking and self._loud:
+            self._finish(self._now() - max(delay, self._quiet))
+
+    def _finish(self, end: float) -> None:
+        span = (self._started, end)
+        # 声が終わったと分かるまでの騒音は、話した長さに数えない
+        if min(self._loud, end - self._started) >= MIN_SPEECH and self._transcribed_at < self._started:
+            self._pending.append(span)  # 話している途中から文字になっていれば、聞こえている
+        self.spoken.append(span)
+        self._loud = self._quiet = 0.0
 
     def on_transcript(self) -> None:
         self._transcribed_at = self._now()

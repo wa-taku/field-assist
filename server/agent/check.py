@@ -351,6 +351,7 @@ async def measure(source: str, target: str, lines: list[tuple[float, str]],
     now = lambda: loop.time() - began
     check = HearingCheck(now)
     model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
+    model.on_speaking = check.on_voice
     texts = UtteranceCaptions(lambda number: CaptionBuilder(
         key=f"check-{number}", speaker="", source_language=source, language=target,
         glossary=glossary, now=now, send=lambda c: result.captions.__setitem__(c.id, c)))

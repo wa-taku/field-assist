@@ -149,6 +149,8 @@ class UtteranceModel(TranslationModel):
                          target_language=target_language, source_language=source_language)
         self.inner, self.detector, self.whole = inner, detector, whole
         self.on_audio: Callable[[rtc.AudioFrame], None] = lambda _: None
+        # 声が始まったか終わったかと、それが分かるまでにかかった秒数
+        self.on_speaking: Callable[[bool, float], None] = lambda *_: None
         # 発言の番号、これまでの文字、話し終えたか（、Geminiが判定した言語）
         self.on_source: Callable[[int, str, bool, str | None], None] = lambda *_: None
         self.on_translation: Callable[[int, str, bool], None] = lambda *_: None
@@ -217,6 +219,8 @@ class UtteranceSession(TranslationModelSession):
         self._out = aio.Chan[TranslatedAudioFrame | OutputSpeechStopped]()
         self._queue: deque[_Utterance] = deque()  # 先頭が、いま流している発言
         self._speaking: _Utterance | None = None
+        self._voice = False  # 声が続いているか。拾った音も含む
+        model.on_speaking(False, 0.0)
         self._count = 0
         self._worked = False  # 一度でも文字か訳が届いた。その後の失敗は、設定の誤りではない
         self._plays_until = self._loud_until = 0.0  # 流した訳が鳴り終わる時刻
@@ -292,6 +296,9 @@ class UtteranceSession(TranslationModelSession):
     # ---- 話した声 ----
 
     def _on_speech(self, frame: rtc.AudioFrame) -> None:
+        if not self._voice:
+            self._voice = True
+            self._model.on_speaking(True, MIN_SPEECH)
         u = self._speaking
         if u is not None and u.dropped:
             if self._now() <= self._model.voices_end() + ECHO_TAIL:
@@ -321,6 +328,8 @@ class UtteranceSession(TranslationModelSession):
             self._send_all(u)
 
     def _on_end(self) -> None:
+        self._voice = False
+        self._model.on_speaking(False, PAUSE)
         if (u := self._speaking) is not None:
             self._speaking = None
             if u.waiting and not u.dropped:

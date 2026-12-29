@@ -239,6 +239,7 @@ class Interpreter:
             texts[number].on_translation(text, final)
 
         model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
+        model.on_speaking = check.on_voice
         model.on_picked_up, model.overlapped = on_picked_up, overlapped
         model.on_source, model.on_translation = on_heard, on_translated
         model.on_voice = lambda frame, at: self._voices.add(pair.speaker, pair.target, frame, at)

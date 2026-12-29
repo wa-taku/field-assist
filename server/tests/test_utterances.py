@@ -487,3 +487,14 @@ def test_a_wrong_guess_between_languages_of_the_same_script_does_not_stop_the_tr
     spoken = lambda translation: spoken_in_target("Please call me Ken.", "en", "vi", "vi", translation)
     assert not spoken("Vui lòng gọi")  # 訳が原文と違うので、英語から訳している
     assert spoken("") and spoken("Please call") and spoken("Please call me Ken.")
+
+
+def test_the_start_and_end_of_a_voice_are_told_once():
+    async def scenario():
+        call, told = Call(), []
+        call.model.on_speaking = lambda speaking, delay: told.append((speaking, delay))
+        await call.speak()
+        await call.speak()
+        await call.close()
+        return told
+    assert run(scenario) == [(True, utterances.MIN_SPEECH), (False, utterances.PAUSE)] * 2
