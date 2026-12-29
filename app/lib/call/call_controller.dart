@@ -140,6 +140,7 @@ class CallController extends ChangeNotifier {
   int _cameraFrees = 0;
   bool _pressed = false;
   bool _translate = true;
+  final _names = <String, String>{}; // 抜けた人の字幕にも名前を出すために、覚えておく
   bool _disposed = false;
   final _closed = Completer<void>();
 
@@ -204,8 +205,7 @@ class CallController extends ChangeNotifier {
     return null;
   }
 
-  String nameOf(String identity) =>
-      peers.where((p) => p.identity == identity).firstOrNull?.name ?? '';
+  String nameOf(String identity) => _names[identity] ?? '';
 
   TranslationStatus get translation {
     if (peers.isEmpty) return TranslationStatus.none;
@@ -767,6 +767,9 @@ class CallController extends ChangeNotifier {
   void _refresh() {
     final room = _room;
     if (room == null || _phase == CallPhase.ended) return _notify();
+    for (final peer in peers) {
+      _names[peer.identity] = peer.name;
+    }
     if (_phase == CallPhase.waiting || _phase == CallPhase.talking) {
       _phase = peers.isEmpty ? CallPhase.waiting : CallPhase.talking;
     }

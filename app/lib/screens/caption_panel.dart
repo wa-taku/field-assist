@@ -30,6 +30,9 @@ class CaptionPanel extends StatelessWidget {
         ),
       );
     }
+    // 相手が1人だけなら、誰の発言かは明らか。支援者が替わったときは、前の人の字幕も残っている
+    final others = {...call.peers.map((p) => p.identity), ...items.map((c) => c.speaker)}
+      ..remove(call.me);
     return LayoutBuilder(
       builder: (context, constraints) => ListView.builder(
         reverse: true, // 新しい字幕が、いつも見える位置に来る
@@ -45,8 +48,7 @@ class CaptionPanel extends StatelessWidget {
               caption: caption,
               mine: mine,
               compact: constraints.maxHeight < 200,
-              // 1対1では誰の発言か明らかなので、3人以上のときだけ名前を出す
-              speakerName: !mine && call.peers.length > 1 ? call.nameOf(caption.speaker) : null,
+              speakerName: !mine && others.length > 1 ? call.nameOf(caption.speaker) : null,
             ),
           );
         },

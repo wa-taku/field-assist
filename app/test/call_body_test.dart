@@ -10,6 +10,7 @@ import 'package:remote_assist/call/caption.dart';
 import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/screens/call_screen.dart';
+import 'package:remote_assist/screens/caption_panel.dart';
 import 'package:remote_assist/screens/theme.dart';
 
 /// 通話画面が、どの状態でも、狭い画面や大きな文字ではみ出さないことを確かめる。
@@ -86,6 +87,36 @@ void main() {
     }
   }
 
+  testWidgets('支援者が替わったら、誰の発言かを添える', (tester) async {
+    final call = _Call();
+    addTearDown(call.dispose);
+    Future<void> show() => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: Strings.localizationsDelegates,
+        supportedLocales: Strings.supportedLocales,
+        home: Scaffold(
+          body: CaptionPanel(key: UniqueKey(), call: call),
+        ),
+      ),
+    );
+    await show();
+    expect(find.text('いまの支援者'), findsNothing);
+    call.captions.add(
+      const Caption(
+        id: '2',
+        speaker: 'old',
+        sourceLanguage: 'ja',
+        language: 'en',
+        source: 'はい。',
+        translation: 'Yes.',
+        translationFinal: true,
+      ),
+    );
+    await show();
+    expect(find.text('いまの支援者'), findsOneWidget);
+    expect(find.text('前の支援者'), findsOneWidget);
+  });
+
   testWidgets('話しても訳されない間は、訳されると書かない', (tester) async {
     Future<bool> says(TranslationStatus translation, {MicState mic = MicState.open}) async {
       final call = _Call(translation: translation, mic: mic);
@@ -122,7 +153,7 @@ void main() {
   });
 }
 
-/// 指定した状態のままの通話。
+/// 指定した状態のままの通話。相手は w、前の相手は old。
 class _Call extends ChangeNotifier implements CallController {
   _Call({
     this.phase = CallPhase.talking,
@@ -173,6 +204,9 @@ class _Call extends ChangeNotifier implements CallController {
 
   @override
   final TranslationStatus translation;
+
+  @override
+  String nameOf(String identity) => identity == 'w' ? 'いまの支援者' : '前の支援者';
 
   @override
   bool get isFakeTranslation => true;
