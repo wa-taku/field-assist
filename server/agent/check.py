@@ -331,17 +331,27 @@ async def in_turn(jobs: Iterable[Awaitable[T]]) -> list[T]:
     return await asyncio.gather(*map(run, jobs))
 
 
-async def measure(source: str, target: str, lines: list[tuple[float, str]],
-                  voices: dict[str, np.ndarray], glossary: Glossary, noise: int = NOISE,
-                  split: str | None = None) -> Result:
-    loop, result = asyncio.get_running_loop(), Result()
-    parts, at = [], 0.0
+def lay_out(lines: list[tuple[float, str]],
+            voices: dict[str, np.ndarray]) -> tuple[np.ndarray, list[Line]]:
+    """間を空けて声を並べ、それぞれの発言の時刻も返す。声のない所は、完全な無音にする。"""
+    parts, placed, at = [], [], 0.0
     for gap, text in lines:
         parts += [np.zeros(int(gap * RATE), np.int16), voices[text]]
         start = at + gap
         at = start + len(voices[text]) / RATE
-        result.lines.append(Line(text, start, at))
-    samples = np.concatenate([*parts, np.zeros(TAIL * RATE, np.int16)])
+        placed.append(Line(text, start, at))
+    return np.concatenate([*parts, np.zeros(TAIL * RATE, np.int16)]), placed
+
+
+async def measure(source: str, target: str, lines: list[tuple[float, str]],
+                  voices: dict[str, np.ndarray], glossary: Glossary, noise: int = NOISE,
+                  split: str | None = None,
+                  mix: Callable[[np.ndarray], np.ndarray] | None = None) -> Result:
+    """mixは、並べた声に現場の騒音を重ねる処理（field.py）。"""
+    loop, result = asyncio.get_running_loop(), Result()
+    samples, result.lines = lay_out(lines, voices)
+    if mix:
+        samples = mix(samples)
     samples = np.clip(samples + np.random.default_rng(0).integers(-noise, noise + 1, len(samples)),
                       -32768, 32767).astype(np.int16)
 
