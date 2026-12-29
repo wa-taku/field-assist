@@ -879,7 +879,9 @@ class _RecordLine extends StatelessWidget {
       RecordingStatus.on => strings.recordingOn,
       RecordingStatus.failed => strings.recordingFailed,
     };
-    if (text == null && !call.keepsCaptions) return const SizedBox.shrink();
+    // 同じ言語どうしでは翻訳しないので、字幕も作られない
+    final captions = call.keepsCaptions && call.translation != TranslationStatus.sameLanguage;
+    if (text == null && !captions) return const SizedBox.shrink();
     return Wrap(
       spacing: 12,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -906,7 +908,7 @@ class _RecordLine extends StatelessWidget {
             ),
             style: theme.textTheme.bodyMedium?.copyWith(color: color),
           ),
-        if (call.keepsCaptions)
+        if (captions)
           Text(
             strings.captionsKept,
             style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),

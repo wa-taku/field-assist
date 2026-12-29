@@ -151,6 +151,34 @@ void main() {
     }
     expect(await says(TranslationStatus.off, mic: MicState.muted), isTrue); // 声が届かないこと
   });
+
+  testWidgets('字幕が作られない、同じ言語どうしの通話では、字幕を保存すると書かない', (tester) async {
+    for (final (translation, kept) in const [
+      (TranslationStatus.on, findsOneWidget),
+      (TranslationStatus.off, findsOneWidget), // 翻訳を戻せば、また残る
+      (TranslationStatus.sameLanguage, findsNothing),
+    ]) {
+      final call = _Call(translation: translation);
+      addTearDown(call.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const ui.Locale('ja'),
+          localizationsDelegates: Strings.localizationsDelegates,
+          supportedLocales: Strings.supportedLocales,
+          home: Scaffold(
+            body: CallBody(
+              call: call,
+              preview: null,
+              broadcasterName: null,
+              onHangUp: () {},
+              onAsk: (_) {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('字幕を保存'), kept, reason: '$translation');
+    }
+  });
 }
 
 /// 指定した状態のままの通話。相手は w、前の相手は old。

@@ -58,15 +58,19 @@ def look_inside():
     return f"アプリの中を調べる {record.name}"
 
 
-def voice_returned(seconds=9):
-    """電話が切れた後、アプリが裏のままでも、iPhoneの音声が相手に届き始めるか。"""
+def voice_returned(seconds=23, slow=False):
+    """電話が切れた後、アプリが裏のままでも、iPhoneの音声が相手に届き始めるか。
+
+    OSの処理が詰まり、11〜14秒かかることがある。アプリは25秒待つので、その間に戻ればよい。
+    """
     since, start, looked = time.strftime("%H:%M:%S", time.gmtime()), time.time(), ""
     while time.time() < start + seconds:
-        if not looked and seconds < 10 and time.time() > start + 5:  # 10秒ほどで動き出すことがあるので、早めに調べる
+        if not looked and not slow and time.time() > start + 5:  # 10秒ほどで動き出すことがあるので、早めに調べる
             looked = " / " + look_inside()
         for line in (folder / f"{name}-peer.log").read_text().splitlines():
             if line[:8] > since and re.search(r"iPhoneから: .*音声 +[1-9]", line):
-                return f"戻った {line[:8]}{looked}"
+                late = time.time() - start
+                return f"戻った {line[:8]}{f'（遅い {late:.0f}秒）' if late > 9 and not slow else ''}{looked}"
         time.sleep(0.5)
     (folder / f"{name}.bad").touch()
     return f"戻らない{looked}"
@@ -96,7 +100,7 @@ def do(order):
         case "電話の後、音声が戻るかを見る":
             return voice_returned()
         case "電話の後、遅れて音声が戻るかを見る":
-            return voice_returned(28)
+            return voice_returned(28, slow=True)
         case "アプリの中を調べる":
             return look_inside()
         case "アプリを止める":

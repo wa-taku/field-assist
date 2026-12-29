@@ -229,7 +229,7 @@ class CallController extends ChangeNotifier {
   /// 途中で抜けた支援者には、配信が終わるまで出ないので、案内しない。
   bool get isInHistory =>
       _talked &&
-      (_retention.recording || _retention.captions) &&
+      (_retention.recording || (_retention.captions && captions.items.isNotEmpty)) &&
       (_endReason == EndReason.broadcastEnded || (isBroadcaster && _endReason == EndReason.hungUp));
 
   /// 字幕を残す配信か。
