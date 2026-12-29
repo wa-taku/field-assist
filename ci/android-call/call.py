@@ -167,6 +167,16 @@ class Peer:
         self.process.kill()
 
 
+def phone_state():
+    """端末から見た、電話と音声の状態。保留が伝わらないとき、電話、OS、アプリのどこまで進んだかを分ける。"""
+    calls = re.findall(r"mCallState=(\d)", adb("shell", "dumpsys", "telephony.registry"))  # 1は着信中、2は通話中
+    audio = adb("shell", "dumpsys", "audio")
+    modes = [x.strip() for x in audio.splitlines() if re.search(r"\bmode\b.*(MODE_|owner)|setMode\(|Audio mode", x, re.I)]
+    telecom = [x.strip() for x in adb("shell", "dumpsys", "telecom").splitlines()
+               if re.search(r"\[TC@|SET_(ACTIVE|RINGING|DISCONNECTED)|CallAudioMode|mForegroundCall", x)]
+    say(f"電話の状態: {'・'.join(calls)} / 音声: {modes[:2] + modes[-6:]} / 電話の処理: {telecom[-6:]}")
+
+
 def call(accept):
     adb("emu", "gsm", "call", "5551234")
     say("★ 電話がかかってきた")
@@ -174,6 +184,8 @@ def call(accept):
     if accept:
         adb("emu", "gsm", "accept", "5551234")
         say("★ 電話に出た")
+        time.sleep(2)
+        phone_state()
 
 
 def hang_up():
@@ -319,6 +331,9 @@ for scene in scenes:
     except Exception as error:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")
         failed.append(scene)
+        phone_state()
+        print(adb("shell", "logcat", "-d", "-v", "time", "-t", "3000", "-s", "flutter:V", "Telecom:I", "AS.AudioService:V",
+                  "CallAudioModeStateMachine:V", "RILJ:I")[-9000:])
         hang_up()
         try:
             describe("失敗したとき")
