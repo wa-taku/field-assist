@@ -37,7 +37,7 @@ scenario() {
     --predicate 'process == "Runner" OR (process == "runningboardd" AND eventMessage CONTAINS "remoteAssist")' >"$out/$name-app.log" 2>&1 &
   local log=$!
   # シミュレーターが無視する「裏のアプリを止める」というOSの判断を、代わりに実行する
-  [ -n "${lifecycle:-}" ] && { sudo "$(command -v python)" -u lifecycle.py "$out/$name-app.log" "$lifecycle" >"$out/$name-os.log" 2>&1 & os=$!; }
+  [ -n "${lifecycle:-}" ] && { sudo "$(command -v python)" -u lifecycle.py "$out/$name-app.log" >"$out/$name-os.log" 2>&1 & os=$!; }
   sleep 3
   # TEST_RUNNER_ を付けた値は試験に、続けて APP_ を付けた値はアプリに渡る
   env TEST_RUNNER_SCENARIO="$name" TEST_RUNNER_OUTPUT="$out" \
@@ -129,7 +129,6 @@ for scene in $scenes; do
     recall) lifecycle=1 try recall testRecall watch engine ;; # 裏にいる間に、短い電話がくり返しかかってくる
     recalls) lifecycle=1 try recalls testRecalls watch engine ;; # 同じことを30回
     busy) lifecycle=1 try busy testBusy watch engine ;;      # 同じことを、わざとMacを忙しくして
-    lifted) lifecycle=lift try lifted testBusy watch engine ;; # さらに、OSの処理だけは実機のように優先する
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み

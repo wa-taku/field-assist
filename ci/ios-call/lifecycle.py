@@ -3,9 +3,7 @@
 シミュレーターは、裏で音声を使えるアプリを止めない。その代わり優先度を下げるので、混んだMacでは
 アプリがほとんど動かず、実機のどちらの動き（止まる、動き続ける）とも違ってしまう。
 OSの記録を読み、止めると決めたら止め、動かすと決めたら動かして、優先度を元に戻す。
-使い方: sudo python lifecycle.py アプリとOSの記録 [lift]
-lift を付けると、OSの判断をする処理（runningboardd）の優先度を上げる。実機ではいつも優先されるが、
-シミュレーターではいちばん低く、混んだMacでは判断そのものが遅れる。
+使い方: sudo python lifecycle.py アプリとOSの記録
 """
 
 import os
@@ -26,7 +24,7 @@ def act(state, role):
         try:
             if state:
                 os.kill(pid, signal.SIGSTOP if state == "running-suspended" else signal.SIGCONT)
-            elif role in ("Background", "None"):
+            elif role in ("Background", "None", "NonUserInteractive"):  # 最後のものは、裏で音声を使う間
                 os.setpriority(PRIO_DARWIN_ROLE, pid, ROLE_UI)
                 return f"優先度を戻した（{os.getpriority(PRIO_DARWIN_ROLE, pid)}）"
         except OSError as problem:
@@ -34,26 +32,6 @@ def act(state, role):
     return {"running-suspended": "アプリを止めた", "running-active": "アプリを動かした"}.get(state, "")
 
 
-def lift():
-    """シミュレーターの runningboardd の優先度を上げる。Mac自身の runningboardd には触れない。"""
-    found = subprocess.run(["pgrep", "-f", "RuntimeRoot/usr/libexec/runningboardd"], capture_output=True, text=True)
-    for pid in map(int, found.stdout.split()):
-        def level():
-            return subprocess.run(["ps", "-o", "pri=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-        before = level()
-        done = subprocess.run(["taskpolicy", "-B", "-p", str(pid)], capture_output=True, text=True)
-        try:
-            os.setpriority(PRIO_DARWIN_ROLE, pid, ROLE_UI)
-            note = ""
-        except OSError as problem:
-            note = f" {problem}"
-        time.sleep(1)
-        print(time.strftime("%H:%M:%S", time.gmtime()), f"runningboardd {pid} の優先度 {before} → {level()}",
-              done.stderr.strip() + note, flush=True)
-
-
-if "lift" in sys.argv[2:]:
-    lift()
 log = pathlib.Path(sys.argv[1])
 while not log.exists():
     time.sleep(0.1)
