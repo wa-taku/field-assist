@@ -339,6 +339,27 @@ class Store:
             raise NotFound
         return dict(row)
 
+    # ---- AIへの質問 ----
+
+    async def ask(self, broadcast_id: str, user: User, limit: int) -> dict:
+        """通話中の支援者かを確かめて1回と数え、答えるのに要ることを返す。"""
+        async with self._pool.connection() as c:
+            row = await (await c.execute(
+                f"""SELECT b.scene, b.broadcaster_id, b.questions, p.language
+                      FROM broadcasts b JOIN participants p ON p.broadcast_id = b.id
+                     WHERE b.id = %(id)s AND b.organization_id = %(org)s AND b.ended_at IS NULL
+                       AND p.user_id = %(user)s AND p.role = 'supporter' AND {_ACTIVE}
+                       FOR UPDATE OF b""",
+                self._params | {"id": broadcast_id, "org": user.organization_id,
+                                "user": user.id})).fetchone()
+            if row is None:
+                raise NotFound
+            if row["questions"] >= limit:
+                raise Full
+            await c.execute("UPDATE broadcasts SET questions = questions + 1 WHERE id = %s",
+                            (broadcast_id,))
+        return row
+
     # ---- 字幕 ----
 
     async def keeps_captions(self, c: AsyncConnection, broadcast_id: str) -> bool:

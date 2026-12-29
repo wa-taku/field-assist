@@ -49,6 +49,12 @@ class LiveKitGateway:
             if e.code != "not_found":
                 raise
 
+    async def tell(self, room: str, user_id: str, topic: str) -> None:
+        """参加している1人のアプリに知らせる。参加者どうしの通知と違い、送り主のIDが付かない。"""
+        await self._api.room.send_data(api.SendDataRequest(
+            room=room, data=b"{}", kind=api.DataPacket.Kind.RELIABLE,
+            destination_identities=[user_id], topic=topic))
+
     async def ensure_translator(self, room: str, keep_captions: bool) -> None:
         """翻訳エージェントがいなければ呼ぶ。同時に2つ呼ばないよう、排他して使うこと。"""
         name = self._config.agent_name

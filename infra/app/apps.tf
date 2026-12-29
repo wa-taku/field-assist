@@ -61,6 +61,8 @@ locals {
       RECORDER_JOB          = local.recorder_job_id
       AZURE_CLIENT_ID       = local.setup.server_identity.client_id
     },
+    { ASSIST_ENGINE = var.assist_engine },
+    var.assist_engine == "gemini" ? local.google_env : {},
     length(var.allowed_origins) == 0 ? {} : { ALLOWED_ORIGINS = join(",", var.allowed_origins) },
   )
   api_secret_env = merge(
@@ -73,6 +75,13 @@ locals {
   )
 
   google = local.setup.google
+  google_env = local.google == null ? {} : {
+    GOOGLE_CLOUD_PROJECT       = local.google.project
+    GOOGLE_SERVICE_ACCOUNT     = local.google.service_account
+    GOOGLE_FEDERATION_PROVIDER = local.google.provider
+    GOOGLE_FEDERATION_AUDIENCE = local.google.audience
+    AZURE_CLIENT_ID            = local.setup.server_identity.client_id
+  }
   agent_env = merge(
     local.livekit_env,
     {
@@ -80,13 +89,7 @@ locals {
       MAX_CALLS_PER_AGENT = tostring(local.calls_per_agent)
       TRANSLATION_ENGINE  = var.translation_engine
     },
-    var.translation_engine == "fake" || local.google == null ? {} : {
-      GOOGLE_CLOUD_PROJECT       = local.google.project
-      GOOGLE_SERVICE_ACCOUNT     = local.google.service_account
-      GOOGLE_FEDERATION_PROVIDER = local.google.provider
-      GOOGLE_FEDERATION_AUDIENCE = local.google.audience
-      AZURE_CLIENT_ID            = local.setup.server_identity.client_id
-    },
+    var.translation_engine == "gemini" ? local.google_env : {},
   )
 }
 
@@ -169,6 +172,13 @@ resource "azurerm_container_app" "api" {
         path      = "/healthz"
         port      = 8000
       }
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = var.assist_engine != "gemini" || local.google != null
+      error_message = "作業支援AIを使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
     }
   }
 }

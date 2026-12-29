@@ -52,10 +52,16 @@ services:
       AZURE_STORAGE_KEY: ${AZURE_STORAGE_KEY:-}
       AZURE_BLOB_ENDPOINT: ${AZURE_BLOB_ENDPOINT:-}
       AZURE_BLOB_PUBLIC_ENDPOINT: ${AZURE_BLOB_PUBLIC_ENDPOINT:-}
+      ASSIST_ENGINE: ${ASSIST_ENGINE:-off}
+      ASSIST_MODEL: ${ASSIST_MODEL:-}
+      ASSIST_URL: ${ASSIST_URL:-}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
       MAX_SUPPORTERS: ${MAX_SUPPORTERS:-1}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:8080}
       # 外のLiveKitからの通知はこのPCに届かないため、短い間隔で様子を見に行く
       SWEEP_SECONDS: 2
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # このPCで動かすローカルLLMにつなぐため
 
   agent:
     <<: *server

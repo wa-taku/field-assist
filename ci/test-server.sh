@@ -26,6 +26,7 @@ LIVEKIT_API_SECRET=$secret
 ACCESS_CODE=$code
 SESSION_SECRET=$(openssl rand -hex 32)
 TRANSLATION_ENGINE=fake
+ASSIST_ENGINE=fake
 AZURE_STORAGE_ACCOUNT=local
 AZURE_STORAGE_KEY=$(openssl rand -base64 32)
 AZURE_BLOB_ENDPOINT=http://azurite:10000/local

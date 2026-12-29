@@ -1,6 +1,8 @@
 """配信の作成・一覧・入室・終了と、録画・字幕の履歴を扱うAPI。"""
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import datetime
 import logging
@@ -9,12 +11,13 @@ from typing import Annotated, Literal
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from agent import languages
 from agent.glossary import GLOSSARY, load_scenes
 
-from . import auth
+from . import assistant, auth
 from .auth import EntraVerifier, Identity, User
 from .config import Config
 from .jobs import RecorderJob
@@ -105,6 +108,12 @@ class Connection(BaseModel):
     token: str
     keep_recording: bool
     keep_captions: bool
+    assist: bool = False  # 映像の1枚について、AIに質問できるか
+
+
+class Ask(BaseModel):
+    image: Annotated[str, Field(max_length=assistant.MAX_IMAGE_BYTES * 4 // 3 + 4)]  # base64のJPEG
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 
 
 class Broadcast(BaseModel):
@@ -229,7 +238,8 @@ async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> No
 
 
 def create_app(config: Config, livekit: LiveKitGateway | None = None,
-               storage: Storage | None = None, entra: EntraVerifier | None = None) -> FastAPI:
+               storage: Storage | None = None, entra: EntraVerifier | None = None,
+               assist_model: assistant.Model | None = None) -> FastAPI:
     scenes = [Scene(id=s["id"], names=s["names"]) for s in load_scenes(GLOSSARY)]
 
     @contextlib.asynccontextmanager
@@ -244,6 +254,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         app.state.config, app.state.store, app.state.livekit = config, store, gateway
         app.state.storage, app.state.recorder = blobs, recorder
         app.state.organizations = Organizations(pool)
+        app.state.assistant = (assistant.Assistant(config.assist, assist_model)
+                               if config.assist else None)
         app.state.entra = entra or (EntraVerifier(config.entra) if config.entra else None)
 
         async def every(seconds: float, work) -> None:
@@ -264,6 +276,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await recorder.idle()
+            if app.state.assistant:
+                await app.state.assistant.aclose()
             await gateway.aclose()
             if blobs:
                 await blobs.aclose()
@@ -275,11 +289,20 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                        allow_headers=["authorization", "content-type"])
 
     def connection(request: Request, broadcast_id: str, user: User, role: str, language: str,
-                   retention: Retention) -> Connection:
+                   retention: Retention, assist: bool = False) -> Connection:
         return Connection(
             broadcast_id=broadcast_id, role=role, livekit_url=config.livekit_url,
             token=request.app.state.livekit.token(broadcast_id, user.id, user.name, role, language),
-            keep_recording=retention.recording, keep_captions=retention.captions)
+            keep_recording=retention.recording, keep_captions=retention.captions,
+            assist=assist)
+
+    async def may_ask(request: Request, user: User) -> bool:
+        """AIへの質問は、サーバーで有効にし、さらに了承を得た会社だけが使える。"""
+        if request.app.state.assistant is None:
+            return False
+        # 開発用のログインには会社がないので、サーバーの設定だけで決まる
+        return config.entra is None or await request.app.state.organizations.may_ask(
+            user.organization_id)
 
     @app.get("/healthz")
     async def healthz() -> dict:
@@ -370,7 +393,37 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             except Exception:
                 # 翻訳がなくても映像と音声はつなぐ。アプリは翻訳なしと表示する
                 log.exception("failed to dispatch the translator")
-        return connection(request, broadcast_id, user, seat.role, body.language, seat.retention)
+        return connection(request, broadcast_id, user, seat.role, body.language, seat.retention,
+                          seat.role == "supporter" and await may_ask(request, user))
+
+    @app.post("/v1/broadcasts/{broadcast_id}/questions")
+    async def ask(request: Request, broadcast_id: str, body: Ask,
+                  user: CurrentUser) -> StreamingResponse:
+        """映像の1枚についての質問に、AIが答える。通話中の支援者だけが使える。"""
+        if not await may_ask(request, user):
+            raise HTTPException(403, "assist_unavailable")
+        try:
+            image = base64.b64decode(body.image, validate=True)
+        except binascii.Error:
+            image = b""
+        if not image.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "invalid_image")
+        try:
+            call = await request.app.state.store.ask(broadcast_id, user,
+                                                     config.assist.questions_per_call)
+        except NotFound:
+            raise HTTPException(404, "broadcast_ended") from None
+        except Full:
+            raise HTTPException(429, "assist_limit") from None
+        try:  # 映っている側に知らせられないときは、AIに送らない
+            await request.app.state.livekit.tell(broadcast_id, call["broadcaster_id"], "assist")
+        except Exception:
+            log.exception("failed to tell the broadcaster about a question")
+            raise HTTPException(503, "assist_failed") from None
+        return StreamingResponse(
+            request.app.state.assistant.answer(broadcast_id, assistant.Question(
+                image, body.question, assistant.instruction(call["language"], call["scene"]))),
+            media_type="application/x-ndjson", headers={"cache-control": "no-store"})
 
     @app.post("/v1/broadcasts/{broadcast_id}/leave", status_code=204)
     async def leave(request: Request, broadcast_id: str, user: CurrentUser) -> None:

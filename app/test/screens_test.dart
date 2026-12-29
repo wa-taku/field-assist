@@ -1,19 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:remote_assist/call/audio_policy.dart';
 import 'package:remote_assist/call/caption.dart';
+import 'package:remote_assist/call/still.dart';
 import 'package:remote_assist/core/api_client.dart';
 import 'package:remote_assist/core/languages.dart';
 import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
+import 'package:remote_assist/screens/ask_sheet.dart';
 import 'package:remote_assist/screens/call_context.dart';
 import 'package:remote_assist/screens/call_screen.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
@@ -202,6 +207,21 @@ Widget app(Widget home, {String language = 'ja', double textScale = 1}) => Mater
   ),
   home: home,
 );
+
+/// 左半分が赤、右半分が青の映像。
+Future<ui.Image> halves() {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder)
+    ..drawRect(const Rect.fromLTWH(0, 0, 800, 900), Paint()..color = const Color(0xFFFF0000))
+    ..drawRect(const Rect.fromLTWH(800, 0, 800, 900), Paint()..color = const Color(0xFF0000FF));
+  return recorder.endRecording().toImage(1600, 900);
+}
+
+/// 画像の変換は、テストの時計では進まない。
+Future<void> settle(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+  await tester.pump();
+}
 
 void main() {
   testWidgets('ログインしていれば、配信と視聴を選べる', (tester) async {
@@ -605,6 +625,129 @@ void main() {
     expect(find.text('残っている履歴はありません'), findsOneWidget);
   });
 
+  test('映像の1枚を、枠の範囲だけ切り出してJPEGにする', () async {
+    final still = await halves();
+    final all = img.decodeJpg(await encodeStill(still, const Rect.fromLTWH(0, 0, 1, 1)))!;
+    expect((all.width, all.height), (1280, 720)); // 大きすぎる画像は縮める
+    final right = img.decodeJpg(await encodeStill(still, const Rect.fromLTRB(.5, .5, 1, 1)))!;
+    expect((right.width, right.height), (800, 450));
+    final pixel = right.getPixel(10, 10);
+    expect((pixel.r < 40, pixel.b > 200), (true, true));
+  });
+
+  test('AIの答えを、届いた分から受け取る', () async {
+    Stream<String> ask(int status, String body) => ApiClient(
+      baseUrl: 'http://x',
+      client: MockClient.streaming((request, sent) async {
+        final question = jsonDecode(await sent.bytesToString()) as Map<String, dynamic>;
+        expect(request.url.path, '/v1/broadcasts/b_1/questions');
+        expect(question, {'image': '/9j/', 'question': '型番は？'});
+        final bytes = utf8.encode(body);
+        // 文字の途中で分かれて届いても、読めるようにする
+        return http.StreamedResponse(
+          Stream.fromIterable([
+            for (final b in bytes) [b],
+          ]),
+          status,
+        );
+      }),
+    ).ask('b_1', image: Uint8List.fromList([0xff, 0xd8, 0xff]), question: '型番は？');
+    Matcher error(String code) =>
+        emitsError(isA<ApiException>().having((e) => e.code, 'code', code));
+
+    expect(await ask(200, '{"text":"型番は"}\n{"text":"A-1"}\n{"done":true}\n').toList(), [
+      '型番は',
+      'A-1',
+    ]);
+    await expectLater(
+      ask(200, '{"text":"型"}\n{"error":"assist_timeout"}\n'),
+      emitsInOrder(['型', error('assist_timeout')]),
+    );
+    // 途中で切れた答えを、終わったものとして見せない
+    await expectLater(ask(200, '{"text":"型"}\n'), emitsInOrder(['型', error('offline')]));
+    await expectLater(ask(429, '{"detail":"assist_limit"}'), error('assist_limit'));
+  });
+
+  testWidgets('映像の1枚を拡大して、AIに聞ける', (tester) async {
+    final still = (await tester.runAsync(halves))!;
+    final sent = <(Uint8List, String)>[];
+    var answers = StreamController<String>();
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: AskSheet(
+            capture: () async => still.clone(),
+            ask: (image, question) {
+              sent.add((image, question));
+              return answers.stream;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // 右上を2倍に拡大する
+    final viewer = tester.widget<InteractiveViewer>(find.byType(InteractiveViewer));
+    final size = tester.getSize(find.byType(InteractiveViewer));
+    viewer.transformationController!.value = Matrix4.identity()
+      ..translateByDouble(-size.width, 0, 0, 1)
+      ..scaleByDouble(2, 2, 1, 1);
+    await tester.tap(find.text('型番と製造番号を読んでください'));
+    await settle(tester);
+    expect(sent.single.$2, '型番と製造番号を読んでください');
+    final image = img.decodeJpg(sent.single.$1)!;
+    expect((image.width, image.height), (800, 450));
+    expect(image.getPixel(5, 5).b, greaterThan(200));
+    expect(find.text('画像を見ています…'), findsOneWidget);
+    answers
+      ..add('型番は')
+      ..add('A-1です。');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('型番はA-1です。'), findsOneWidget);
+    expect(find.text('AIの参考回答'), findsOneWidget);
+    await answers.close();
+    await tester.pump();
+    await tester.pump();
+    expect(find.textContaining('間違うことがあります'), findsOneWidget);
+
+    answers = StreamController<String>();
+    await tester.enterText(find.byType(TextField), ' 製造年は？ ');
+    await tester.ensureVisible(find.byTooltip('AIに送る'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('AIに送る'));
+    await settle(tester);
+    expect(sent.last.$2, '製造年は？');
+    expect(find.text('型番はA-1です。'), findsNothing); // 前の答えを、次の質問の答えと間違えさせない
+    answers.addError(const ApiException('assist_limit'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('この通話で質問できる回数を使い切りました'), findsOneWidget);
+    unawaited(answers.close());
+  });
+
+  testWidgets('映像を取り込めなければ、撮り直せる', (tester) async {
+    final still = (await tester.runAsync(halves))!;
+    var tries = 0;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: AskSheet(
+            capture: () async => tries++ == 0 ? throw StateError('no video') : still.clone(),
+            ask: (_, _) => fail('送る画像がない'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.textContaining('映像を取り込めませんでした'), findsOneWidget);
+    await tester.tap(find.text('型番と製造番号を読んでください'));
+    await tester.tap(find.byTooltip('撮り直す'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+  });
+
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる
   for (final language in const ['ja', 'en', 'zh', 'pt-BR']) {
     for (final (size, scale) in [
@@ -644,7 +787,18 @@ void main() {
           translationFinal: false,
           missed: true,
         );
+        final still = (await tester.runAsync(halves))!;
         for (final screen in [
+          Scaffold(
+            body: AskSheet(capture: () async => still.clone(), ask: (_, _) => const Stream.empty()),
+          ),
+          Scaffold(
+            body: AskSheet(
+              key: const Key('failed'),
+              capture: () async => throw StateError('no video'),
+              ask: (_, _) => const Stream.empty(),
+            ),
+          ),
           HomeScreen(settings: s),
           SettingsScreen(settings: s),
           SignInScreen(settings: s),

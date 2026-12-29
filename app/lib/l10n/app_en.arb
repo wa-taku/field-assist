@@ -182,5 +182,25 @@
         "type": "int"
       }
     }
-  }
+  },
+  "askAi": "Ask AI",
+  "askHint": "The part you see in the frame is sent to the AI. Pinch to zoom in on what matters. The other person is told that you sent it.",
+  "askModel": "Read the model and serial number",
+  "askGauge": "Read the gauge",
+  "askSign": "Translate the warning",
+  "askCompare": "What differs between left and right?",
+  "askQuestion": "Your question",
+  "askSend": "Send to AI",
+  "retake": "Capture again",
+  "close": "Close",
+  "askedPicture": "Picture sent to the AI",
+  "aiAnswer": "AI answer, for reference",
+  "aiThinking": "Looking at the picture…",
+  "aiCaution": "The AI can be wrong. Check model numbers and readings on the actual equipment.",
+  "captureFailed": "Could not capture the video. When you can see the video, use the camera button at the top right.",
+  "askLimit": "You have used all the questions for this call",
+  "askUnavailable": "Asking the AI is not available. Contact your administrator.",
+  "askTimeout": "The answer did not arrive in time. Send it again.",
+  "askFailed": "Could not get an answer. Send it again.",
+  "pictureSentToAi": "The supporter sent a picture to the AI"
 }
