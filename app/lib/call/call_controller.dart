@@ -92,6 +92,17 @@ class CallController extends ChangeNotifier {
   /// 発言が伝わらなかったことを知らせておく時間。
   static const _noticeTime = Duration(seconds: 6);
 
+  /// 保留中だと、くり返し伝える間隔。後から入った相手にも伝わる。
+  static const _holdInterval = Duration(seconds: 3);
+
+  /// 保留中の相手から何も届かないとき、保留中と出し続ける時間。
+  ///
+  /// iPhoneは、電話の間アプリを止めるので、続けて伝えられない。しばらくすると、通話からも抜ける。
+  static const _holdPatience = Duration(seconds: 30);
+
+  /// 保留中のまま抜けた相手を待つ時間。サーバーは、60秒の猶予の後、10秒ごとの見回りで配信を終える。
+  static const _returnPatience = Duration(seconds: 75);
+
   final ApiClient api;
   final String me;
   final String language;
@@ -114,6 +125,14 @@ class CallController extends ChangeNotifier {
   DateTime? _talkingSince;
   bool _muted = false;
   bool _cameraPaused = false;
+
+  /// ほかのアプリに使われて、カメラが止まっている。
+  bool _cameraLost = false;
+  StreamSubscription<CameraState>? _cameraStates;
+
+  /// カメラが止まっている、または開き直せると、続けて知らされた回数。
+  int _cameraStops = 0;
+  int _cameraFrees = 0;
   bool _pressed = false;
   bool _translate = true;
   bool _disposed = false;
@@ -133,6 +152,12 @@ class CallController extends ChangeNotifier {
   Timer? _notice;
   Timer? _recordingCheck;
 
+  /// 自分が電話などで話せない間、相手にくり返し伝える。
+  Timer? _holdReminder;
+
+  /// 保留中の相手と、その表示をやめる時刻。
+  final Map<String, Timer> _held = {};
+
   /// 受信を頼んで、まだ届いていないトラック。
   final Set<String> _requested = {};
 
@@ -144,7 +169,10 @@ class CallController extends ChangeNotifier {
   CallPhase get phase => _phase;
   EndReason? get endReason => _endReason;
   DateTime? get talkingSince => _talkingSince;
-  LocalVideoTrack? get localVideo => _camera;
+  LocalVideoTrack? get localVideo => _cameraLost ? null : _camera;
+
+  /// ほかのアプリがカメラを使っているので、映像を送れない。
+  bool get isCameraTaken => _cameraLost;
 
   Iterable<RemoteParticipant> get peers =>
       _room?.remoteParticipants.values.where((p) => p.kind == ParticipantKind.STANDARD) ?? const [];
@@ -206,6 +234,13 @@ class CallController extends ChangeNotifier {
     talkingOver: _talkingOver || _interrupted,
   );
 
+  /// 自分が電話などに出ていて、話せない。
+  bool get isOnHold => _holdReminder != null;
+
+  /// 相手が電話などに出ていて、話せない。そのために抜けて、戻るのを待っている間も含む。
+  bool get isPeerOnHold =>
+      peers.isEmpty ? _held.isNotEmpty : peers.every((p) => _held.containsKey(p.identity));
+
   /// 自分の声が届いているか。
   bool get isHeard => mic == MicState.open && (_room?.localParticipant?.isSpeaking ?? false);
 
@@ -217,7 +252,10 @@ class CallController extends ChangeNotifier {
   Future<void> prepare() async {
     _setPhase(CallPhase.preparing);
     try {
-      if (isBroadcaster) _camera ??= await devices.camera.open();
+      if (isBroadcaster) {
+        _camera ??= await devices.camera.open();
+        _cameraStates ??= devices.camera.states.listen(_onCameraState);
+      }
       _microphone ??= await devices.microphone.open();
       _speakerChanges ??= devices.speaker.changes.listen((_) => _refresh());
       await devices.speaker.start();
@@ -254,7 +292,10 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  Future<void> hangUp() => _finish(EndReason.hungUp);
+  Future<void> hangUp() {
+    setOnHold(false); // 相手が、戻るのを待たないように
+    return _finish(EndReason.hungUp);
+  }
 
   Future<void> toggleMute() async {
     final publication = _room?.localParticipant?.audioTrackPublications.firstOrNull;
@@ -276,8 +317,46 @@ class CallController extends ChangeNotifier {
 
   Future<void> _applyCameraPause() async {
     final camera = _camera;
-    if (camera == null || camera.muted == _cameraPaused) return;
-    await (_cameraPaused ? camera.mute(stopOnMute: false) : camera.unmute(stopOnMute: false));
+    final paused = _cameraPaused || _cameraLost;
+    if (camera == null || camera.muted == paused) return;
+    await (paused ? camera.mute(stopOnMute: false) : camera.unmute(stopOnMute: false));
+  }
+
+  /// ほかのアプリがカメラを使うと、映像はそのまま止まり、空いても戻らない。
+  ///
+  /// 止まっている間は、[pauseCamera] と同じように相手に伝え、空いたら開き直す。
+  void _onCameraState(CameraState state) {
+    if (_camera == null || _switching != null || _phase == CallPhase.ended) return;
+    _cameraStops = state == CameraState.on ? 0 : _cameraStops + 1;
+    _cameraFrees = state == CameraState.free ? _cameraFrees + 1 : 0;
+    // 一瞬の切れ目で動かないように、2回続くのを待つ
+    final lost = _cameraStops > 1 || (_cameraLost && _cameraStops > 0);
+    if (_cameraLost != lost) {
+      _cameraLost = lost;
+      unawaited(_applyCameraPause());
+      _refresh();
+    }
+    if (_cameraFrees < 2) return;
+    _cameraFrees = -3; // 開き直せなかったときは、少し待ってからもう一度試す
+    unawaited(_change(devices.camera.reopen));
+  }
+
+  /// 電話などで話せなくなった、または話せるようになった。相手の画面にも出す。
+  void setOnHold(bool onHold) {
+    if (isOnHold == onHold || _phase == CallPhase.ended) return;
+    _holdReminder?.cancel();
+    _holdReminder = onHold ? Timer.periodic(_holdInterval, (_) => _tellHold()) : null;
+    _tellHold();
+    _refresh();
+  }
+
+  void _tellHold() {
+    final sent = _room?.localParticipant?.publishData(
+      utf8.encode(isOnHold ? 'on' : 'off'),
+      reliable: true,
+      topic: 'hold',
+    );
+    unawaited(sent?.catchError((Object error) => debugPrint('could not tell the hold: $error')));
   }
 
   /// 相手の訳の再生を消して、話せるようにする。訳は字幕で読める。
@@ -294,16 +373,18 @@ class CallController extends ChangeNotifier {
   }
 
   /// 切り替えている間に、もう一度押されても何もしない。
-  Future<void> switchCamera() =>
-      _switching ??= _switchCamera().whenComplete(() => _switching = null);
+  Future<void> switchCamera() => _change(devices.camera.switchCamera);
 
-  Future<void> _switchCamera() async {
+  Future<void> _change(Future<LocalVideoTrack> Function() next) =>
+      _switching ??= _changeCamera(next).whenComplete(() => _switching = null);
+
+  Future<void> _changeCamera(Future<LocalVideoTrack> Function() next) async {
     final before = _camera;
     if (before == null) return;
     try {
-      _camera = await devices.camera.switchCamera();
+      _camera = await next();
     } on Object catch (error) {
-      debugPrint('could not switch the camera: $error');
+      debugPrint('could not change the camera: $error');
     }
     _refresh();
     if (_camera != before) await before.dispose();
@@ -385,6 +466,7 @@ class CallController extends ChangeNotifier {
       rethrow;
     }
     _phase = CallPhase.waiting;
+    if (isOnHold) _tellHold();
     _refresh();
   }
 
@@ -421,6 +503,13 @@ class CallController extends ChangeNotifier {
       case RoomReconnectedEvent():
         _requested.clear();
         _phase = CallPhase.waiting;
+        _tellHold(); // 切れている間に変わったことが、届いていないかもしれない
+        _refresh();
+      case ParticipantConnectedEvent(:final participant):
+        _release(participant.identity);
+        _refresh();
+      case ParticipantDisconnectedEvent(:final participant):
+        if (_held.containsKey(participant.identity)) _hold(participant.identity, _returnPatience);
         _refresh();
       case RoomDisconnectedEvent():
         unawaited(_onDisconnected(event.reason));
@@ -486,6 +575,9 @@ class CallController extends ChangeNotifier {
     _stopAllTails();
     _recordingCheck?.cancel();
     _notice?.cancel();
+    _holdReminder?.cancel();
+    _holdReminder = null;
+    _held.keys.toList().forEach(_release);
     if (reason == EndReason.hungUp) _reportEnd();
     await _closeRoom(room, events);
     await _closeDevices();
@@ -504,6 +596,7 @@ class CallController extends ChangeNotifier {
 
   Future<void> _closeDevices() async {
     await _speakerChanges?.cancel();
+    await _cameraStates?.cancel();
     await _switching; // 切り替えの後に開いたカメラも止める
     final camera = _camera, microphone = _microphone;
     _camera = null;
@@ -518,6 +611,7 @@ class CallController extends ChangeNotifier {
   // ---- 字幕と翻訳音声 ----
 
   void _onData(DataReceivedEvent event) {
+    if (event.topic == 'hold') return _onPeerHold(event);
     // 字幕と再生の通知は、翻訳エージェントからのものだけを信用する
     if (event.participantIdentity != _interpreter?.identity) return;
     switch (event.topic) {
@@ -538,6 +632,27 @@ class CallController extends ChangeNotifier {
         _setPlaying(voice['speaker'] as String, voice['playing'] as bool);
     }
   }
+
+  void _onPeerHold(DataReceivedEvent event) {
+    final peer = event.participantIdentity;
+    if (!peers.any((p) => p.identity == peer)) return;
+    if (utf8.decode(event.data) == 'on') {
+      _hold(peer, _holdPatience);
+    } else {
+      _release(peer);
+    }
+    _refresh();
+  }
+
+  void _hold(String peer, Duration patience) {
+    _release(peer);
+    _held[peer] = Timer(patience, () {
+      _held.remove(peer);
+      _refresh();
+    });
+  }
+
+  void _release(String peer) => _held.remove(peer)?.cancel();
 
   void _showOnDisplays(Caption caption) {
     if (caption.speaker == me || caption.translation.isEmpty) return;
@@ -650,8 +765,9 @@ class CallController extends ChangeNotifier {
     if (_playing.isEmpty) _talkingOver = _interrupted = false;
     // 音を無音にするだけで、送信は続ける。相手の画面の表示は変わらず、翻訳も発言の終わりを検知できる
     _microphone?.mediaStreamTrack.enabled = mic == MicState.open;
-    // 話している間は、スピーカーの音をマイクに入れない
-    final quiet = _interrupted || (pushToTalk && _pressed && devices.speaker.reachesMicrophone);
+    // 話している間は、スピーカーの音をマイクに入れない。電話の間は、電話の相手に聞こえないようにする
+    final quiet =
+        isOnHold || _interrupted || (pushToTalk && _pressed && devices.speaker.reachesMicrophone);
     for (final participant in room.remoteParticipants.values) {
       for (final publication in participant.audioTrackPublications) {
         publication.track?.mediaStreamTrack.enabled = !quiet && _playable.contains(publication.sid);

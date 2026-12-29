@@ -41,6 +41,7 @@ class CallService : Service() {
     override fun onDestroy() {
         wakeLock?.release()
         wakeLock = null
+        running = false
         super.onDestroy()
     }
 
@@ -59,6 +60,7 @@ class CallService : Service() {
         } else {
             startForeground(ID, notification)
         }
+        running = true
     }
 
     private fun notification(title: String, text: String): Notification {
@@ -100,6 +102,10 @@ class CallService : Service() {
         private const val CAMERA = "camera"
         private const val TITLE = "title"
         private const val TEXT = "text"
+
+        /** 画面が見えなくても、カメラとマイクを使える状態か。 */
+        var running = false
+            private set
 
         /** アプリの画面が見えている間に呼ぶ。見えていないと、Androidに断られる。 */
         fun start(context: Context, camera: Boolean, title: String, text: String): Boolean = try {

@@ -96,6 +96,7 @@ async def main(role, language="ja"):
     count = {"映像": 0, "声": 0.0, "訳の声": 0.0, "回り込み": 0.0}
     captions, playing = {}, {}
     voice = None  # iPhoneの声のトラック
+    held = False  # iPhoneが、電話などで保留中だと伝えてきた
 
     def is_phone(p):
         return p.kind == rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD
@@ -144,6 +145,12 @@ async def main(role, language="ja"):
 
     @room.on("data_received")
     def received(packet):
+        nonlocal held
+        if packet.topic == "hold":
+            now = packet.data == b"on"  # 保留の間は、くり返し届く
+            if now != held:
+                say("★ iPhoneが保留中" if now else "★ iPhoneの保留が終わった")
+            held = now
         body = json.loads(packet.data) if packet.topic in ("caption", "voice") else {}
         if packet.topic == "caption":
             captions[body["id"]] = body["speaker"]

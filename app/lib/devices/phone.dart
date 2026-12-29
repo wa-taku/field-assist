@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show EventChannel;
 import 'package:flutter/widgets.dart' show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
 import 'package:flutter_webrtc/flutter_webrtc.dart' show NativeAudioManagement;
 import 'package:livekit_client/livekit_client.dart';
@@ -42,6 +43,25 @@ class PhoneCamera implements VideoInput {
       _position = before;
       return open();
     }
+  }
+
+  /// 調べられるのは、Android 10以降。iPhoneは、カメラが空くとOSが撮影を再開する。
+  @override
+  Stream<CameraState> get states => !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? const EventChannel('remote_assist/camera')
+            .receiveBroadcastStream()
+            .map((name) => CameraState.values.byName(name as String))
+      : const Stream.empty();
+
+  @override
+  Future<LocalVideoTrack> reopen() async {
+    final track = _track!;
+    if (track.sender != null) {
+      await track.restartTrack();
+      return track;
+    }
+    await track.stop();
+    return open();
   }
 }
 

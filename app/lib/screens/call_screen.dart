@@ -14,6 +14,7 @@ import '../core/languages.dart';
 import '../core/settings.dart';
 import '../devices/background.dart';
 import '../devices/devices.dart';
+import '../devices/hold.dart';
 import '../devices/phone.dart';
 import '../devices/preview_display.dart';
 import '../l10n/strings.dart';
@@ -57,6 +58,7 @@ class _CallScreenState extends State<CallScreen> {
   bool _denied = false;
 
   final _background = BackgroundCall();
+  late final StreamSubscription<bool> _holds;
   late final _lifecycle = AppLifecycleListener(
     onHide: () => unawaited(_call.pauseCamera(_background.stopsCamera)),
     onShow: () => unawaited(_call.pauseCamera(false)),
@@ -75,6 +77,7 @@ class _CallScreenState extends State<CallScreen> {
     unawaited(_keepScreenOn(true));
     _lifecycle;
     _call.addListener(_keepInBackground);
+    _holds = watchHold().listen(_call.setOnHold);
     unawaited(_prepare());
     // 起動したときに通信できなかった場合に備え、選べる場面を取り直す
     if (_call.isBroadcaster) unawaited(widget.settings.refreshServerInfo());
@@ -85,6 +88,7 @@ class _CallScreenState extends State<CallScreen> {
     unawaited(_keepScreenOn(false));
     unawaited(_background.stop());
     _lifecycle.dispose();
+    unawaited(_holds.cancel());
     _call.dispose();
     _preview?.dispose();
     super.dispose();
@@ -244,7 +248,9 @@ class _CallScreenState extends State<CallScreen> {
     final strings = Strings.of(context);
     return Column(
       children: [
-        Expanded(child: _Video(track: _call.localVideo)),
+        Expanded(
+          child: _Video(track: _call.localVideo, taken: _call.isCameraTaken),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: CallContextTile(
@@ -333,18 +339,42 @@ class _Message extends StatelessWidget {
 }
 
 class _Video extends StatelessWidget {
-  const _Video({required this.track, this.zoomable = false});
+  const _Video({
+    required this.track,
+    this.zoomable = false,
+    this.onHold = false,
+    this.taken = false,
+  });
 
   final VideoTrack? track;
   final bool zoomable;
+
+  /// 相手が電話などに出ているために、映像が届いていない。
+  final bool onHold;
+
+  /// 自分のカメラを、ほかのアプリが使っている。
+  final bool taken;
 
   @override
   Widget build(BuildContext context) {
     final track = this.track;
     if (track == null) {
+      final strings = Strings.of(context);
       return ColoredBox(
         color: Colors.black,
-        child: Center(child: Text(Strings.of(context).cameraOff)),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              taken
+                  ? strings.cameraTaken
+                  : onHold
+                  ? strings.peerOnHold
+                  : strings.cameraOff,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
       );
     }
     final video = VideoTrackRenderer(
@@ -384,12 +414,15 @@ class _CallBody extends StatelessWidget {
           _Video(
             track: call.isBroadcaster ? call.localVideo : call.remoteVideo,
             zoomable: !call.isBroadcaster,
+            onHold: !call.isBroadcaster && call.isPeerOnHold,
+            taken: call.isCameraTaken,
           ),
           if (preview != null)
             Positioned(right: 12, top: 12, child: _CompactPreview(display: preview!)),
         ],
       );
       final header = _Header(call: call, broadcasterName: broadcasterName);
+      final hold = call.isOnHold || call.isPeerOnHold ? HoldNotice(call: call) : null;
       final captions = Expanded(
         child: call.phase == CallPhase.waiting
             ? _Waiting(isBroadcaster: call.isBroadcaster)
@@ -403,7 +436,7 @@ class _CallBody extends StatelessWidget {
             Expanded(child: video),
             SizedBox(
               width: (constraints.maxWidth * 0.36).clamp(320, 520),
-              child: Column(children: [header, captions, controls]),
+              child: Column(children: [header, ?hold, captions, controls]),
             ),
           ],
         );
@@ -411,6 +444,7 @@ class _CallBody extends StatelessWidget {
       return Column(
         children: [
           header,
+          ?hold,
           SizedBox(height: constraints.maxHeight * 0.45, child: video),
           captions,
           controls,
@@ -493,6 +527,55 @@ class _Header extends StatelessWidget {
               style: theme.textTheme.bodySmall?.copyWith(color: liveColorOn(Brightness.dark)),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 自分か相手が電話などに出ていて、話せないことの知らせ。
+class HoldNotice extends StatelessWidget {
+  const HoldNotice({super.key, required this.call});
+
+  final CallController call;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
+    final (title, hints) = call.isOnHold
+        ? (strings.onHold, [strings.onHoldHint])
+        : (
+            strings.peerOnHold,
+            // 配信する側がiPhoneだと、電話の間にアプリが止められ、しばらくすると配信が終わる
+            [strings.peerOnHoldHint, if (!call.isBroadcaster) strings.holdMayEnd],
+          );
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        color: scheme.tertiary,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
+          spacing: 12,
+          children: [
+            Icon(Icons.phone_paused, color: scheme.onTertiary),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(color: scheme.onTertiary),
+                  ),
+                  Text(
+                    hints.join('\n'),
+                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onTertiary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -685,7 +768,8 @@ class _Controls extends StatelessWidget {
       child: Column(
         spacing: 10,
         children: [
-          if (canTranslate) MicStatus(mic: mic, heard: call.isHeard, again: call.shouldSpeakAgain),
+          if (canTranslate && !call.isOnHold && !call.isPeerOnHold)
+            MicStatus(mic: mic, heard: call.isHeard, again: call.shouldSpeakAgain),
           if (call.pushToTalk) _TalkButton(call: call),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
