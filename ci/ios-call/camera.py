@@ -1,19 +1,19 @@
 """シミュレーターにはカメラがないので、試験のときだけ、明るさの変わる絵を代わりに送る。
 
 使っている部品（flutter_webrtc）を、その場で書き換える。配るアプリには関わらない。
+Flutterは、部品をコピーしてからビルドすることがある。元とコピーの両方があるフォルダを渡す。
 """
 
 import pathlib
 import sys
 
-path = pathlib.Path(sys.argv[1]) / "ios/flutter_webrtc/Sources/flutter_webrtc/FlutterRTCMediaStream.m"
-text = path.read_text()
 before = """  } else {
     // According to step 6.2.3 of the getUserMedia() algorithm, if there is no
     // source, fail with a new OverconstrainedError.
     errorCallback(@"OverconstrainedError", /* errorMessage */ nil);
 """
 after = """  } else {
+    NSLog(@"simulator camera: started");
     RTCVideoSource* videoSource = [self.peerConnectionFactory videoSource];
     RTCVideoCapturer* capturer = [[RTCVideoCapturer alloc] initWithDelegate:videoSource];
     dispatch_source_t timer = dispatch_source_create(
@@ -74,7 +74,13 @@ called = """                            mediaStream:mediaStream];
 #endif
     }
 """
-for old, new in ((before, after), (skipped, called)):
-    assert text.count(old) == 1, "部品の中身が変わったので、書き換えられません"
-    text = text.replace(old, new)
-path.write_text(text)
+name = "flutter_webrtc-*/ios/flutter_webrtc/Sources/flutter_webrtc/FlutterRTCMediaStream.m"
+paths = [path for folder in sys.argv[1:] for path in pathlib.Path(folder).rglob(name)]
+assert paths, "書き換える部品が見つかりません"
+for path in paths:
+    text = path.read_text()
+    for old, new in ((before, after), (skipped, called)):
+        assert text.count(old) == 1, "部品の中身が変わったので、書き換えられません"
+        text = text.replace(old, new)
+    path.write_text(text)
+    print("書き換えました:", path)

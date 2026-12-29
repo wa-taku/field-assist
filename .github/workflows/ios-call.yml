@@ -8,6 +8,10 @@ on:
       - ci/ios-call/**
       - .github/workflows/ios-call.yml
   workflow_dispatch:
+    inputs:
+      scenes:
+        description: 試す場面（watch＝見る側、broadcast＝配信する側、without＝裏で続ける設定を外した比較）
+        default: watch broadcast without
 
 permissions:
   contents: read
@@ -76,8 +80,9 @@ jobs:
           export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
           cd app
           flutter pub get --enforce-lockfile
-          python ../ci/ios-call/camera.py "$(echo ~/.pub-cache/hosted/pub.dev/flutter_webrtc-*)"
+          python ../ci/ios-call/camera.py ~/.pub-cache/hosted/pub.dev build/ios
           flutter build ios --simulator --debug --no-pub 2>&1 | tail -30
+          grep -rqa "simulator camera" build/ios/iphonesimulator/Runner.app || { echo "::error::代わりの映像が、アプリに入っていません"; exit 1; }
           cp -R build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/"
 
       # 通話の試験が失敗しても、次はビルドを省けるようにする
@@ -89,7 +94,9 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: 通話する
-        run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT"
+        env:
+          SCENES: ${{ inputs.scenes || 'broadcast without' }}
+        run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT" "$SCENES"
 
       - name: 記録をログに出す（作っている間だけ）
         if: always()
@@ -98,6 +105,7 @@ jobs:
           shopt -s nullglob
           for f in *-test.log; do echo "##### $f"; tail -c 6000 "$f"; done
           for f in *-app.log; do echo "##### $f"; grep -iE "flutter: |audio|webrtc|livekit|exception|suspend|scenePhase|interrupt" "$f" | grep -vE "User Defaults|CFBundle|BackgroundTask|runningboard" | cut -c1-260 | awk '!seen[substr($0,30)]++' | head -c 12000 || true; done
+          for f in *-app.log; do echo "##### $f（裏で動く許可）"; grep runningboardd "$f" | grep -iE "audio|media|suspend|assertion|xctest|testmanager" | cut -c1-330 | awk '!seen[substr($0,60)]++' | head -60 || true; done
           for f in *.png; do sips -Z 700 -s format jpeg -s formatOptions 45 "$f" --out p.jpg >/dev/null && echo "PICTURE $f $(base64 -i p.jpg)"; done
 
       - name: 記録を残す

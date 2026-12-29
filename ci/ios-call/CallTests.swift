@@ -164,11 +164,16 @@ final class CallTests: XCTestCase {
     }
 
     private func describe(_ title: String) {
-        let labels = app.descendants(matching: .any).allElementsBoundByIndex.map(\.label).filter { !$0.isEmpty }
-        var seen = Set<String>()
-        say("画面（\(title)）: " + labels.filter { seen.insert($0).inserted }.joined(separator: " | ")
+        // 1つずつ読むと、途中で字幕が変わって失敗することがあるので、まとめて写し取る
+        let all = (try? app.snapshot()).map { labels($0) } ?? []
+        var seen: Set<String> = [""]
+        say("画面（\(title)）: " + all.filter { seen.insert($0).inserted }.joined(separator: " | ")
             .replacingOccurrences(of: "\n", with: " "))
         picture(title)
+    }
+
+    private func labels(_ element: any XCUIElementSnapshot) -> [String] {
+        [element.label] + element.children.flatMap { labels($0) }
     }
 
     private var pictures = 0
