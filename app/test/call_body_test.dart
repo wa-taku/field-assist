@@ -15,7 +15,8 @@ import 'package:remote_assist/screens/theme.dart';
 /// 通話画面が、どの状態でも、狭い画面や大きな文字ではみ出さないことを確かめる。
 void main() {
   final states = {
-    '待っている': () => _Call(phase: CallPhase.waiting, talking: false),
+    '待っている': () =>
+        _Call(phase: CallPhase.waiting, talking: false, translation: TranslationStatus.none),
     '話している': _Call.new,
     '見る側': () => _Call(isBroadcaster: false),
     '自分が保留中': () => _Call(isOnHold: true),
@@ -84,6 +85,41 @@ void main() {
       });
     }
   }
+
+  testWidgets('話しても訳されない間は、訳されると書かない', (tester) async {
+    Future<bool> says(TranslationStatus translation, {MicState mic = MicState.open}) async {
+      final call = _Call(translation: translation, mic: mic);
+      addTearDown(call.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const ui.Locale('ja'),
+          localizationsDelegates: Strings.localizationsDelegates,
+          supportedLocales: Strings.supportedLocales,
+          home: Scaffold(
+            body: CallBody(
+              call: call,
+              preview: null,
+              broadcasterName: null,
+              onHangUp: () {},
+              onAsk: (_) {},
+            ),
+          ),
+        ),
+      );
+      return find.byType(MicStatus).evaluate().isNotEmpty;
+    }
+
+    expect(await says(TranslationStatus.on), isTrue);
+    for (final not in const [
+      TranslationStatus.preparing,
+      TranslationStatus.off,
+      TranslationStatus.stopped,
+      TranslationStatus.sameLanguage,
+    ]) {
+      expect(await says(not), isFalse, reason: '$not');
+    }
+    expect(await says(TranslationStatus.off, mic: MicState.muted), isTrue); // 声が届かないこと
+  });
 }
 
 /// 指定した状態のままの通話。
@@ -98,6 +134,7 @@ class _Call extends ChangeNotifier implements CallController {
     this.mic = MicState.open,
     this.shouldSpeakAgain = false,
     this.wasAsked = false,
+    this.translation = TranslationStatus.on,
   });
 
   final bool talking;
@@ -135,7 +172,7 @@ class _Call extends ChangeNotifier implements CallController {
       talking ? DateTime.now().subtract(const Duration(hours: 1, minutes: 23)) : null;
 
   @override
-  TranslationStatus get translation => talking ? TranslationStatus.on : TranslationStatus.none;
+  final TranslationStatus translation;
 
   @override
   bool get isFakeTranslation => true;

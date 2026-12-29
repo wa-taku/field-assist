@@ -1057,7 +1057,8 @@ class _Controls extends StatelessWidget {
       child: Column(
         spacing: 10,
         children: [
-          if (canTranslate &&
+          // 訳されない間は、話すと訳されるとは書かない。マイクを切っていることは、いつも知らせる
+          if ((translation == TranslationStatus.on || mic == MicState.muted) &&
               !call.isOnHold &&
               !call.isPeerOnHold &&
               (!short || !call.pushToTalk || call.shouldSpeakAgain))
