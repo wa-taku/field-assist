@@ -71,6 +71,7 @@ def test_instruction():
     text = assistant.instruction("ja", "maintenance")
     assert "日本語で短く" in text and "electrical panels" in text
     assert "distribution board / 配电柜 = 配電盤" in text
+    assert "日本語に訳して答える" in text and "英語に訳して答える" in assistant.instruction("en", None)
     assert "英語で短く" in assistant.instruction("th", None)
     assert "訳して書く" in assistant.instruction("zh", None)
 
