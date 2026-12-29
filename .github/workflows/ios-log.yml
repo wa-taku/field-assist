@@ -17,20 +17,11 @@ jobs:
           run-id: 52488611336
           github-token: ${{ github.token }}
       - run: |
-          echo "##### worker 15a2e"
-          grep -aE "^2026-12-29 09:28:(3[5-9]|4|5[0-4])" phone-app.log | grep -a "Runner\[30294:15a2e\]" | cut -c12-300 | head -150
-          echo "##### others 35.9-53.9"
-          grep -aE "^2026-12-29 09:28:(3[6-9]|4|5[0-3])" phone-app.log | grep -av "30294:15a2e" | cut -c12-260 | awk '{k=$0; sub(/^[^ ]+ +/,"",k); gsub(/0x[0-9a-f]+|[0-9]+/,"#",k); if (c[k]++ < 2) print}' | head -130
-          echo "##### agent"; tail -5 agent.log | cut -c1-300
-      - run: |
-          pip install --quiet pillow
-          cat > /tmp/pic.py <<'P'
-          import sys, io, base64
-          from PIL import Image
-          for f in sys.argv[1:]:
-              i = Image.open(f).convert("RGB"); i.thumbnail((620, 1350)); b = io.BytesIO(); i.save(b, "JPEG", quality=80)
-              t = base64.b64encode(b.getvalue()).decode()
-              print("PIC", f)
-              for k in range(0, len(t), 4000): print("B64", t[k:k+4000])
-          P
-          python3 /tmp/pic.py phone-5-*.png
+          set +e +o pipefail
+          grep -aE "^2026-12-29 09:28:(3[5-9]|4|5[0-5])" phone-app.log | grep -a "Runner\[" | grep -avE "CFBundle|User Defaults|xctest|useractivity|AXRuntime|UIKit" > /tmp/r.log
+          echo "##### worker after 35.757"
+          grep -a ":15a2e\]" /tmp/r.log | awk '$2>"09:28:35.757"' | cut -c12-300 | head -70
+          echo "##### everyone 35.9-37"
+          awk '$2>"09:28:35.900" && $2<"09:28:53.4"' /tmp/r.log | cut -c12-300 | head -120
+          echo "##### everyone 53.4-54.0"
+          awk '$2>"09:28:53.4" && $2<"09:28:54.1"' /tmp/r.log | cut -c12-300 | head -60
