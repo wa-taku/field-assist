@@ -71,7 +71,7 @@ def describe(frame, turn):
 
 
 async def sign_in(name):
-    http = httpx.AsyncClient(base_url="http://127.0.0.1:8000", trust_env=False)
+    http = httpx.AsyncClient(base_url="http://127.0.0.1:8000", trust_env=False, timeout=60)
     r = await http.post("/v1/sessions", json={"access_code": "dev-code", "name": name})
     r.raise_for_status()
     http.headers["authorization"] = f"Bearer {r.json()['token']}"

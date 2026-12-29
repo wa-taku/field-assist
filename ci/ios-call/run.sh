@@ -3,7 +3,7 @@
 # サーバーと音声装置は、先に用意しておく
 # 使い方: run.sh Runner.app 記録を置くフォルダ [試す場面]
 set -uo pipefail
-app=$1 out=$2 scenes=${3:-camera phone hold headset watch broadcast long}
+app=$1 out=$2 scenes=${3:-camera phone recall hold headset watch broadcast long}
 cd "$(dirname "$0")"
 id=com.example.remoteAssist
 
@@ -26,6 +26,8 @@ scenario() {
   touch "$out/$name.start"
   python peer.py "$role" "$out" >"$out/$name-peer.log" 2>&1 &
   local peer=$!
+  # 見る側の試験は、相手の配信が始まってから動かす。準備の直後は、サーバーの返事が遅い
+  [ "$role" = broadcast ] && for _ in $(seq 60); do grep -q "入った" "$out/$name-peer.log" && break; sleep 1; done
   python -u host.py "$out/$name-steps.log" "$out" >"$out/$name-host.log" 2>&1 &
   local host=$! moved=
   [ "$test" = testHeadset ] && { python -u audio.py "$out" other >>"$out/audio.log" 2>&1 & moved=$!; }
@@ -55,6 +57,7 @@ scenario() {
     awk -v first="${first:-99}" '$1 >= first' "$out/audio.log" | sed 's/^\([0-9:]*\) /\1 [音] /'
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
+  grep -q Traceback "$out/$name-peer.log" && tail -3 "$out/$name-peer.log"
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
     grep -a " F  Runner\[" "$out/$name-app.log" | tail -3 | cut -c1-300
@@ -84,6 +87,7 @@ for scene in $scenes; do
     broadcast) try broadcast testBroadcast watch engine ;; # 配信する側で、ホームに戻る、画面を閉じる
     long) try long testLong broadcast engine ;;            # 画面を閉じたまま5分半
     phone) try phone testPhone watch engine ;;             # 通話中に電話がかかってくる
+    recall) try recall testRecall watch engine ;;          # 裏にいる間に、短い電話がくり返しかかってくる
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き

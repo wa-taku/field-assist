@@ -82,6 +82,26 @@ final class CallTests: XCTestCase {
         describe("戻った後")
     }
 
+    /// 裏にいる間に、短い電話がくり返しかかってくる。毎回、アプリに戻らなくても音声が戻るかを見る。
+    func testRecall() throws {
+        try startBroadcast()
+        XCUIDevice.shared.press(.home)
+        say("★ ホームに戻った")
+        wait(5)
+        for time in 1...8 {
+            signal("call.begin")
+            say("★ \(time)回目の電話がかかってきた（アプリは裏）")
+            wait(7)
+            signal("call.end")
+            say("★ \(time)回目の電話が切れた（アプリは裏のまま）")
+            wait(17)
+        }
+        app.activate()
+        say("★ アプリに戻った")
+        expect(myHold, shown: false)
+        try end()
+    }
+
     private func answerCall(for seconds: Int) {
         signal("call.begin")
         XCUIDevice.shared.press(.home)
