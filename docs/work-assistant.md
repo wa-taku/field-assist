@@ -7,7 +7,7 @@
 | 通話中の支援者 | 通話の画面の「AIに聞く」 | 相手から届いている映像の1枚 |
 | 1人で作業する人（通話は不要） | 最初の画面の「AIに聞く」 | その場で撮る写真 |
 
-**初期設定では使えません。** 本物のAIは、[画像を国外に保存しないもの](#画像をどこで処理するか)を選んでからつなぎます。それまでは、テスト用の答えか、[手元のPCで動かすAI](#手元のpcで無料で試す)で試せます。モデルの正しさは、まだ写真で確かめていません（[確かめる道具](../poc/vision/README.md)）。
+**初期設定では使えません。** 本物のAIは、[Azureの東日本に置くもの](#azureのaiを使う)を第一候補にしています。**実際のAzureでは、まだ動かしていません。** それまでは、テスト用の答えか、[手元のPCで動かすAI](#手元のpcで無料で試す)で試せます。モデルの正しさは、まだ写真で確かめていません（[確かめる道具](../poc/vision/README.md)）。
 
 ## 動き
 
@@ -51,7 +51,8 @@
 | `off`（初期設定） | 使わない | − |
 | `fake` | テスト用の決まった答え | どこにも送らない |
 | `local` | 手元のPCで動かすAI | PCの中だけ |
-| `gemini` | Gemini Hydrogen | Google Cloud（国外） |
+| `azure` | GPT-6 Luna | Azure。処理はアジア太平洋の国のどこか |
+| `gemini` | Gemini Hydrogen | Google Cloud（国外）。国外に残りうるので、顧客の画像には使わない |
 
 ### 会社ごとに有効にする
 
@@ -66,17 +67,17 @@ docker compose exec api python -m api.admin assist-on <組織ID>    # 戻すと�
 
 ## 画像をどこで処理するか
 
-方針は、**処理はできれば国内、難しければ国外でもよい。保存は国外にしない**、です。公式の資料で比べた結果です（2026-12-29時点）。
+方針は、**処理はできれば国内、難しければ国外でもよい。保存は国外にしない**、です。公式の資料で比べた結果です（2026-12-29時点）。**まずAzureで進めます。**
 
 | 候補 | 処理の場所 | 保存 | 判断 |
 |---|---|---|---|
-| AWS Bedrock（Claude Sonnet 5.5、Haiku 5.5） | **東京と大阪だけ**[^aws-jp] | 保存しない設定（`none`）を選べる。児童の性的虐待が疑われる画像だけは例外[^aws-keep] | 方針に最も合う。AWSとの契約が増える |
-| Azure東日本（GPT-5.4 miniなど、Data Zone） | アジア太平洋の国のどこか[^az-region] | 不正利用の疑いで抜き出された分だけ。資源を置いた地域に保存[^az-privacy] | いまの契約で使える。**地域が日本だけを指すか、Microsoftに確認が要る** |
+| AWS Bedrock（Claude Sonnet 5.5、Haiku 5.5） | **東京と大阪だけ**[^aws-jp] | 保存しない設定（`none`）を選べる。児童の性的虐待が疑われる画像だけは例外[^aws-keep] | 処理も国内にできる。AWSとの契約が増えるので、Azureが合わないときに検討する |
+| **Azure東日本（GPT-6 Luna、GPT-6.1 Terra、Data Zone）** | アジア太平洋の国のどこか[^az-region] | 不正利用の疑いで抜き出された分だけ。資源を置いた地域に保存[^az-privacy] | **第一候補。** いまの契約で使える。[Microsoftへの確認](#microsoftに確かめること)が要る |
 | Azure東日本（GPT-4o、GPT-4.1 mini、Standard） | **日本**[^az-region] | 同上 | 2027-04-14に提供が終わる[^az-retire]ので採らない |
 | Google Cloudの東京（Gemini 3.8 Flash） | **東京** | 疑わしい分だけ、選んだ場所に最大90日[^g-abuse] | 専用の容量の購入が要る[^g-tokyo]。使った分だけの支払いは国外（`global`、`us`、`eu`）だけ |
 | Google Cloudの `global`（いま組み込んである `gemini`） | 世界のどこか | 疑わしい分が、国外に残りうる | **方針に合わないので、顧客の画像には使わない** |
 
-- Azureでは、GPT-5.5以降は、送った内容から作ったキャッシュが、処理した国に最大24時間置かれることがあります。GPT-5.4以前は、初期設定ならメモリの中だけです[^az-cache]。
+- Azureでは、送った内容から作ったキャッシュが、処理した国にしばらく残ることがあります。**止められるのはGPT-5.6以降だけ**なので[^az-cache]、それより前のモデル（GPT-5.4 miniなど）は使いません。サーバーは、キャッシュを止め、履歴を保存しない窓口（Chat Completions）を使います。
 - AWSでも、Claude Opus 5.6とClaude Fableは、特別な承認を受けない限り最大30日保存されるので、候補から外しました[^aws-abuse]。
 - Azureで新しいモデルを日本だけで動かすには、専用の容量（Regional Provisioned）の購入が要ります[^az-region]。
 - 答えの正しさは、まだ比べていません。[写真で比べる道具](../poc/vision/README.md)で確かめてから決めます。
@@ -86,10 +87,19 @@ docker compose exec api python -m api.admin assist-on <組織ID>    # 戻すと�
 [^aws-abuse]: [Amazon Bedrock abuse detection（AWS）](https://docs.aws.amazon.com/bedrock/latest/userguide/abuse-detection.html)
 [^az-region]: [Region availability for Foundry Models（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability)
 [^az-privacy]: [Data, privacy, and security（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy)。上の提供地域のページは、地域を「アジア太平洋」のような広い区分で書いている
+[^az-modified]: [Abuse monitoring（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/abuse-monitoring)
 [^az-retire]: [Model retirement schedule（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule)
 [^az-cache]: [Prompt caching（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching)
 [^g-abuse]: [Abuse monitoring（Google Cloud）](https://docs.cloud.google.com/gemini/platform/models/safety/abuse-monitoring)
 [^g-tokyo]: [Gemini 3.8 Flash（Google Cloud）](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash)、[Data residency（Google Cloud）](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/data-residency)
+
+### Microsoftに確かめること
+
+顧客の画像を送る前に、Azureの窓口に次の3つを確かめます。
+
+1. 東日本に置いたFoundryで、不正利用の監視のために保存される入力と出力は、日本の中だけに保存されるか。資料によって、「資源を置いた地域」と「アジア太平洋」の2つの書き方があります。
+2. Data Zone（アジア太平洋）で処理する国はどこか。
+3. 人が確認するための保存をなくす申請（Modified abuse monitoring）ができるか。通れば、この保存もなくなります。対象は、2027年1月15日より前に出たモデルです[^az-modified]。
 
 ## 手元のPCで無料で試す
 
@@ -110,12 +120,36 @@ ASSIST_MODEL=gemma4:e4b
 - つながらないときは、Ollamaがほかからの接続を受けるよう、環境変数 `OLLAMA_HOST=0.0.0.0` を設定してOllamaを起動し直します。同じネットワークのほかの機器からも使えるようになるので、試し終えたら戻します。
 - **手元のAIの答えの正しさは、本番で使うモデルの正しさを示しません。** 画面の動きを確かめるために使います。
 
+## AzureのAIを使う
+
+AIを置くだけなら費用はかからず、質問した分だけかかります。GPT-6 Lunaなら、1回0.1円に届かない見込みです。鍵は作らず、サーバーと、設定した人のIDだけが使えます。
+
+1. **AIを置きます。** `infra/setup/terraform.tfvars` に `azure_ai = true` を加え、サブスクリプションの所有者が `infra/setup` の `terraform apply` を行います（[手順](setup-terraform.md#2-最初の準備1回だけ)の2と同じ操作）。`0 to destroy` であることを確かめて `yes` と入力します。東日本に、GPT-6 LunaとGPT-6.1 Terraの2つが置かれます。
+2. **一時的なトークンを出します。** 手元のPCから試すときに使います。約1時間で切れます。人に見せず、チャットにも貼らないでください。
+
+   ```sh
+   az login
+   az account get-access-token --scope https://ai.azure.com/.default --query accessToken --output tsv
+   ```
+
+3. **正しさを比べます。** [写真で比べる道具](../poc/vision/README.md)で、どちらのモデルを使うかを決めます。
+4. **手元のサーバーで試します。** `server/.env` を次のように直し、`docker compose up --build` で起動し直します。接続先の名前は、`infra/setup` で `terraform output app` を実行すると、`azure_ai_url` に出ます。
+
+   ```sh
+   ASSIST_ENGINE=azure
+   ASSIST_URL=https://（名前）.openai.azure.com/openai/v1
+   ASSIST_TOKEN=（2で出した値）
+   # ASSIST_MODEL=gpt-6.1-terra   # 何も書かなければ gpt-6-luna
+   ```
+
+5. [Azureのサーバーで使う](#azureのサーバーで使う)に進みます。
+
+答えられないときは、`docker compose logs api` に理由の符号が出ます。`401` はトークンの期限切れ、`403` は権限がまだ行き渡っていない（数分待つ）、`404` はモデルの名前違い、`content_filter` はAzureの安全の仕組みに止められたことを表します。
+
 ## Azureのサーバーで使う
 
-いま組み込んである `gemini` の手順です。画像が国外に残りうるので、**顧客の画像には使わず、試すときだけにします。**
-
-1. [本物の翻訳に切り替える手順](setup-terraform.md#4-本物の翻訳に切り替える)で、`google_project` の設定を済ませます。翻訳と同じGoogle Cloudの契約と権限を使うので、鍵の追加は要りません。
-2. `infra/app/settings.auto.tfvars` の `assist_engine` を `"gemini"` にして `main` に入れます。
+1. [AzureのAIを置く手順](#azureのaiを使う)の1と、[Microsoftへの確認](#microsoftに確かめること)を済ませます。
+2. `infra/app/settings.auto.tfvars` の `assist_engine` を `"azure"` にして `main` に入れます。鍵の追加は要りません。
 3. 了承を得た会社を有効にします。
 
    ```sh
@@ -124,3 +158,5 @@ ASSIST_MODEL=gemma4:e4b
    ```
 
 止めるときは `assist_engine` を `"off"` に戻します。1社だけ止めるなら `assist-off` を使います。
+
+Google CloudのGemini（`assist_engine = "gemini"`）でも動きますが、画像が国外に残りうるので、**顧客の画像には使わないでください。** [本物の翻訳に切り替える手順](setup-terraform.md#4-本物の翻訳に切り替える)で `google_project` を設定しておく必要があります。

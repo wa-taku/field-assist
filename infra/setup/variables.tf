@@ -52,3 +52,9 @@ variable "google_project" {
   type        = string
   default     = null
 }
+
+variable "azure_ai" {
+  description = "写真や映像を見て答えるAIを、Azureに置くか"
+  type        = bool
+  default     = false
+}

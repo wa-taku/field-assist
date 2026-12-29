@@ -46,14 +46,19 @@ class Model:
         return (usage.input * self.price_in + usage.output * self.price_out) / 1e6
 
 
-# Gemini 3.8 Flashは、2027年1月からの単価
+# Gemini 3.8 Flashは、2027年1月からの単価。Azureは、世界のどこかで処理するときの単価の1.2倍で見積もる
+# （アジア太平洋の中だけで処理するときの単価は、料金表にまだない。ほかのモデルでは1.2倍）
 MODELS = {m.id: m for m in [
+    Model("gpt-6-luna", "azure", "none", 0.12, 0.60),
+    Model("gpt-6.1-terra", "azure", "none", 1.20, 6.00),
     Model("gemini-4-hydrogen", "gemini", "LOW", 1.50, 7.50),
     Model("gemini-3.8-flash", "gemini", "LOW", 1.50, 7.50),
     Model("gemini-3.5-flash-lite", "gemini", "MINIMAL", 0.30, 2.50),
-    Model("gpt-6-luna", "openai", "none", 0.10, 0.50),
     Model("claude-haiku-5-5", "claude", "low", 0.10, 0.50),
 ]}
+# つなぐのに要る環境変数
+NEEDS = {"azure": ("ASSIST_URL", "ASSIST_TOKEN"), "gemini": ("GOOGLE_CLOUD_PROJECT",),
+         "claude": ("GOOGLE_CLOUD_PROJECT",)}
 
 
 def local_model(name: str) -> Model:
@@ -79,9 +84,9 @@ def make_client(provider: str):
         from openai import AsyncOpenAI
         return AsyncOpenAI(base_url=os.environ.get("LOCAL_LLM_URL", "http://localhost:11434/v1"),
                            api_key="local", max_retries=0, timeout=None)
-    if provider == "openai":
+    if provider == "azure":
         from openai import AsyncOpenAI
-        return AsyncOpenAI()
+        return AsyncOpenAI(base_url=os.environ["ASSIST_URL"], api_key=os.environ["ASSIST_TOKEN"])
     project = os.environ["GOOGLE_CLOUD_PROJECT"]
     if provider == "claude":
         from anthropic import AsyncAnthropicVertex
@@ -113,24 +118,12 @@ async def _gemini(client, model: Model, image: bytes, question: str, usage: Usag
         raise RuntimeError(f"答えが最後まで届きませんでした: {reason}")
 
 
-async def _openai(client, model: Model, image: bytes, question: str, usage: Usage):
-    url = "data:image/jpeg;base64," + base64.b64encode(image).decode()
-    stream = await client.responses.create(
-        model=model.id, instructions=PROMPT, reasoning={"effort": model.effort},
-        max_output_tokens=MAX_OUTPUT, store=False, stream=True,
-        input=[{"role": "user", "content": [
-            {"type": "input_image", "image_url": url, "detail": "high"},
-            {"type": "input_text", "text": question}]}])
-    done = False
-    async for event in stream:
-        if event.type == "response.output_text.delta":
-            yield event.delta
-        elif event.type == "response.completed":
-            done = True
-            usage.input = event.response.usage.input_tokens
-            usage.output = event.response.usage.output_tokens
-    if not done:
-        raise RuntimeError("答えが最後まで届きませんでした")
+async def _azure(client, model: Model, image: bytes, question: str, usage: Usage):
+    """サーバーの AzureModel と同じ頼み方にする。"""
+    async for text in _chat(client, model, image, question, usage, {"detail": "high"},
+                            max_completion_tokens=MAX_OUTPUT, store=False,
+                            extra_body={"prompt_cache_options": {"mode": "explicit"}}):
+        yield text
 
 
 async def _claude(client, model: Model, image: bytes, question: str, usage: Usage):
@@ -150,13 +143,19 @@ async def _claude(client, model: Model, image: bytes, question: str, usage: Usag
 
 
 async def _local(client, model: Model, image: bytes, question: str, usage: Usage):
+    async for text in _chat(client, model, image, question, usage, {}, max_tokens=MAX_OUTPUT):
+        yield text
+
+
+async def _chat(client, model: Model, image: bytes, question: str, usage: Usage, detail: dict,
+                **options):
     url = "data:image/jpeg;base64," + base64.b64encode(image).decode()
     stream = await client.chat.completions.create(
-        model=model.id, reasoning_effort=model.effort, max_tokens=MAX_OUTPUT,
-        stream=True, stream_options={"include_usage": True},
+        model=model.id, reasoning_effort=model.effort, stream=True,
+        stream_options={"include_usage": True}, **options,
         messages=[{"role": "system", "content": PROMPT},
                   {"role": "user", "content": [
-                      {"type": "image_url", "image_url": {"url": url}},
+                      {"type": "image_url", "image_url": {"url": url, **detail}},
                       {"type": "text", "text": question}]}])
     reason = None
     async for chunk in stream:
@@ -171,7 +170,7 @@ async def _local(client, model: Model, image: bytes, question: str, usage: Usage
 
 
 ASK: dict[str, Callable[..., AsyncIterator[str]]] = {
-    "gemini": _gemini, "openai": _openai, "claude": _claude, "local": _local}
+    "gemini": _gemini, "azure": _azure, "claude": _claude, "local": _local}
 
 
 async def ask(client, model: Model, image: bytes, question: str) -> Outcome:

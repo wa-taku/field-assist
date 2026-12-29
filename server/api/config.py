@@ -1,6 +1,6 @@
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -56,15 +56,20 @@ def summary_config(env: Mapping[str, str]) -> SummaryConfig | None:
                          location=get("SUMMARY_LOCATION") or SummaryConfig.location)
 
 
+AZURE_MODEL = "gpt-6-luna"  # infra/setup/azure_ai.tf が置くモデルの名前
+
+
 @dataclass(frozen=True)
 class AssistConfig:
     """映像の1枚についての質問に答えるモデル。"""
 
-    engine: str = "fake"            # fake、gemini、local のどれか
+    engine: str = "fake"            # fake、azure、gemini、local のどれか
     project: str = ""               # Google Cloudのプロジェクト
     model: str = "gemini-4-hydrogen"
     location: str = "global"
-    url: str = ""                   # local のときの、OpenAI互換の窓口（http://localhost:11434/v1 など）
+    url: str = ""                   # azure と local のときの、OpenAI互換の窓口
+    client_id: str = ""             # azure につなぐ、サーバーのID
+    token: str = field(default="", repr=False)  # 手元のPCからazureを試すときの、一時的なトークン
     questions_per_call: int = 30    # 1回の通話で聞ける回数
     questions_per_day: int = 100    # 通話をせずに、1人が1日に聞ける回数
 
@@ -72,18 +77,26 @@ class AssistConfig:
 def assist_config(env: Mapping[str, str]) -> AssistConfig | None:
     get = lambda name: env.get(name, "").strip()
     engine = get("ASSIST_ENGINE") or "off"
-    if engine not in ("off", "fake", "gemini", "local"):
-        raise RuntimeError("ASSIST_ENGINE には off、fake、gemini、local のどれかを設定してください")
+    if engine not in ("off", "fake", "azure", "gemini", "local"):
+        raise RuntimeError(
+            "ASSIST_ENGINE には off、fake、azure、gemini、local のどれかを設定してください")
     if engine == "off":
         return None
     if engine == "gemini" and not get("GOOGLE_CLOUD_PROJECT"):
         raise RuntimeError("Geminiを使うには GOOGLE_CLOUD_PROJECT が必要です")
+    if engine == "azure":
+        if not get("ASSIST_URL").startswith("https://"):
+            raise RuntimeError("AzureのAIを使うには、https:// で始まる ASSIST_URL が必要です")
+        if not (get("AZURE_CLIENT_ID") or get("ASSIST_TOKEN")):
+            raise RuntimeError("AzureのAIを使うには AZURE_CLIENT_ID か ASSIST_TOKEN が必要です")
     if engine == "local" and not (get("ASSIST_URL") and get("ASSIST_MODEL")):
         raise RuntimeError("ローカルLLMを使うには ASSIST_URL と ASSIST_MODEL が必要です")
     return AssistConfig(engine=engine, project=get("GOOGLE_CLOUD_PROJECT"),
-                        model=get("ASSIST_MODEL") or AssistConfig.model,
+                        model=get("ASSIST_MODEL") or (
+                            AZURE_MODEL if engine == "azure" else AssistConfig.model),
                         location=get("ASSIST_LOCATION") or AssistConfig.location,
-                        url=get("ASSIST_URL").rstrip("/"))
+                        url=get("ASSIST_URL").rstrip("/"), client_id=get("AZURE_CLIENT_ID"),
+                        token=get("ASSIST_TOKEN"))
 
 
 @dataclass(frozen=True)

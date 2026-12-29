@@ -17,6 +17,9 @@ mock_provider "azurerm" {
       login_server = "assist.azurecr.io"
     }
   }
+  mock_resource "azurerm_cognitive_account" {
+    defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.CognitiveServices/accounts/assist" }
+  }
   mock_resource "azurerm_key_vault" {
     defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.KeyVault/vaults/assist" }
   }
@@ -132,6 +135,35 @@ run "google_trusts_only_the_server" {
   assert {
     condition     = google_service_account_iam_member.azure[0].member == "principal://iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/azure/subject/44444444-4444-4444-4444-444444444444"
     error_message = "許可する相手の書き方が違います"
+  }
+}
+
+run "azure_ai_is_optional" {
+  assert {
+    condition     = output.app.azure_ai_url == null && length(azurerm_cognitive_account.ai) == 0 && length(azurerm_role_assignment.ai) == 0
+    error_message = "azure_ai を指定しないときに、AIを置こうとしています"
+  }
+}
+
+run "azure_ai_stays_in_asia_pacific_without_keys" {
+  variables {
+    azure_ai = true
+  }
+  assert {
+    condition     = azurerm_cognitive_account.ai[0].location == "japaneast" && !azurerm_cognitive_account.ai[0].local_auth_enabled
+    error_message = "AIを東日本の外に置くか、鍵で使えるようにしています"
+  }
+  assert {
+    condition     = length(azurerm_cognitive_deployment.ai) == 2 && alltrue([for d in azurerm_cognitive_deployment.ai : d.sku[0].name == "DataZoneStandard"])
+    error_message = "画像をアジア太平洋の外で処理する設定になっています"
+  }
+  assert {
+    condition     = toset([for r in azurerm_role_assignment.ai : r.role_definition_name]) == toset(["Cognitive Services OpenAI User"])
+    error_message = "AIに質問する以外の権限を与えています"
+  }
+  assert {
+    condition     = startswith(output.app.azure_ai_url, "https://assist-") && endswith(output.app.azure_ai_url, ".openai.azure.com/openai/v1")
+    error_message = "サーバーに渡す接続先が違います"
   }
 }
 

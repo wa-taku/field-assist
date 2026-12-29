@@ -78,7 +78,12 @@ def test_instruction():
 def test_settings():
     assert assist_config({}) is None and assist_config({"ASSIST_ENGINE": "off"}) is None
     assert assist_config({"ASSIST_ENGINE": "fake"}).engine == "fake"
-    for bad in ({"ASSIST_ENGINE": "x"}, {"ASSIST_ENGINE": "gemini"}, {"ASSIST_ENGINE": "local"}):
+    azure = {"ASSIST_ENGINE": "azure", "ASSIST_URL": "https://x.openai.azure.com/openai/v1/"}
+    config = assist_config(azure | {"ASSIST_TOKEN": "t-1"})
+    assert (config.model, config.url) == ("gpt-6-luna", "https://x.openai.azure.com/openai/v1")
+    assert "t-1" not in repr(config)
+    for bad in ({"ASSIST_ENGINE": "x"}, {"ASSIST_ENGINE": "gemini"}, {"ASSIST_ENGINE": "local"},
+                azure, azure | {"ASSIST_URL": "http://x", "ASSIST_TOKEN": "t-1"}):
         with pytest.raises(RuntimeError):
             assist_config(bad)
 
@@ -106,6 +111,60 @@ async def test_local_model(reason):
     assert result[:2] == [{"text": "20"}, {"text": "0V"}]
     assert result[-1] == ({"done": True} if reason == "stop" else {"error": "assist_failed"})
     assert sent["messages"][1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg")
+
+
+async def azure(monkeypatch, reply):
+    """Azureの代わりに reply が答える。トークンは、サーバーのIDでもらう。"""
+    seen = []
+
+    async def token(request):
+        seen.append(dict(request.query))
+        return web.json_response({"access_token": "t-1"})
+
+    async def answer(request):
+        seen.append((request.headers["authorization"], await request.json()))
+        return reply()
+
+    app = web.Application()
+    app.router.add_get("/token", token)
+    app.router.add_post("/openai/v1/chat/completions", answer)
+    async with test_utils.TestServer(app) as server:
+        monkeypatch.setenv("IDENTITY_ENDPOINT", str(server.make_url("/token")))
+        monkeypatch.setenv("IDENTITY_HEADER", "h-1")
+        config = AssistConfig(engine="azure", model="gpt-6-luna", client_id="client-1",
+                              url=str(server.make_url("/openai/v1")))
+        return await collect(assistant.Assistant(config)), seen
+
+
+@pytest.mark.parametrize("reason", ["stop", "length", "content_filter"])
+async def test_azure(monkeypatch, reason):
+    events = ({"choices": [], "prompt_filter_results": []},
+              {"choices": [{"delta": {"content": "200V"}, "finish_reason": None}]},
+              {"choices": [{"delta": {}, "finish_reason": reason}]})
+    result, (identity, (authorization, body)) = await azure(monkeypatch, lambda: web.Response(
+        text="".join(f"data: {json.dumps(e)}\n\n" for e in events) + "data: [DONE]\n\n"))
+    assert result == [{"text": "200V"},
+                      {"done": True} if reason == "stop" else {"error": "assist_failed"}]
+    assert (identity["resource"], identity["client_id"]) == ("https://ai.azure.com", "client-1")
+    assert (authorization, body["model"]) == ("Bearer t-1", "gpt-6-luna")
+    image = body["messages"][1]["content"][0]["image_url"]
+    assert image["detail"] == "high" and image["url"].startswith("data:image/jpeg")
+
+
+async def test_azure_is_asked_to_keep_nothing(monkeypatch):
+    _, (_, (_, body)) = await azure(monkeypatch, lambda: web.Response(text=""))
+    assert body["store"] is False
+    assert body["prompt_cache_options"] == {"mode": "explicit"}
+    assert "prompt_cache_breakpoint" not in json.dumps(body["messages"])
+
+
+async def test_azure_refusal_is_logged_without_the_question(monkeypatch, caplog):
+    for code, logged in (("content_filter", "Azure answered 400 content_filter"),
+                         ("型番は？", "Azure answered 400 (")):
+        result, _ = await azure(monkeypatch, lambda: web.json_response(
+            {"error": {"code": code, "message": "型番は？"}}, status=400))
+        assert result == [{"error": "assist_failed"}]
+        assert logged in caplog.text and "型番" not in caplog.text
 
 
 @pytest.mark.parametrize("reason", ["STOP", "MAX_TOKENS"])

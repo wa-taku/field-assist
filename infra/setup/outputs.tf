@@ -37,5 +37,6 @@ output "app" {
       provider        = google_iam_workload_identity_pool_provider.azure[0].name
       audience        = azuread_application_identifier_uri.google[0].identifier_uri
     }
+    azure_ai_url = var.azure_ai ? "https://${azurerm_cognitive_account.ai[0].custom_subdomain_name}.openai.azure.com/openai/v1" : null
   }
 }

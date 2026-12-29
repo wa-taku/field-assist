@@ -7,6 +7,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ import aiohttp
 from agent.glossary import GLOSSARY, Glossary, load_scenes
 from agent.google_federation import configure
 
+from . import azure_identity
 from .config import AssistConfig
 
 log = logging.getLogger("assistant")
@@ -25,6 +27,8 @@ log = logging.getLogger("assistant")
 MAX_IMAGE_BYTES = 1_500_000  # アプリは、長い辺が1280ピクセルのJPEG（約300KB）を送る
 MAX_OUTPUT_TOKENS = 4000     # 考える分を含む
 FIRST_SECONDS, REST_SECONDS = 15, 15  # 答え始めるまでと、そこから答え終わるまで
+NO_TIMEOUT = aiohttp.ClientTimeout(total=None)  # 待つ時間は Assistant が決める
+AZURE_AI = "https://ai.azure.com"
 LOCAL_SECONDS = 300          # 手元のPCのCPUだけで動かすと、答え始めるまでに時間がかかる
 
 # 答えを書く言語。ほかの言語を話す人には、英語で答える
@@ -129,6 +133,32 @@ class GeminiModel:
             await self._client.aio.aclose()
 
 
+class AzureModel:
+    """Azureの東日本に置いたモデル。どの国で処理するかは、置くときの種類（SKU）で決まる。
+
+    国外に残さないために、履歴を保存しない窓口（Chat Completions）を使い、キャッシュも止める。
+    キャッシュを止める指定ができない古いモデル（GPT-5.5以前）では、質問が400で断られる。
+    """
+
+    def __init__(self, config: AssistConfig) -> None:
+        self.name, self._config = config.model, config
+
+    async def answer(self, question: Question) -> AsyncIterator[str]:
+        body = {
+            "model": self.name, "messages": _messages(question, detail="high"),
+            "reasoning_effort": "none", "max_completion_tokens": MAX_OUTPUT_TOKENS,
+            "prompt_cache_options": {"mode": "explicit"}, "store": False, "stream": True}
+        async with aiohttp.ClientSession(timeout=NO_TIMEOUT) as http:
+            token = self._config.token or await azure_identity.token(
+                http, AZURE_AI, self._config.client_id)
+            async for text in _stream(http, "Azure", f"{self._config.url}/chat/completions", body,
+                                      {"authorization": f"Bearer {token}"}):
+                yield text
+
+    async def aclose(self) -> None:
+        pass
+
+
 class LocalModel:
     """手元で動かすLLM。OllamaやLlama.cppのサーバーなど、OpenAI互換の窓口につなぐ。
 
@@ -139,36 +169,54 @@ class LocalModel:
         self.name, self._url = config.model, f"{config.url}/chat/completions"
 
     async def answer(self, question: Question) -> AsyncIterator[str]:
-        url = "data:image/jpeg;base64," + base64.b64encode(question.image).decode()
-        body = {
-            "model": self.name, "reasoning_effort": "none", "max_tokens": MAX_OUTPUT_TOKENS,
-            "stream": True,
-            "messages": [{"role": "system", "content": question.instruction},
-                         {"role": "user", "content": [
-                             {"type": "image_url", "image_url": {"url": url}},
-                             {"type": "text", "text": question.text}]}]}
-        reason = None
-        async with (aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None)) as http,
-                    http.post(self._url, json=body) as r):
-            if r.status != 200:
-                raise AssistError(f"the local model answered {r.status}")
-            async for line in r.content:
-                data = line.decode().removeprefix("data:").strip()
-                if not data.startswith("{"):
-                    continue
-                for choice in json.loads(data).get("choices", []):
-                    reason = choice.get("finish_reason") or reason
-                    if text := choice["delta"].get("content"):
-                        yield text
-        if reason != "stop":
-            raise AssistError(f"the local model stopped: {reason}")
+        body = {"model": self.name, "messages": _messages(question), "reasoning_effort": "none",
+                "max_tokens": MAX_OUTPUT_TOKENS, "stream": True}
+        async with aiohttp.ClientSession(timeout=NO_TIMEOUT) as http:
+            async for text in _stream(http, "the local model", self._url, body):
+                yield text
 
     async def aclose(self) -> None:
         pass
 
 
+def _messages(question: Question, **image: str) -> list[dict]:
+    url = "data:image/jpeg;base64," + base64.b64encode(question.image).decode()
+    return [{"role": "system", "content": question.instruction},
+            {"role": "user", "content": [
+                {"type": "image_url", "image_url": {"url": url, **image}},
+                {"type": "text", "text": question.text}]}]
+
+
+async def _stream(http: aiohttp.ClientSession, who: str, url: str, body: dict,
+                  headers: dict | None = None) -> AsyncIterator[str]:
+    """OpenAI互換の窓口に聞き、答えをできた分から返す。"""
+    reason = None
+    async with http.post(url, json=body, headers=headers) as r:
+        if r.status != 200:
+            raise AssistError(f"{who} answered {r.status} {_error_code(await r.text())}".rstrip())
+        async for line in r.content:
+            data = line.decode().removeprefix("data:").strip()
+            if not data.startswith("{"):
+                continue
+            for choice in json.loads(data).get("choices", []):
+                reason = choice.get("finish_reason") or reason
+                if text := choice.get("delta", {}).get("content"):
+                    yield text
+    if reason != "stop":
+        raise AssistError(f"{who} stopped: {reason}")
+
+
+def _error_code(body: str) -> str:
+    """断られた理由の符号だけを取り出す。説明の文には、質問の内容が入りうる。"""
+    try:
+        code = json.loads(body)["error"]["code"]
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return code if isinstance(code, str) and re.fullmatch(r"\w{1,60}", code) else ""
+
+
 def create_model(config: AssistConfig) -> Model:
-    return {"fake": lambda _: FakeModel(), "gemini": GeminiModel,
+    return {"fake": lambda _: FakeModel(), "azure": AzureModel, "gemini": GeminiModel,
             "local": LocalModel}[config.engine](config)
 
 

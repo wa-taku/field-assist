@@ -1,13 +1,16 @@
 """モデルに接続せずに確認できるテスト: python -m unittest"""
 
+import argparse
 import asyncio
 import contextlib
 import csv
 import io
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import httpx2
 from google import genai
@@ -71,31 +74,12 @@ def sse(*events) -> httpx2.Response:
 class Engines(unittest.TestCase):
     """SDKは本物を使い、通信だけを差し替える。"""
 
-    def test_openai(self):
-        sent = {}
-
-        def reply(request):
-            sent.update(json.loads(request.content))
-            return sse({"type": "response.output_text.delta", "delta": "200V"},
-                       {"type": "response.completed", "response": {
-                           "usage": {"input_tokens": 1000, "output_tokens": 20}}})
-
-        async def go():
-            http = httpx2.AsyncClient(transport=httpx2.MockTransport(reply))
-            client = AsyncOpenAI(api_key="x", http_client=http)
-            return await engines.ask(client, engines.MODELS["gpt-6-luna"], b"jpeg", "電圧は？")
-
-        o = asyncio.run(go())
-        self.assertEqual((o.text, o.usage.input, o.usage.output), ("200V", 1000, 20))
-        self.assertIs(sent["store"], False)
-        self.assertEqual(sent["reasoning"], {"effort": "none"})
-        self.assertTrue(sent["input"][0]["content"][0]["image_url"].startswith("data:image/jpeg"))
-
-    def local(self, finish_reason):
+    def chat(self, model, finish_reason):
         self.sent = {}
 
         def reply(request):
-            self.sent.update(json.loads(request.content), path=request.url.path)
+            self.sent.update(json.loads(request.content), path=request.url.path,
+                             authorization=request.headers["authorization"])
             chunk = {"id": "c", "object": "chat.completion.chunk", "created": 0, "model": "x"}
             events = [
                 chunk | {"choices": [{"index": 0, "delta": {"content": "200V"},
@@ -110,17 +94,26 @@ class Engines(unittest.TestCase):
         async def go():
             http = httpx2.AsyncClient(transport=httpx2.MockTransport(reply))
             client = AsyncOpenAI(base_url="http://x/v1", api_key="x", http_client=http)
-            return await engines.ask(client, engines.local_model("gemma4:e4b"), b"j", "電圧は？")
+            return await engines.ask(client, model, b"j", "電圧は？")
 
         return asyncio.run(go())
 
+    def test_azure(self):
+        o = self.chat(engines.MODELS["gpt-6-luna"], "stop")
+        self.assertEqual((o.text, o.usage.input, o.usage.output), ("200V", 1000, 9))
+        self.assertEqual((self.sent["model"], self.sent["reasoning_effort"], self.sent["store"],
+                          self.sent["prompt_cache_options"], self.sent["authorization"]),
+                         ("gpt-6-luna", "none", False, {"mode": "explicit"}, "Bearer x"))
+        self.assertEqual(self.sent["messages"][1]["content"][0]["image_url"]["detail"], "high")
+
     def test_local(self):
-        o = self.local("stop")
+        local = engines.local_model("gemma4:e4b")
+        o = self.chat(local, "stop")
         self.assertEqual((o.text, o.usage.input, o.usage.output), ("200V", 1000, 9))
         self.assertEqual((self.sent["path"], self.sent["model"], self.sent["reasoning_effort"]),
                          ("/v1/chat/completions", "gemma4:e4b", "none"))
         with self.assertRaises(RuntimeError):
-            self.local("length")
+            self.chat(local, "length")
 
     def claude(self, stop_reason):
         from anthropic import AsyncAnthropic
@@ -219,6 +212,19 @@ class Run(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return asyncio.run(run.run_all({model.provider: None}, [model], self.ITEMS, repeat,
                                            self.dir, self.out))
+
+    def test_models_without_settings_are_skipped(self):
+        def chosen(names=None, **env):
+            with mock.patch.dict(os.environ, env, clear=True), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                return [m.id for m in run.paid_models(argparse.ArgumentParser(), names)]
+
+        azure = {"ASSIST_URL": "https://x", "ASSIST_TOKEN": "t"}
+        self.assertEqual(chosen(**azure), ["gpt-6-luna", "gpt-6.1-terra"])
+        self.assertEqual(chosen("gpt-6-luna", **azure), ["gpt-6-luna"])
+        for names in (None, "gemini-4-hydrogen"):
+            with self.assertRaises(SystemExit):
+                chosen(names)
 
     def test_local_model_never_passes(self):
         self.go(model=engines.local_model("gemma4:e4b"))

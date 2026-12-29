@@ -58,6 +58,7 @@ services:
       ASSIST_ENGINE: ${ASSIST_ENGINE:-off}
       ASSIST_MODEL: ${ASSIST_MODEL:-}
       ASSIST_URL: ${ASSIST_URL:-}
+      ASSIST_TOKEN: ${ASSIST_TOKEN:-}
       GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-}
       MAX_SUPPORTERS: ${MAX_SUPPORTERS:-1}
       # 同時に翻訳できる通話の数。Geminiの同時接続の上限（最初は20本）を、1組の6本で割った数
