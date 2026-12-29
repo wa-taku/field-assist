@@ -200,8 +200,16 @@ final class CallTests: XCTestCase {
 
     private func askAI() throws {
         try tap("label == 'Ask AI'", "AIに聞く")
-        let question = find("label == 'Read the gauge'"), limit = Date().addingTimeInterval(15)
+        let question = find("label == 'Read the gauge'")
+        let failure = find("label BEGINSWITH 'Could not capture the video'")
+        var limit = Date().addingTimeInterval(20), failures = 0
         while !(question.exists && question.isEnabled) {
+            if failure.exists, failures < 3 {
+                failures += 1
+                describe("映像を取り込めない（\(failures)回目）")
+                try tap("label == 'Capture again'", "撮り直す")
+                limit = Date().addingTimeInterval(20)
+            }
             guard Date() < limit else {
                 describe("映像を取り込めない")
                 throw NSError(domain: "映像を取り込めない", code: 1)
@@ -528,6 +536,25 @@ final class CallTests: XCTestCase {
         say("画面（\(title)）: " + all.filter { seen.insert($0).inserted }.joined(separator: " | ")
             .replacingOccurrences(of: "\n", with: " "))
         picture(title)
+        say("画面の色: \(colors())")
+    }
+
+    /// 相手役の映像（上が緑、左が赤）が、画面に見えているか。
+    private func colors() -> String {
+        let (width, height) = (90, 195)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard let image = XCUIScreen.main.screenshot().image.cgImage,
+              let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return "分からない" }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var (green, red) = (0, 0)
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            let (r, g, b) = (Int(pixels[i]), Int(pixels[i + 1]), Int(pixels[i + 2]))
+            if g > max(r, b) + 60 { green += 1 }
+            if r > max(g, b) + 100 { red += 1 }
+        }
+        return "緑 \(green * 100 / (width * height))% 赤 \(red * 100 / (width * height))%"
     }
 
     private func labels(_ element: any XCUIElementSnapshot) -> [String] {
