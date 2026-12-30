@@ -203,8 +203,8 @@ async def test_azure_is_sent_safe_text(monkeypatch):
 
 # ---- API ----
 
-async def speak(person, sound=SOUND, **body):
-    return await person.post("/v1/questions/voice", sound=base64.b64encode(sound).decode(),
+async def speak(person, sound=SOUND, path="voice", **body):
+    return await person.post(f"/v1/questions/{path}", sound=base64.b64encode(sound).decode(),
                              **{"language": "ja"} | body)
 
 
@@ -237,13 +237,56 @@ async def test_asking_by_voice(world):  # noqa: F811
     assert (r.status_code, r.json()["detail"]) == (409, "voice_language")
     assert (await world.client.post("/v1/questions/voice", json={})).status_code == 401
 
-    # 言い直しは、質問の回数とは別に、2倍まで
+    # 聞き取りは、質問の回数とは別に、5倍まで
     engine.error = voice.VoiceError("Azure answered 500")
     r = await speak(person)
     assert (r.status_code, r.json()["detail"]) == (503, "voice_failed")
     engine.error = None
-    assert [(await speak(person)).status_code for _ in range(3)] == [200, 200, 429]
+    assert [(await speak(person)).status_code for _ in range(9)] == [200] * 8 + [429]
+    assert (await speak(person, path="spoken")).status_code == 429
     assert (await ask_alone(person)).status_code == 200
+
+
+@needs_database
+@on
+async def test_asking_hands_free(world):  # noqa: F811
+    person = await world.user("作業者")
+    engine = world.app.state.voice._engine = Engine("この看板を訳して")
+    model = world.app.state.assistant._model = Model("PHOTO")
+    before = [{"question": "これは？", "answer": "弁です。"}]
+
+    async def say(**body):
+        r = await speak(person, path="spoken", aloud=True, before=before, **body)
+        assert r.status_code == 200
+        return lines(r.text)
+
+    assert await say() == [{"heard": "この看板を訳して"}, {"photo": True}, {"done": True}]
+    asked = model.asked[0]
+    assert (asked.image, asked.text, asked.before) == (
+        None, "この看板を訳して", (("これは？", "弁です。"),))
+    assert "PHOTO" in asked.instruction and not engine.said
+
+    model.parts = ["IGNORE"]
+    assert await say() == [{"heard": "この看板を訳して"}, {"ignored": True}, {"done": True}]
+
+    model.parts = ["弁の一種です。"]
+    result = await say()
+    assert [next(iter(r)) for r in result] == ["heard", "text", "sound", "done"]
+
+    engine.heard = "。"  # 雑音だけなら、AIに聞かない
+    assert await say() == [{"heard": ""}, {"ignored": True}, {"done": True}]
+    assert len(model.asked) == 3
+
+    # 写真を添えた質問にも、それまでのやり取りを付けられる
+    assert (await ask_alone(person, before=before)).status_code == 200
+    assert (await ask_alone(person, before=before * 4)).status_code == 422
+    assert model.asked[-1].before and model.asked[-1].image
+    # 聞き取っただけでは、質問の回数に数えない
+    assert [(await ask_alone(person)).status_code for _ in range(2)] == [200, 429]
+
+    engine.error = voice.VoiceError("x")
+    r = await speak(person, path="spoken")
+    assert (r.status_code, r.json()["detail"]) == (503, "voice_failed")
 
 
 @needs_database
@@ -264,5 +307,6 @@ async def test_the_answer_is_read_aloud_only_when_asked(world):  # noqa: F811
 async def test_only_thirty_seconds_are_accepted(world):  # noqa: F811
     person = await world.user("作業者")
     longest = b"\x00\x20" * (voice.MAX_SOUND_BYTES // 2)
-    assert (await speak(person, longest)).status_code == 200
-    assert (await speak(person, longest + b"\x00\x20" * 10)).status_code == 422
+    for path in ("voice", "spoken"):
+        assert (await speak(person, longest, path)).status_code == 200
+        assert (await speak(person, longest + b"\x00\x20" * 10, path)).status_code == 422

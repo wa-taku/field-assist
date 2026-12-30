@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -8,7 +9,7 @@ import '../core/api_client.dart';
 import '../core/settings.dart';
 import '../devices/devices.dart';
 import '../l10n/strings.dart';
-import 'errors.dart';
+import 'answer_card.dart';
 
 /// 声で質問し、答えを声で聞くための部品。
 class AskVoice {
@@ -63,7 +64,10 @@ class VoiceBar extends StatefulWidget {
 }
 
 class _VoiceBarState extends State<VoiceBar> {
+  static final _maxBytes = voiceRate * 2 * voiceLimit.inSeconds;
+
   final _level = ValueNotifier(0.0);
+  final _sound = BytesBuilder(copy: false);
   _Stage _stage = _Stage.idle;
   String? _problem;
   Timer? _limit;
@@ -83,7 +87,7 @@ class _VoiceBarState extends State<VoiceBar> {
     _turn++;
     _lifecycle.dispose();
     _limit?.cancel();
-    unawaited(widget.voice.input.cancel());
+    unawaited(widget.voice.input.close());
     _level.dispose();
     super.dispose();
   }
@@ -101,17 +105,20 @@ class _VoiceBarState extends State<VoiceBar> {
     final turn = ++_turn, input = widget.voice.input, strings = Strings.of(context);
     widget.onStart();
     _level.value = 0;
+    _sound.clear();
     _go(_Stage.opening);
     try {
-      await input.start((level) {
-        if (turn == _turn) _level.value = level;
+      await input.open((pcm) {
+        if (turn != _turn) return;
+        _level.value = loudness(pcm);
+        if (_sound.length < _maxBytes) _sound.add(pcm);
       });
     } on Object catch (error) {
       debugPrint('could not open the mic: $error');
       if (turn == _turn) _go(_Stage.idle, strings.micUnavailable);
       return;
     }
-    if (turn != _turn) return input.cancel();
+    if (turn != _turn) return input.close();
     unawaited(HapticFeedback.mediumImpact());
     _limit = Timer(voiceLimit, _finish);
     _go(_Stage.listening);
@@ -123,8 +130,10 @@ class _VoiceBarState extends State<VoiceBar> {
     _go(_Stage.hearing);
     unawaited(HapticFeedback.mediumImpact());
     try {
-      final sound = await widget.voice.input.stop();
+      await widget.voice.input.close();
       if (turn != _turn) return;
+      final all = _sound.takeBytes();
+      final sound = Uint8List.sublistView(all, 0, min(all.length, _maxBytes));
       final text = sound.isEmpty ? '' : await widget.voice.hear(sound);
       if (turn != _turn) return;
       _go(_Stage.idle, text.isEmpty ? strings.notHeard : null);
@@ -132,11 +141,7 @@ class _VoiceBarState extends State<VoiceBar> {
     } on Object catch (error) {
       if (turn != _turn) return;
       _go(_Stage.idle, switch (error) {
-        ApiException(code: 'assist_limit') => strings.askLimitAlone,
-        ApiException(code: 'assist_unavailable') => strings.askUnavailable,
-        ApiException(code: 'voice_language') => strings.voiceLanguageUnsupported,
-        ApiException(code: 'voice_failed') => strings.hearingFailed,
-        final ApiException other => errorMessage(strings, other),
+        ApiException() => askErrorMessage(strings, error, alone: true),
         _ => strings.hearingFailed,
       });
     }
@@ -146,7 +151,8 @@ class _VoiceBarState extends State<VoiceBar> {
     if (_stage == _Stage.idle) return;
     _turn++;
     _limit?.cancel();
-    unawaited(widget.voice.input.cancel());
+    unawaited(widget.voice.input.close());
+    _sound.clear();
     _go(_Stage.idle);
   }
 

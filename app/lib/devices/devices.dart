@@ -4,6 +4,7 @@
 /// 外部機器に対応するときは、機器ごとの実装を追加して [CallDevices] に渡す。
 library;
 
+import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -74,16 +75,26 @@ abstract interface class AudioOutput {
 const voiceRate = 16000;
 const voiceLimit = Duration(seconds: 30);
 
-/// 声の質問を録る入り口。通話をせずにAIに聞くときに使う。
+/// 声の質問を聞き取るマイク。通話をせずにAIに聞くときに使う。
 abstract interface class VoiceInput {
-  /// 録り始める。実際に音が届き始めてから終わる。[onLevel] には、声の大きさを0〜1で知らせる。
-  Future<void> start(void Function(double level) onLevel);
+  /// マイクを開き、届いた音を [onSound] に [voiceRate] のPCMで渡し続ける。
+  /// 実際に音が届き始めてから終わる。使用許可が要る機器では、先に求める。
+  Future<void> open(void Function(Uint8List pcm) onSound);
 
-  /// 録り終えて、[voiceRate] のPCMを返す。長くても [voiceLimit] まで。
-  Future<Uint8List> stop();
+  /// マイクを放す。開いていなければ何もしない。開くのを待っている途中なら、やめる。
+  Future<void> close();
+}
 
-  /// 録った音を捨てて、マイクを放す。録っていなければ何もしない。
-  Future<void> cancel();
+/// 音の大きさ。普通の話し声で半分くらいになるよう、-60〜0dBを0〜1にする。
+double loudness(Uint8List pcm) {
+  final data = ByteData.sublistView(pcm);
+  var sum = 0.0;
+  for (var i = 0; i + 1 < pcm.length; i += 2) {
+    final sample = data.getInt16(i, Endian.little) / 32768;
+    sum += sample * sample;
+  }
+  if (sum == 0) return 0;
+  return (1 + 10 * log(sum / (pcm.length ~/ 2)) / ln10 / 60).clamp(0, 1);
 }
 
 /// 答えの読み上げを鳴らす出口。

@@ -100,9 +100,19 @@ class Me {
   final bool voice;
 }
 
+/// 1つの質問と、その答え。
+typedef Turn = ({String question, String answer});
+
 /// AIの答えの一部。
 class AnswerPart {
-  const AnswerPart({this.text = '', this.sound, this.silent = false});
+  const AnswerPart({
+    this.text = '',
+    this.sound,
+    this.silent = false,
+    this.heard,
+    this.needsPhoto = false,
+    this.ignored = false,
+  });
 
   final String text;
 
@@ -111,6 +121,15 @@ class AnswerPart {
 
   /// 声を作れなかった。この後は、文字だけが届く。
   final bool silent;
+
+  /// 声から聞き取った文。何も聞き取れなければ空。[ApiClient.askHandsFree] の最初にだけ届く。
+  final String? heard;
+
+  /// 答えるには写真が要る。撮って [ApiClient.askAlone] で聞き直す。
+  final bool needsPhoto;
+
+  /// AIへの質問ではなかった。答えは届かない。
+  final bool ignored;
 }
 
 /// 録画と字幕を残すか、終了から何日残すか。日数がnullなら自動では消さない。
@@ -484,13 +503,35 @@ class ApiClient {
     required String language,
     String? scene,
     bool aloud = false,
+    List<Turn> before = const [],
   }) => _answer('/v1/questions', {
     'image': base64Encode(image),
     'question': question,
     'language': language,
     'scene': scene,
     'aloud': aloud,
+    'before': _turns(before),
   });
+
+  /// 入れたままのマイクが拾った声に、AIが応じる。最初に [AnswerPart.heard] が届き、続けて、
+  /// 写真が要るか、質問ではないか、写真なしの答えが届く。
+  Stream<AnswerPart> askHandsFree({
+    required Uint8List sound,
+    required String language,
+    String? scene,
+    bool aloud = false,
+    List<Turn> before = const [],
+  }) => _answer('/v1/questions/spoken', {
+    'sound': base64Encode(sound),
+    'language': language,
+    'scene': scene,
+    'aloud': aloud,
+    'before': _turns(before),
+  });
+
+  static List<Map<String, String>> _turns(List<Turn> before) => [
+    for (final turn in before) {'question': turn.question, 'answer': turn.answer},
+  ];
 
   /// 声の質問を文字にする。何も聞き取れなければ空。
   Future<String> hear({required Uint8List sound, required String language, String? scene}) async {
@@ -532,6 +573,9 @@ class ApiClient {
             _ => null,
           },
           silent: part['silent'] == true,
+          heard: part['heard'] as String?,
+          needsPhoto: part['photo'] == true,
+          ignored: part['ignored'] == true,
         );
       }
     } on TimeoutException {

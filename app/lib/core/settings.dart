@@ -121,6 +121,9 @@ class Settings extends ChangeNotifier {
   /// AIの答えを読み上げる。
   bool get readAloud => _prefs.getBool('read_aloud') ?? true;
 
+  /// 「1人で聞く」を開いたら、マイクを入れて、声だけで使えるようにする。
+  bool get handsFree => _prefs.getBool('hands_free') ?? true;
+
   /// 配信を始める前に選べる、作業の場面。
   List<Scene> get scenes => _scenes;
 
@@ -258,6 +261,7 @@ class Settings extends ChangeNotifier {
   Future<void> setKeepCaptions(bool value) => _set(() => _prefs.setBool('keep_captions', value));
   Future<void> setCaptionsDays(int? days) => _set(() => _prefs.setInt('captions_days', days ?? 0));
   Future<void> setReadAloud(bool value) => _set(() => _prefs.setBool('read_aloud', value));
+  Future<void> setHandsFree(bool value) => _set(() => _prefs.setBool('hands_free', value));
   Future<void> setScene(String? value) =>
       _set(() => value == null ? _prefs.remove('scene') : _prefs.setString('scene', value));
   Future<void> setLanguage(String value) => _set(() async {

@@ -35,6 +35,8 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   generate: true
+  assets:
+    - assets/silero_vad.bin # 声の検出モデルの重み。tool/silero_vad.py で作る
   # Flutterが自動で集めない、AndroidとiOS固有の部品のライセンス。設定画面の「使っているOSS」に出る
   licenses:
     - licenses/native.txt

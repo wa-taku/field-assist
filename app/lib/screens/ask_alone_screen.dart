@@ -8,10 +8,13 @@ import 'package:permission_handler/permission_handler.dart' show openAppSettings
 
 import '../core/api_client.dart';
 import '../core/settings.dart';
+import '../core/silero_vad.dart';
 import '../devices/devices.dart';
 import '../l10n/strings.dart';
+import 'answer_card.dart';
 import 'ask_sheet.dart';
 import 'ask_voice.dart';
+import 'hands_free.dart';
 import 'theme.dart';
 
 /// 通話をせずに、写真を撮ってAIに聞く。
@@ -22,12 +25,16 @@ class AskAloneScreen extends StatefulWidget {
     required this.camera,
     required this.voiceInput,
     required this.voiceOutput,
+    this.loadVoiceModel = loadSileroVad,
   });
 
   final Settings settings;
   final PhotoInput camera;
   final VoiceInput voiceInput;
   final VoiceOutput voiceOutput;
+
+  /// 音に声が入っているかを見分けるモデル。
+  final Future<double Function(Float32List samples)> Function() loadVoiceModel;
 
   @override
   State<AskAloneScreen> createState() => _AskAloneScreenState();
@@ -58,13 +65,17 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
     });
   }
 
-  Stream<AnswerPart> _ask(Uint8List image, String question) => widget.settings.api.askAlone(
-    image: image,
-    question: question,
-    language: widget.settings.language,
-    scene: widget.settings.scene,
-    aloud: widget.settings.canAskByVoice && widget.settings.readAloud,
-  );
+  bool get _aloud => widget.settings.canAskByVoice && widget.settings.readAloud;
+
+  Stream<AnswerPart> _ask(Uint8List image, String question, [List<Turn> before = const []]) =>
+      widget.settings.api.askAlone(
+        image: image,
+        question: question,
+        language: widget.settings.language,
+        scene: widget.settings.scene,
+        aloud: _aloud,
+        before: before,
+      );
 
   Future<String> _hear(Uint8List sound) => widget.settings.api.hear(
     sound: sound,
@@ -80,6 +91,21 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
           settings: widget.settings,
         )
       : null;
+
+  HandsFree _handsFree() => HandsFree(
+    input: widget.voiceInput,
+    output: widget.voiceOutput,
+    settings: widget.settings,
+    loadVoiceModel: widget.loadVoiceModel,
+    send: (sound, before) => widget.settings.api.askHandsFree(
+      sound: sound,
+      language: widget.settings.language,
+      scene: widget.settings.scene,
+      aloud: _aloud,
+      before: before,
+    ),
+    ask: _ask,
+  );
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -102,19 +128,32 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
         if (_shooting)
           Theme(
             data: appTheme(Brightness.dark),
-            child: _Shutter(settings: widget.settings, camera: widget.camera, onShot: _shot),
+            child: _Shutter(
+              settings: widget.settings,
+              camera: widget.camera,
+              handsFree: widget.settings.canAskByVoice ? _handsFree : null,
+              onShot: _shot,
+            ),
           ),
       ],
     ),
   );
 }
 
-/// 写真を1枚撮る。
+/// 写真を1枚撮る。声だけで使えるときは、撮るところから答えを聞くところまで、この画面で済む。
 class _Shutter extends StatefulWidget {
-  const _Shutter({required this.settings, required this.camera, required this.onShot});
+  const _Shutter({
+    required this.settings,
+    required this.camera,
+    required this.handsFree,
+    required this.onShot,
+  });
 
   final Settings settings;
   final PhotoInput camera;
+
+  /// nullなら、声だけでは使えない。
+  final HandsFree Function()? handsFree;
   final ValueChanged<ui.Image?> onShot;
 
   @override
@@ -131,9 +170,11 @@ class _ShutterState extends State<_Shutter> {
 
   /// アプリを離れている間は、カメラを放す。
   bool _hidden = false;
+  late final HandsFree? _hands = widget.handsFree?.call();
   late final _lifecycle = AppLifecycleListener(
     onHide: () {
       _hidden = true;
+      _hands?.close();
       if (!_ready || _busy) return;
       setState(() => _ready = false);
       unawaited(widget.camera.close());
@@ -148,12 +189,14 @@ class _ShutterState extends State<_Shutter> {
   void initState() {
     super.initState();
     _lifecycle;
+    _hands;
     unawaited(_open());
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
+    _hands?.dispose();
     if (_ready) unawaited(widget.camera.close());
     super.dispose();
   }
@@ -169,11 +212,21 @@ class _ShutterState extends State<_Shutter> {
         _finder = finder;
         _ready = true;
       });
+      if (widget.settings.handsFree) await _hands?.open(widget.camera.take);
     } on Object catch (error) {
       debugPrint('could not open the camera: $error');
       if (mounted) setState(() => _unavailable = true);
     } finally {
       _opening = false;
+    }
+  }
+
+  void _toggleHandsFree(bool on) {
+    unawaited(widget.settings.setHandsFree(on));
+    if (!on) {
+      _hands?.close();
+    } else if (_ready) {
+      unawaited(_hands?.open(widget.camera.take));
     }
   }
 
@@ -204,58 +257,89 @@ class _ShutterState extends State<_Shutter> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = Strings.of(context);
+    final strings = Strings.of(context), hands = _hands;
     return Scaffold(
       body: SafeArea(
         child: _unavailable
             ? _Unavailable(onRetry: _open, onBack: () => widget.onShot(null))
-            : LayoutBuilder(
-                builder: (context, constraints) {
-                  final wide = constraints.maxWidth > constraints.maxHeight;
-                  final controls = [
-                    IconButton.filledTonal(
-                      tooltip: strings.back,
-                      constraints: const BoxConstraints.tightFor(width: 56, height: 56),
-                      onPressed: () => widget.onShot(null),
-                      icon: const Icon(Icons.arrow_back),
+            : hands == null
+            ? _body(strings)
+            : Column(
+                children: [
+                  Expanded(
+                    child: ListenableBuilder(
+                      listenable: hands,
+                      builder: (context, _) => _body(strings, hands.hasAnswer ? hands : null),
                     ),
-                    _ShutterButton(
-                      label: strings.takePhoto,
-                      busy: _busy || !_ready,
-                      onPressed: _take,
-                    ),
-                    if (widget.camera.canSwitch)
-                      IconButton.filledTonal(
-                        tooltip: strings.switchCamera,
-                        constraints: const BoxConstraints.tightFor(width: 56, height: 56),
-                        onPressed: _busy || !_ready ? null : _switch,
-                        icon: const Icon(Icons.cameraswitch_outlined),
-                      )
-                    else
-                      const SizedBox(width: 56, height: 56),
-                  ];
-                  return Flex(
-                    direction: wide ? Axis.horizontal : Axis.vertical,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(child: _finderView(strings, wide: wide)),
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Flex(
-                          direction: wide ? Axis.vertical : Axis.horizontal,
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: controls,
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                  ),
+                  HandsFreeBar(hands: hands, settings: widget.settings, onToggle: _toggleHandsFree),
+                ],
               ),
       ),
     );
   }
 
-  Widget _finderView(Strings strings, {required bool wide}) {
+  /// [answered] は、声で聞いた答えがあるとき。
+  Widget _body(Strings strings, [HandsFree? answered]) => Builder(
+    builder: (context) {
+      final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+      final controls = [
+        IconButton.filledTonal(
+          tooltip: strings.back,
+          constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+          onPressed: () => widget.onShot(null),
+          icon: const Icon(Icons.arrow_back),
+        ),
+        _ShutterButton(label: strings.takePhoto, busy: _busy || !_ready, onPressed: _take),
+        if (widget.camera.canSwitch)
+          IconButton.filledTonal(
+            tooltip: strings.switchCamera,
+            constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+            onPressed: _busy || !_ready ? null : _switch,
+            icon: const Icon(Icons.cameraswitch_outlined),
+          )
+        else
+          const SizedBox(width: 56, height: 56),
+      ];
+      return Flex(
+        direction: wide ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 2,
+            child: _finderView(strings, wide: wide, guide: answered == null),
+          ),
+          if (answered != null) Expanded(flex: 3, child: _answerView(answered)),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Flex(
+              direction: wide ? Axis.vertical : Axis.horizontal,
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: controls,
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _answerView(HandsFree hands) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+    child: AnswerCard(
+      asked: hands.asked,
+      byVoice: true,
+      picture: hands.picture,
+      answer: hands.answer,
+      busy: hands.answering,
+      error: switch (hands.error) {
+        null => null,
+        final error => askErrorMessage(Strings.of(context), error, alone: true),
+      },
+      reader: hands.reader,
+    ),
+  );
+
+  Widget _finderView(Strings strings, {required bool wide, required bool guide}) {
     final finder = _finder;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -270,20 +354,21 @@ class _ShutterState extends State<_Shutter> {
                 : lk.VideoTrackRenderer(finder, fit: lk.VideoViewFit.contain),
           ),
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, wide ? 12 : 0),
-          child: Column(
-            spacing: 8,
-            children: [
-              Text(
-                _missed ? strings.photoMissed : strings.photoGuide,
-                textAlign: TextAlign.center,
-                style: _missed ? TextStyle(color: liveColorOn(Brightness.dark)) : null,
-              ),
-              if (widget.settings.scenes.isNotEmpty) _ScenePicker(settings: widget.settings),
-            ],
+        if (guide || _missed)
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, wide ? 12 : 0),
+            child: Column(
+              spacing: 8,
+              children: [
+                Text(
+                  _missed ? strings.photoMissed : strings.photoGuide,
+                  textAlign: TextAlign.center,
+                  style: _missed ? TextStyle(color: liveColorOn(Brightness.dark)) : null,
+                ),
+                if (widget.settings.scenes.isNotEmpty) _ScenePicker(settings: widget.settings),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

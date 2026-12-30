@@ -39,8 +39,8 @@ def lines(text):
     return [json.loads(line) for line in text.splitlines()]
 
 
-async def collect(helper):
-    question = assistant.Question(JPEG, "型番は？", "x")
+async def collect(helper, image=JPEG, before=()):
+    question = assistant.Question(image, "型番は？", "x", before)
     return lines("".join([line async for line in helper.answer(question, "b_1")]))
 
 
@@ -112,6 +112,13 @@ async def test_local_model(reason):
     assert result[:2] == [{"text": "20"}, {"text": "0V"}]
     assert result[-1] == ({"done": True} if reason == "stop" else {"error": "assist_failed"})
     assert sent["messages"][1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg")
+
+
+def test_earlier_turns_are_sent_as_a_conversation():
+    question = assistant.Question(None, "もう一度", "指示", (("これは？", "弁です。"),))
+    assert assistant._messages(question) == [
+        {"role": "system", "content": "指示"}, {"role": "user", "content": "これは？"},
+        {"role": "assistant", "content": "弁です。"}, {"role": "user", "content": "もう一度"}]
 
 
 async def azure(monkeypatch, reply):
@@ -193,7 +200,36 @@ async def test_gemini(reason):
     assert result == [{"text": "200V"},
                       {"done": True} if reason == "STOP" else {"error": "assist_failed"}]
     assert call["model"] == "gemini-4-hydrogen"
-    assert call["contents"][0].inline_data.data == JPEG
+    assert call["contents"][0].parts[0].inline_data.data == JPEG
+
+    await collect(assistant.Assistant(FAKE, model), None, (("これは？", "弁です。"),))
+    assert [(c.role, [p.text for p in c.parts]) for c in call["contents"]] == [
+        ("user", ["これは？"]), ("model", ["弁です。"]), ("user", ["型番は？"])]
+
+
+@pytest.mark.parametrize("parts, expected", [
+    (["PHOTO"], [{"photo": True}]),
+    (["PH", "OTO", "\n"], [{"photo": True}]),
+    (["**PHOTO**\n写真を撮ります"], [{"photo": True}]),
+    (["「IGNORE」"], [{"ignored": True}]),
+    (["ignore", "."], [{"ignored": True}]),
+    (["ボルトを", "回します。"], [{"text": "ボルトを"}, {"text": "回します。"}]),
+    (["I", "t turns bolts."], [{"text": "It turns bolts."}]),
+    (["Photo", "graphs help."], [{"text": "Photographs help."}]),
+    (["ANS", "WER", " ボルトを", "回します。"], [{"text": "ボルトを"}, {"text": "回します。"}]),
+    (["ANSWER：「止」は、", "止める意味です。"], [{"text": "「止」は、"}, {"text": "止める意味です。"}]),
+    (["Answer", "s vary."], [{"text": "Answers vary."}]),
+    (["Ph"], [{"text": "Ph"}])])
+async def test_deciding_whether_a_photo_is_needed(parts, expected):
+    helper = assistant.Assistant(FAKE, Model(*parts))
+    assert await collect(helper, None) == [*expected, {"done": True}]
+    # 写真を渡した後は、同じ言葉でも答えとして扱う
+    assert await collect(helper) == [*({"text": p} for p in parts), {"done": True}]
+
+
+async def test_nothing_decided_is_a_failure():
+    assert await collect(assistant.Assistant(FAKE, Model("\n")), None) == [
+        {"error": "assist_failed"}]
 
 
 # ---- 窓口（PostgreSQLを使う） ----

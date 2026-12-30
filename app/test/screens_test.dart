@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -17,9 +18,11 @@ import 'package:remote_assist/core/api_client.dart';
 import 'package:remote_assist/core/languages.dart';
 import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
-import 'package:remote_assist/devices/devices.dart' show PhotoInput, VoiceInput, VoiceOutput;
+import 'package:remote_assist/devices/devices.dart'
+    show PhotoInput, VoiceInput, VoiceOutput, voiceRate;
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
+import 'package:remote_assist/screens/answer_card.dart';
 import 'package:remote_assist/screens/ask_alone_screen.dart';
 import 'package:remote_assist/screens/ask_sheet.dart';
 import 'package:remote_assist/screens/ask_voice.dart';
@@ -88,6 +91,11 @@ class FakeServer {
   final requests = <String>[];
   String answer = '{"text":"型番は"}\n{"text":"A-1です。"}\n{"done":true}\n';
   Map<String, String> heard = {'text': '型番は？'};
+  String spoken = '';
+  String? spokenError;
+
+  /// 終わるまで、写真を添えた質問に答えない。
+  Completer<void>? thinking;
 
   late final client = MockClient((request) async {
     final body = request.body.isEmpty ? null : jsonDecode(request.body);
@@ -139,7 +147,13 @@ class FakeServer {
       case ('POST', '/v1/questions/voice'):
         reply = heard;
         if (heard.containsKey('detail')) status = 503;
+      case ('POST', '/v1/questions/spoken'):
+        if (spokenError case final error?) {
+          return http.Response('{"detail":"$error"}', error == 'assist_limit' ? 429 : 503);
+        }
+        return http.Response.bytes(utf8.encode(spoken), 200);
       case ('POST', '/v1/questions'):
+        await thinking?.future;
         return http.Response.bytes(utf8.encode(answer), 200);
       case ('GET', '/v1/broadcasts'):
         reply = broadcasts;
@@ -267,7 +281,21 @@ class FakePhoto implements PhotoInput {
 
 /// マイクとスピーカーの代わり。鳴らしたものは [played] に残り、[end] で鳴り終わる。
 class FakeVoice {
-  bool denied = false, recording = false;
+  bool denied = false;
+  void Function(Uint8List pcm)? _onSound;
+  bool get recording => _onSound != null;
+
+  /// 1秒話して、黙る。マイクが閉じていれば、何も起きない。
+  void say() {
+    for (final (seconds, loud) in const [(1, true), (2, false)]) {
+      _onSound?.call(
+        Uint8List.sublistView(
+          Int16List(voiceRate * seconds)..fillRange(0, voiceRate * seconds, loud ? 9000 : 0),
+        ),
+      );
+    }
+  }
+
   Completer<void>? opening;
   final played = <String>[];
   Completer<void>? _playing;
@@ -288,21 +316,15 @@ class _FakeInput implements VoiceInput {
   final FakeVoice voice;
 
   @override
-  Future<void> start(void Function(double level) onLevel) async {
+  Future<void> open(void Function(Uint8List pcm) onSound) async {
     await voice.opening?.future;
     if (voice.denied) throw StateError('denied');
-    voice.recording = true;
-    onLevel(.5);
+    voice._onSound = onSound;
+    onSound(Uint8List.fromList([1, 2]));
   }
 
   @override
-  Future<Uint8List> stop() async {
-    voice.recording = false;
-    return Uint8List.fromList([1, 2]);
-  }
-
-  @override
-  Future<void> cancel() async => voice.recording = false;
+  Future<void> close() async => voice._onSound = null;
 }
 
 class _FakeOutput implements VoiceOutput {
@@ -312,7 +334,7 @@ class _FakeOutput implements VoiceOutput {
 
   @override
   Future<void> play(Uint8List sound) {
-    voice.played.add(utf8.decode(sound));
+    voice.played.add(utf8.decode(sound, allowMalformed: true));
     return (voice._playing = Completer<void>()).future;
   }
 
@@ -368,6 +390,8 @@ AskAloneScreen askAlone(Settings settings, PhotoInput camera, [FakeVoice? voice]
     camera: camera,
     voiceInput: voice.input,
     voiceOutput: voice.output,
+    loadVoiceModel: () async =>
+        (samples) => samples.last > .1 ? 1.0 : 0.0,
   );
 }
 
@@ -1062,7 +1086,9 @@ void main() {
     expect(sent, startsWith('POST /v1/questions {"image":"/9j/'));
     expect(
       sent,
-      endsWith('"question":"これが何かを教えてください","language":"ja","scene":"construction","aloud":false}'),
+      endsWith(
+        '"question":"これが何かを教えてください","language":"ja","scene":"construction","aloud":false,"before":[]}',
+      ),
     );
     expect(find.text('型番はA-1です。'), findsOneWidget);
     expect(find.textContaining('間違うことがあります'), findsOneWidget);
@@ -1309,6 +1335,167 @@ void main() {
     });
   });
 
+  group('声だけで聞く', () {
+    const photo = '{"photo":true}', done = '{"done":true}';
+    const answered = '{"text":"「高温注意」です。"}\n{"sound":"MQ=="}\n'; // 音の中身は「1」
+    late FakeServer server;
+    late FakeVoice voice;
+    late FakePhoto camera;
+    late Settings s;
+
+    Future<void> open(WidgetTester tester, {bool denied = false}) async {
+      server = FakeServer(assist: true, voice: true)..answer = '$answered$done\n';
+      voice = FakeVoice()..denied = denied;
+      s = await settings(server: server);
+      await s.refreshServerInfo();
+      camera = FakePhoto((await tester.runAsync(halves))!);
+      await tester.pumpWidget(app(askAlone(s, camera, voice)));
+      await tester.pumpAndSettle();
+    }
+
+    /// [decision] は、聞き取った文の後に、サーバーが返すもの。
+    Future<void> say(WidgetTester tester, String heard, String decision) async {
+      server.spoken = '${jsonEncode({'heard': heard})}\n$decision\n$done\n';
+      voice.say();
+      for (var i = 0; i < 4; i++) {
+        await settle(tester);
+      }
+    }
+
+    Future<void> endReading(WidgetTester tester) async {
+      while (voice.playing) {
+        voice.end();
+        await tester.pump();
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('開くとマイクが入り、話すだけで撮って答える', (tester) async {
+      await open(tester);
+      expect(find.text('そのまま話しかけてください'), findsOneWidget);
+      expect(voice.recording, isTrue);
+      server.thinking = Completer();
+      await say(tester, 'この看板を翻訳して', photo);
+      expect(voice.played, [startsWith('RIFF')]); // 撮ったことを、音で知らせる
+      expect(find.text('画像を見ています…'), findsOneWidget);
+      voice.end();
+      server.thinking!.complete();
+      await settle(tester);
+      await tester.pump();
+      expect(server.requests, [
+        allOf(startsWith('POST /v1/questions/spoken '), contains('"before":[]')),
+        allOf(startsWith('POST /v1/questions '), contains('"この看板を翻訳して"'), contains('"aloud":true')),
+      ]);
+      expect(camera.done, ['open', 'take']);
+      expect(voice.recording, isFalse); // 読み上げが、マイクに入らない
+      expect(find.text('「高温注意」です。'), findsOneWidget);
+      await endReading(tester);
+      expect(voice.played.last, '1');
+      expect(voice.recording, isTrue); // 答えを残したまま、また聞いている
+      expect(find.text('そのまま話しかけてください'), findsOneWidget);
+      expect(find.text('「高温注意」です。'), findsOneWidget);
+
+      // 写真が要らない質問には、撮った写真を送らない
+      await say(tester, 'もう一度言って', answered);
+      expect(server.requests, hasLength(3));
+      expect(
+        server.requests.last,
+        contains('"before":[{"question":"この看板を翻訳して","answer":"「高温注意」です。"}]'),
+      );
+      expect(find.textContaining('もう一度言って'), findsOneWidget);
+      expect(find.bySemanticsLabel('AIに送った画像'), findsNothing);
+      await endReading(tester);
+    });
+
+    testWidgets('質問でない話には答えず、前の答えを残す', (tester) async {
+      await open(tester);
+      await say(tester, 'これは何？', photo);
+      await endReading(tester);
+      await say(tester, 'お昼どうする？', '{"ignored":true}');
+      expect(server.requests, hasLength(3));
+      expect(find.textContaining('「お昼どうする？」'), findsOneWidget);
+      expect(find.text('「高温注意」です。'), findsOneWidget);
+      expect((voice.recording, voice.playing), (true, false));
+      await say(tester, '', '{"ignored":true}'); // 物音だけ
+      expect(find.textContaining('質問ではない'), findsNothing);
+    });
+
+    testWidgets('答えを待つ間に話した質問にも、続けて答える', (tester) async {
+      await open(tester);
+      await s.setReadAloud(false);
+      server.spoken = '{"heard":"これは？"}\n$answered$done\n';
+      voice
+        ..say()
+        ..say();
+      for (var i = 0; i < 4; i++) {
+        await settle(tester);
+      }
+      expect(server.requests, hasLength(2));
+      expect(voice.played, isEmpty);
+      expect(voice.recording, isTrue);
+    });
+
+    testWidgets('失敗を知らせて、また聞く。回数を使い切ったら、マイクを切る', (tester) async {
+      await open(tester);
+      camera.fails = true;
+      await say(tester, 'これは何？', photo);
+      expect(find.text('撮影できませんでした。もう一度話してください。'), findsOneWidget);
+      expect((server.requests.length, voice.recording), (1, true));
+      server.spokenError = 'voice_failed';
+      await say(tester, '', '');
+      expect(find.textContaining('声を文字にできませんでした'), findsOneWidget);
+      expect(voice.recording, isTrue);
+      server.spokenError = 'assist_limit';
+      await say(tester, '', '');
+      expect(find.textContaining('使い切りました'), findsOneWidget);
+      expect(voice.recording, isFalse);
+    });
+
+    testWidgets('マイクを切ると、次に開いたときも切れている', (tester) async {
+      await open(tester);
+      await tester.tap(find.byTooltip('マイクを切る'));
+      await tester.pumpAndSettle();
+      expect(find.text('マイクは切れています'), findsOneWidget);
+      expect(voice.recording, isFalse);
+      await tester.pumpWidget(app(askAlone(s, camera, voice)));
+      await tester.pumpAndSettle();
+      expect(voice.recording, isFalse);
+      await tester.tap(find.byTooltip('声だけで使う'));
+      await tester.pumpAndSettle();
+      expect((voice.recording, s.handsFree), (true, true));
+      await tester.tap(find.byTooltip('撮影する')); // 手で撮るときは、マイクを放す
+      await tester.pumpAndSettle();
+      expect(voice.recording, isFalse);
+      expect(find.text('声で聞く'), findsOneWidget);
+    });
+
+    testWidgets('マイクを許可していなければ、手で使える', (tester) async {
+      await open(tester, denied: true);
+      expect(find.textContaining('マイクを使えません'), findsOneWidget);
+      expect(find.byTooltip('撮影する'), findsOneWidget);
+    });
+
+    testWidgets('アプリを離れると、マイクを放して、戻るとまた聞く', (tester) async {
+      await open(tester);
+      await say(tester, 'これは何？', photo);
+      expect(voice.playing, isTrue);
+      void go(List<AppLifecycleState> states) =>
+          states.forEach(tester.binding.handleAppLifecycleStateChanged);
+      go(const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+      await tester.pump();
+      await tester.pump();
+      expect((voice.playing, voice.recording, camera.held), (false, false, 0));
+      go(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await tester.pumpAndSettle();
+      expect((voice.recording, camera.held), (true, 1));
+      expect(find.text('「高温注意」です。'), findsOneWidget); // 答えは残る
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      expect((voice.recording, camera.held), (false, 0));
+    });
+  });
+
   testWidgets('写真を撮る画面は、使わない間カメラを放す', (tester) async {
     final camera = FakePhoto((await tester.runAsync(halves))!);
     final screen = askAlone(await settings(), camera..denied = true);
@@ -1395,6 +1582,41 @@ void main() {
       (const Size(360, 740), 2.0),
       (const Size(740, 360), 1.3),
     ]) {
+      testWidgets('声だけで聞く画面が、はみ出さない $language ${size.width}x${size.height} 文字$scale倍', (
+        tester,
+      ) async {
+        tester.view
+          ..physicalSize = size
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final server = FakeServer(assist: true, voice: true, scenes: true)
+          ..answer = '{"text":"${'冷却水ポンプの止め弁を閉めてください。' * 6}"}\n{"done":true}\n';
+        final s = await settings(language: language, server: server), voice = FakeVoice();
+        await s.refreshServerInfo();
+        final shown = screenLocale(language, const Locale('en')).languageCode;
+        final screen = askAlone(s, FakePhoto((await tester.runAsync(halves))!), voice);
+        await tester.pumpWidget(app(screen, language: shown, textScale: scale));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'waiting');
+        for (final decision in ['{"ignored":true}', '{"photo":true}']) {
+          server.spoken = '{"heard":"${'配電盤の遮断器はどれですか。' * 6}"}\n$decision\n{"done":true}\n';
+          voice.say();
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: 'hearing');
+          for (var i = 0; i < 4; i++) {
+            await settle(tester);
+          }
+          expect(tester.takeException(), isNull, reason: decision);
+        }
+        expect(find.byType(AnswerCard), findsOneWidget);
+        server.spokenError = 'assist_limit';
+        voice.end();
+        await tester.pumpAndSettle();
+        voice.say();
+        await settle(tester);
+        expect(tester.takeException(), isNull, reason: 'limit');
+      });
+
       testWidgets('はみ出さない $language ${size.width}x${size.height} 文字$scale倍', (tester) async {
         tester.view
           ..physicalSize = size
@@ -1522,7 +1744,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '${screen.runtimeType}');
           if (find.byIcon(Icons.mic).evaluate().isNotEmpty) {
-            await tester.tap(find.byIcon(Icons.mic)); // 話している間も、はみ出さない
+            await tester.tap(find.byIcon(Icons.mic).last); // 話している間も、はみ出さない
             await tester.pump();
             await tester.pump();
             expect(find.byIcon(Icons.stop), findsOneWidget);

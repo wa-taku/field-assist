@@ -267,5 +267,16 @@
   "readAloudOff": "答えの読み上げを切る",
   "readAgain": "答えをもう一度聞く",
   "stopReading": "読み上げを止める",
-  "readingFailed": "答えを読み上げられませんでした。文字で確かめてください。"
+  "readingFailed": "答えを読み上げられませんでした。文字で確かめてください。",
+  "handsFreeOff": "マイクは切れています",
+  "handsFreeWaiting": "そのまま話しかけてください",
+  "handsFreeListening": "聞いています…",
+  "handsFreeHearing": "内容を確かめています…",
+  "handsFreeAnswering": "答えています…",
+  "handsFreeNote": "例：「この看板を翻訳して」。周りの話し声も、文字にするためサーバーに送ります。声も写真も残しません。",
+  "handsFreeIgnored": "質問ではないと判断しました：「{heard}」",
+  "@handsFreeIgnored": {"placeholders": {"heard": {"type": "String"}}},
+  "handsFreePhotoMissed": "撮影できませんでした。もう一度話してください。",
+  "handsFreeTurnOn": "声だけで使う",
+  "handsFreeTurnOff": "マイクを切る"
 }

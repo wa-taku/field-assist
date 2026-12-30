@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:io' show Directory, File;
-import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show NativeAudioManagement;
@@ -13,26 +11,22 @@ import 'package:video_player/video_player.dart';
 import 'devices.dart';
 import 'phone.dart';
 
-/// スマートフォンのマイクで、声の質問を録る。通話と同じ部品で、周りの雑音を減らす。
+/// スマートフォンのマイクで、声の質問を聞き取る。通話と同じ部品で、周りの雑音を減らす。
 class PhoneVoiceInput implements VoiceInput {
-  static final _maxBytes = voiceRate * 2 * voiceLimit.inSeconds;
-
   LocalAudioTrack? _track;
 
   /// 最初の音が届いたか、その前にやめた。
   Completer<void>? _arrived;
   CancelListenFunc? _stopListening;
-  BytesBuilder _sound = BytesBuilder(copy: false);
 
   @override
-  Future<void> start(void Function(double level) onLevel) async {
+  Future<void> open(void Function(Uint8List pcm) onSound) async {
     // ブラウザとiPhoneは、マイクを開くときに自分で確認を出す
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       if (!await Permission.microphone.request().isGranted) throw StateError('the mic is denied');
     }
     await untilPromptCanShow();
-    await cancel();
-    final sound = _sound = BytesBuilder(copy: false);
+    await close();
     final arrived = _arrived = Completer<void>();
     arrived.future.ignore();
     final track = await LocalAudioTrack.create(
@@ -42,9 +36,14 @@ class PhoneVoiceInput implements VoiceInput {
         autoGainControl: true,
       ),
     );
+    if (arrived.isCompleted) {
+      // 待つ間に、やめたか、開き直した。後から開いたほうには触れない
+      await track.stop();
+      await track.dispose();
+      return await arrived.future;
+    }
     _track = track;
     try {
-      if (arrived.isCompleted) return await arrived.future; // 開くのを待つ間に、やめた
       _stopListening = track.addAudioRenderer(
         options: const AudioRendererOptions(sampleRate: voiceRate),
         onFrame: (frame) {
@@ -53,33 +52,20 @@ class PhoneVoiceInput implements VoiceInput {
                 ? arrived.complete()
                 : arrived.completeError(StateError('the mic gave ${frame.sampleRate} Hz'));
           }
-          if (sound.length < _maxBytes) sound.add(frame.data);
-          onLevel(loudness(frame.data));
+          onSound(frame.data);
         },
       );
       await track.start();
       // 音が届き始める前に「話してください」と出すと、出だしが抜ける
       await arrived.future.timeout(const Duration(seconds: 10));
     } on Object {
-      if (_track == track) await cancel();
+      if (_track == track) await close();
       rethrow;
     }
   }
 
   @override
-  Future<Uint8List> stop() async {
-    await _release();
-    final sound = _sound.takeBytes();
-    return Uint8List.sublistView(sound, 0, min(sound.length, _maxBytes));
-  }
-
-  @override
-  Future<void> cancel() async {
-    await _release();
-    _sound.clear();
-  }
-
-  Future<void> _release() async {
+  Future<void> close() async {
     final track = _track, stopListening = _stopListening, arrived = _arrived;
     if (arrived != null && !arrived.isCompleted) arrived.completeError(StateError('canceled'));
     _track = null;
@@ -91,19 +77,6 @@ class PhoneVoiceInput implements VoiceInput {
     if (!kIsWeb) await NativeAudioManagement.stopLocalRecording();
     await track.dispose();
   }
-}
-
-/// 音の大きさ。普通の話し声で半分くらいになるよう、-60〜0dBを0〜1にする。
-@visibleForTesting
-double loudness(Uint8List pcm) {
-  final data = ByteData.sublistView(pcm);
-  var sum = 0.0;
-  for (var i = 0; i + 1 < pcm.length; i += 2) {
-    final sample = data.getInt16(i, Endian.little) / 32768;
-    sum += sample * sample;
-  }
-  if (sum == 0) return 0;
-  return (1 + 10 * log(sum / (pcm.length ~/ 2)) / ln10 / 60).clamp(0, 1);
 }
 
 /// スマートフォンのスピーカーかイヤホンで、読み上げを鳴らす。

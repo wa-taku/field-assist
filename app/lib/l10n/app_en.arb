@@ -260,5 +260,15 @@
   "readAloudOff": "Stop reading answers aloud",
   "readAgain": "Hear the answer again",
   "stopReading": "Stop reading",
-  "readingFailed": "Could not read the answer aloud. Read it on the screen."
+  "readingFailed": "Could not read the answer aloud. Read it on the screen.",
+  "handsFreeOff": "The microphone is off",
+  "handsFreeWaiting": "Just start talking",
+  "handsFreeListening": "Listening…",
+  "handsFreeHearing": "Working out what you need…",
+  "handsFreeAnswering": "Answering…",
+  "handsFreeNote": "For example, “Translate this sign.” Voices nearby are also sent to the server to be turned into text. No voice or photo is kept.",
+  "handsFreeIgnored": "Not taken as a question: “{heard}”",
+  "handsFreePhotoMissed": "Could not take a photo. Please ask again.",
+  "handsFreeTurnOn": "Use by voice only",
+  "handsFreeTurnOff": "Turn the microphone off"
 }
