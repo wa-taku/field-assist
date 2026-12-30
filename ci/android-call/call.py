@@ -399,7 +399,6 @@ def loudness(since):
         if stamp := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line):
             now = stamp[1]
         if now >= since and "[" in line:
-            print("  ", line.strip()[:400])
             levels += [float(x) for x in re.findall(r"-?\d+\.\d+", line.split("[", 1)[1].split("sum")[0])]
     return levels
 
@@ -448,14 +447,15 @@ def voice(_):
     expect("^Hear the answer again$", seconds=20)
     expect("^Could not read the answer aloud", shown=False)
     time.sleep(2)
-    say("読み上げたときの音の大きさ:")
     spoken = loudness(since)
     since = device_time()
     tap("^Stop reading answers aloud$")
     time.sleep(4)
-    say("読み上げを切ったとき（ボタンの音だけ）の音の大きさ:")
     clicked = loudness(since)
-    say(f"音の記録: 読み上げ {len(spoken)}個、ボタンだけ {len(clicked)}個")
+    say(f"音の記録: 読み上げ {len(spoken)}個、ボタンの効果音だけ {len(clicked)}個")
+    if len(spoken) < 15 or len(clicked) >= 15:
+        raise Failed("読み上げの音が、スピーカーに出たことを確かめられない")
+    say("○ 読み上げの音が、スピーカーに出た")
     describe("読み上げた後")
     tap("^Close$")
     expect("^Broadcast")
