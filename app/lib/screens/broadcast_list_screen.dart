@@ -8,6 +8,7 @@ import '../core/settings.dart';
 import '../l10n/strings.dart';
 import 'call_screen.dart';
 import 'errors.dart';
+import 'open_screen.dart';
 import 'theme.dart';
 
 /// いま配信している人の一覧。
@@ -57,21 +58,17 @@ class _BroadcastListScreenState extends State<BroadcastListScreen> {
   }
 
   Future<void> _open(Broadcast broadcast) async {
+    if (_inCall) return; // 2つを同時に押したときは、先の1つだけに入る
     _inCall = true;
     _timer?.cancel();
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CallScreen.watch(settings: widget.settings, broadcast: broadcast),
-      ),
-    );
+    await openScreen(context, CallScreen.watch(settings: widget.settings, broadcast: broadcast));
     _inCall = false;
     if (mounted) await _load();
   }
 
   @override
   Widget build(BuildContext context) {
-    final strings = Strings.of(context), theme = Theme.of(context);
-    final items = _items, error = _error;
+    final strings = Strings.of(context), items = _items, error = _error;
     return Scaffold(
       appBar: AppBar(title: Text(strings.liveNow)),
       body: SafeArea(
@@ -80,16 +77,7 @@ class _BroadcastListScreenState extends State<BroadcastListScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: Column(
               children: [
-                if (error != null)
-                  Container(
-                    width: double.infinity,
-                    color: theme.colorScheme.errorContainer,
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      errorMessage(strings, error),
-                      style: TextStyle(color: theme.colorScheme.onErrorContainer),
-                    ),
-                  ),
+                if (error != null) ErrorBanner(settings: widget.settings, error: error),
                 Expanded(
                   child: items == null
                       ? Center(child: error == null ? const CircularProgressIndicator() : null)

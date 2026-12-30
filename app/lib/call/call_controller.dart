@@ -685,21 +685,35 @@ class CallController extends ChangeNotifier {
         if (caption.speaker == me) _setNotice(caption.missed);
         _notify();
       case 'unheard':
-        final unheard = jsonDecode(utf8.decode(event.data)) as Map<String, dynamic>;
-        if (unheard['speaker'] != me) return;
+        if (_message(event.data)?['speaker'] != me) return;
         _setNotice(true);
         _notify();
       case 'voice':
-        final voice = jsonDecode(utf8.decode(event.data)) as Map<String, dynamic>;
-        if (voice['language'] != language || voice['speaker'] == me) return;
-        _setPlaying(voice['speaker'] as String, voice['playing'] as bool);
+        if (_message(event.data)
+            case {
+              'speaker': final String speaker,
+              'language': final String heard,
+              'playing': final bool playing,
+            }
+            when heard == language && speaker != me) {
+          _setPlaying(speaker, playing);
+        }
+    }
+  }
+
+  /// 通知の中身。版の違うサーバーから届いた、解釈できないものはnull。
+  static Map<String, dynamic>? _message(List<int> data) {
+    try {
+      return jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
+    } on Object {
+      return null;
     }
   }
 
   void _onPeerHold(DataReceivedEvent event) {
     final peer = event.participantIdentity;
     if (!peers.any((p) => p.identity == peer)) return;
-    if (utf8.decode(event.data) == 'on') {
+    if (utf8.decode(event.data, allowMalformed: true) == 'on') {
       _hold(peer, _holdPatience);
     } else {
       _release(peer);

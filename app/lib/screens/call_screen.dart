@@ -24,6 +24,7 @@ import '../l10n/strings.dart';
 import 'ask_sheet.dart';
 import 'call_context.dart';
 import 'caption_panel.dart';
+import 'errors.dart';
 import 'fit_text.dart';
 import 'history_screen.dart';
 import 'retention.dart';
@@ -273,8 +274,7 @@ class _CallScreenState extends State<CallScreen> {
       ),
       onBack: () {
         if (reason != EndReason.signInRequired) return _leave();
-        Navigator.of(context).popUntil((route) => route.isFirst);
-        unawaited(widget.settings.signOut());
+        signInAgain(context, widget.settings);
       },
     );
   }

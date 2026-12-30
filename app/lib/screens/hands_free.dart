@@ -260,7 +260,12 @@ class HandsFree extends ChangeNotifier {
   }
 
   /// 続けて聞いても、同じ理由で断られるもの。
-  static const _hopeless = {'assist_limit', 'assist_unavailable', 'voice_language'};
+  static const _hopeless = {
+    'assist_limit',
+    'assist_unavailable',
+    'voice_language',
+    'sign_in_required',
+  };
 
   Future<ui.Image?> _capture() async {
     try {

@@ -100,7 +100,11 @@ class FakeServer {
   /// 終わるまで、写真を添えた質問に答えない。
   Completer<void>? thinking;
 
+  /// 決めると、そのとおりに返す。nullなら、いつもどおりに返す。
+  Future<http.Response> Function()? broken;
+
   late final client = MockClient((request) async {
+    if (broken case final reply?) return reply();
     final body = request.body.isEmpty ? null : jsonDecode(request.body);
     if (request.method != 'GET') {
       requests.add('${request.method} ${request.url.path} ${request.body}');
@@ -414,6 +418,114 @@ void main() {
     await tester.tap(find.text('中文（简体）'));
     await tester.pumpAndSettle();
     expect(find.text('观看直播'), findsOneWidget);
+  });
+
+  const live = {
+    'id': 'b_1',
+    'broadcaster_name': '田中 太郎',
+    'language': 'en',
+    'started_at': '2026-12-01T01:00:00Z',
+    'available': true,
+    'keep_recording': false,
+    'keep_captions': false,
+  };
+  final failures = <(String, Future<http.Response> Function(), String)>[
+    ('サーバーの不具合', () async => http.Response('Internal Server Error', 500), 'うまくいきませんでした'),
+    ('混雑', () async => http.Response('{"detail":"server_unavailable"}', 503), 'うまくいきませんでした'),
+    ('圏外', () async => throw http.ClientException('offline'), 'サーバーに接続できません'),
+    ('形の違う返事', () async => http.Response('{"items":[{}]}', 200), 'うまくいきませんでした'),
+    ('無線LANのログイン画面', () async => http.Response('<html></html>', 200), 'サーバーのURLを確認'),
+    ('サインインの期限切れ', () async => http.Response('{"detail":"sign_in_required"}', 401), 'もう一度サインイン'),
+  ];
+  for (final (name, reply, message) in failures) {
+    testWidgets('配信の一覧: $nameのときは知らせ、直ると自分で元に戻る', (tester) async {
+      final server = FakeServer()
+        ..broadcasts = [live]
+        ..broken = reply;
+      await tester.pumpWidget(app(BroadcastListScreen(settings: await settings(server: server))));
+      await tester.pump();
+      expect(find.textContaining(message), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      server.broken = null;
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.textContaining(message), findsNothing);
+      expect(find.text('田中 太郎'), findsOneWidget);
+      server.broken = reply; // 出ていた一覧は残したまま、知らせる
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump();
+      expect(find.textContaining(message), findsOneWidget);
+      expect(find.text('田中 太郎'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('履歴: $nameのときは知らせ、引っ張ると読み直せる', (tester) async {
+      final server = FakeServer()..broken = reply;
+      final s = await settings(server: server);
+      await tester.pumpWidget(app(HistoryScreen(settings: s)));
+      await tester.pump();
+      expect(find.textContaining(message), findsOneWidget);
+      server.broken = null;
+      await tester.fling(find.textContaining(message), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Alexandra Thompson'), findsOneWidget);
+      server.broken = reply;
+      await tester.tap(find.textContaining('Alexandra Thompson'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(message), findsOneWidget);
+    });
+  }
+
+  testWidgets('サインインの期限が切れたら、その場でやり直せる', (tester) async {
+    Future<http.Response> expired() async => http.Response('{"detail":"sign_in_required"}', 401);
+    final button = find.widgetWithText(FilledButton, 'サインイン');
+    for (final (icon, screen) in [
+      (null, HomeScreen),
+      (Icons.live_tv_rounded, BroadcastListScreen),
+      (Icons.history, HistoryScreen),
+    ]) {
+      final server = FakeServer();
+      final s = await settings(server: server);
+      await tester.pumpWidget(RemoteAssistApp(key: UniqueKey(), settings: s));
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      server.broken = expired;
+      if (icon == null) {
+        await expectLater(s.api.me(), throwsA(isA<ApiException>()));
+      } else {
+        await tester.tap(find.byIcon(icon));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(screen), findsOneWidget);
+      expect(button, findsOneWidget);
+      expect(s.signedIn, isTrue, reason: '勝手にサインアウトすると、通話が途中で切れる');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInScreen), findsOneWidget);
+      expect((s.signedIn, s.mustSignIn), (false, false));
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('2つのボタンを同時に押しても、1つだけ開く', (tester) async {
+    await tester.pumpWidget(app(HomeScreen(settings: await settings())));
+    await tester.pumpAndSettle();
+    final first = await tester.startGesture(tester.getCenter(find.byIcon(Icons.history)));
+    final second = await tester.startGesture(
+      tester.getCenter(find.byIcon(Icons.settings_outlined)),
+      pointer: 9,
+    );
+    await first.up();
+    await second.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(HistoryScreen), findsOneWidget);
+    expect(find.byType(SettingsScreen, skipOffstage: false), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.settings_outlined)); // 戻った後は、また開ける
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
   testWidgets('話す言語を、名前で探して選べる', (tester) async {

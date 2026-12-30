@@ -60,6 +60,7 @@ class Settings extends ChangeNotifier {
   final http.Client _http;
   bool _recordingAvailable = false;
   bool _choosingServer = false;
+  bool _mustSignIn = false;
   int _attempts = 0;
   List<Scene> _scenes = const [];
   Set<String>? _languages;
@@ -78,6 +79,9 @@ class Settings extends ChangeNotifier {
   String? get name => _prefs.getString('name');
   String? get userId => _prefs.getString('user_id');
   bool get signedIn => _session.signedIn && userId != null;
+
+  /// サインインの期限が切れている。通話を途中で切らないよう、勝手にはサインアウトしない。
+  bool get mustSignIn => _mustSignIn;
 
   /// 所属する会社の名前。開発用のログインでは空文字。
   String? get organization => _prefs.getString('organization');
@@ -146,7 +150,16 @@ class Settings extends ChangeNotifier {
     final days => days,
   };
 
-  ApiClient get api => ApiClient(baseUrl: apiUrl, token: _session.token, client: _http);
+  ApiClient get api => ApiClient(
+    baseUrl: apiUrl,
+    token: _session.token,
+    onSignInRequired: () {
+      if (_mustSignIn) return;
+      _mustSignIn = true;
+      notifyListeners();
+    },
+    client: _http,
+  );
 
   // ---- サインイン ----
 
@@ -218,6 +231,7 @@ class Settings extends ChangeNotifier {
       client: _http,
     ).me();
     await _session.set(tokens);
+    _mustSignIn = false;
     await _saveMe(me);
   }
 
@@ -244,6 +258,7 @@ class Settings extends ChangeNotifier {
 
   Future<void> signOut() async {
     await _session.set(null);
+    _mustSignIn = false;
     notifyListeners();
   }
 

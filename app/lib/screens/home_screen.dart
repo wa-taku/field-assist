@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/api_client.dart';
 import '../core/settings.dart';
 import '../devices/phone.dart';
 import '../devices/phone_voice.dart';
@@ -7,8 +8,10 @@ import '../l10n/strings.dart';
 import 'ask_alone_screen.dart';
 import 'broadcast_list_screen.dart';
 import 'call_screen.dart';
+import 'errors.dart';
 import 'history_screen.dart';
 import 'language_picker.dart';
+import 'open_screen.dart';
 import 'settings_screen.dart';
 import 'theme.dart';
 
@@ -21,8 +24,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = Strings.of(context), scheme = Theme.of(context).colorScheme;
-    void open(Widget screen) =>
-        Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+    void open(Widget screen) => openScreen(context, screen);
     return Scaffold(
       appBar: AppBar(
         title: Text(strings.appTitle),
@@ -72,6 +74,14 @@ class HomeScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 16,
                     children: [
+                      if (settings.mustSignIn)
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: ErrorBanner(
+                            settings: settings,
+                            error: const ApiException('sign_in_required'),
+                          ),
+                        ),
                       if (wide)
                         IntrinsicHeight(
                           child: Row(

@@ -6,6 +6,7 @@ import '../l10n/delegates.dart';
 import '../l10n/strings.dart';
 import 'errors.dart';
 import 'history_detail_screen.dart';
+import 'open_screen.dart';
 
 String dateTimeLabel(BuildContext context, DateTime time) {
   return dateFormat(context).add_Hm().format(time.toLocal());
@@ -49,11 +50,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Future<void> _open(HistoryItem item) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => HistoryDetailScreen(settings: widget.settings, id: item.id),
-      ),
-    );
+    await openScreen(context, HistoryDetailScreen(settings: widget.settings, id: item.id));
     if (mounted) await _load();
   }
 
@@ -61,12 +58,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Widget build(BuildContext context) {
     final strings = Strings.of(context), theme = Theme.of(context);
     final items = _items, error = _error;
-    Widget message(String title, [String? body]) => ListView(
+    Widget message(String title, String body) => ListView(
       padding: const EdgeInsets.fromLTRB(32, 96, 32, 32),
       children: [
         Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
         const SizedBox(height: 8),
-        if (body != null) Text(body, textAlign: TextAlign.center),
+        Text(body, textAlign: TextAlign.center),
       ],
     );
     return Scaffold(
@@ -80,7 +77,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: error != null
-                        ? message(errorMessage(strings, error))
+                        ? ListView(
+                            children: [ErrorBanner(settings: widget.settings, error: error)],
+                          )
                         : items!.isEmpty
                         ? message(strings.noHistory, strings.noHistoryHint)
                         : ListView.separated(

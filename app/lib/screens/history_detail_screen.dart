@@ -123,7 +123,7 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
       body: SafeArea(
         child: Center(
           child: error != null
-              ? Text(errorMessage(strings, error))
+              ? ErrorBanner(settings: widget.settings, error: error)
               : detail == null
               ? const CircularProgressIndicator()
               : ConstrainedBox(
