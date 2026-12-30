@@ -108,6 +108,7 @@ class HandsFree extends ChangeNotifier {
     _shoot = shoot;
     if (_stage != HandsFreeStage.off) return;
     _turn++;
+    _problem = null;
     unawaited(keepScreenOn(true)); // 画面が消えると、カメラもマイクも止まる
     await _listen();
   }
@@ -399,10 +400,16 @@ class HandsFreeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: hands,
+    listenable: Listenable.merge([hands, settings]),
     builder: (context, _) {
       final strings = Strings.of(context), theme = Theme.of(context), colors = theme.colorScheme;
-      final stage = hands.stage, on = stage != HandsFreeStage.off;
+      final stage = switch (hands.stage) {
+        // カメラの用意ができたら、マイクも入る
+        HandsFreeStage.off when settings.handsFree && hands.problem == null =>
+          HandsFreeStage.opening,
+        final stage => stage,
+      };
+      final on = stage != HandsFreeStage.off;
       final problem = switch (hands.problem) {
         null => null,
         final ApiException error => askErrorMessage(strings, error, alone: true),

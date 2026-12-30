@@ -5,12 +5,15 @@
 使い方: audio.py 合図のファイルを置くフォルダ usual（ふだんの装置）か other（替える先）
   echo   があると、スピーカーの音をマイクに戻す（イヤホンなしで使うときの回り込み）
   other  の中身が変わると、64chを開き直す（周波数を変えた後に使う）
+  quiet  があると、声の代わりの音を止める
+  talk   を置くと、speech.wav（人の言葉）を1回だけマイクに入れる
 """
 
 import faulthandler
 import pathlib
 import sys
 import time
+import wave
 
 import numpy as np
 import sounddevice as sd
@@ -54,7 +57,29 @@ def strength(x, hz):
     return 2 * abs(np.mean(x * np.exp(-2j * np.pi * hz * t)))
 
 
-def voice(loop=None):
+class Speech:
+    """speech.wavを、頼まれたときだけマイクに入れる。"""
+
+    def __init__(self):
+        with wave.open(str(folder / "speech.wav")) as f:
+            assert (f.getframerate(), f.getsampwidth(), f.getnchannels()) == (RATE, 2, 1)
+            self.sound = np.frombuffer(f.readframes(f.getnframes()), "<i2") / 32768
+        self.at, self.quiet = len(self.sound), False
+
+    def look(self):
+        self.quiet = (folder / "quiet").exists()
+        if (folder / "talk").exists():
+            (folder / "talk").unlink()
+            self.at = 0
+            report(f"マイクに、人の言葉を{len(self.sound) / RATE:.1f}秒入れる")
+
+    def take(self, frames):
+        x = self.sound[self.at:self.at + frames]
+        self.at += len(x)
+        return np.pad(x, (0, frames - len(x)))
+
+
+def voice(loop=None, speech=None):
     """6〜7秒の間だけ鳴らす。相手（peer.py）が話すのは0〜1秒で、その訳は、5秒ごろまでに再生が終わる。"""
     phase = 0
 
@@ -62,8 +87,10 @@ def voice(loop=None):
         nonlocal phase
         t = (phase + np.arange(frames)) / RATE
         phase += frames
-        level = 0.3 if 6 <= time.time() % CYCLE < 7 else 0
+        level = 0.3 if 6 <= time.time() % CYCLE < 7 and not (speech and speech.quiet) else 0
         x = level * np.sin(2 * np.pi * 300 * t)
+        if speech:
+            x = x + speech.take(frames)
         out[:] = (x + loop.take(frames) if loop else x)[:, None]
 
     return play
@@ -78,11 +105,11 @@ def listener(heard, loop=None):
     return record
 
 
-def opened(name, heard, loop=None):
+def opened(name, heard, loop=None, speech=None):
     """nameが2つなら、マイクになる装置とスピーカーになる装置。"""
     microphone, speaker = name
     streams = [
-        sd.OutputStream(RATE, device=device(microphone, "max_output_channels"), channels=2, callback=voice(loop)),
+        sd.OutputStream(RATE, device=device(microphone, "max_output_channels"), channels=2, callback=voice(loop, speech)),
         sd.InputStream(RATE, device=device(speaker, "max_input_channels"), channels=2, callback=listener(heard, loop))]
     for stream in streams:
         stream.start()
@@ -102,10 +129,11 @@ def report(*words):
 
 
 def usual():
-    loop, heard = Loop(), []
-    streams = opened(("BlackHole 2ch", "BlackHole 16ch"), heard, loop)
+    loop, heard, speech = Loop(), [], Speech()
+    streams = opened(("BlackHole 2ch", "BlackHole 16ch"), heard, loop, speech)
     while streams:
         time.sleep(2)
+        speech.look()
         loop.on = (folder / "echo").exists()
         translated, any_sound, loudest = measure(heard)
         report(f"iPhoneのスピーカー: 訳の声 {translated:3.1f}秒 何かの音 {any_sound:3.1f}秒 最大 {loudest:.3f}"

@@ -19,7 +19,7 @@ sleep 300
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
   local name=$1 test=$2 role=$3 engine=${4:-}
-  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold"
+  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold" "${out:?}/quiet" "${out:?}/talk"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
@@ -114,6 +114,7 @@ try() {
 
 failed=0
 : >"$out/audio.log"
+say -o "$out/speech.wav" --data-format=LEI16@48000 "Could you translate this sign into Japanese for me?"
 python -u audio.py "$out" usual >>"$out/audio.log" 2>&1 &
 audio=$!
 # 5秒ごとの、CPUの空き。混んでいると、裏のアプリは優先度が低いので動けなくなる
@@ -134,6 +135,7 @@ for scene in $scenes; do
     ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
     alone) try alone testAlone none ;;                     # 通話をせずに、写真を撮ってAIに聞く
     voice) try voice testVoice none engine ;;              # 写真について声で聞き、答えの読み上げを鳴らす
+    hands) try hands testHands none engine ;;              # 話すだけでAIに聞く。マイクには、Macが読み上げた言葉を入れる
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き

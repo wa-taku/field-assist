@@ -277,6 +277,6 @@
   "handsFreeIgnored": "質問ではないと判断しました：「{heard}」",
   "@handsFreeIgnored": {"placeholders": {"heard": {"type": "String"}}},
   "handsFreePhotoMissed": "撮影できませんでした。もう一度話してください。",
-  "handsFreeTurnOn": "声だけで使う",
+  "handsFreeTurnOn": "マイクを入れる",
   "handsFreeTurnOff": "マイクを切る"
 }

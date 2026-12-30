@@ -1461,13 +1461,28 @@ void main() {
       await tester.pumpWidget(app(askAlone(s, camera, voice)));
       await tester.pumpAndSettle();
       expect(voice.recording, isFalse);
-      await tester.tap(find.byTooltip('声だけで使う'));
+      expect(find.text('マイクは切れています'), findsOneWidget);
+      await tester.tap(find.byTooltip('マイクを入れる'));
       await tester.pumpAndSettle();
       expect((voice.recording, s.handsFree), (true, true));
       await tester.tap(find.byTooltip('撮影する')); // 手で撮るときは、マイクを放す
       await tester.pumpAndSettle();
       expect(voice.recording, isFalse);
       expect(find.text('声で聞く'), findsOneWidget);
+    });
+
+    testWidgets('カメラを用意している間も、マイクを切れる', (tester) async {
+      await open(tester);
+      camera.opening = Completer();
+      await tester.pumpWidget(app(askAlone(s, camera, voice)));
+      await tester.pump();
+      expect(find.text('マイクを準備しています…'), findsOneWidget);
+      await tester.tap(find.byTooltip('マイクを切る'));
+      await tester.pump();
+      expect(find.text('マイクは切れています'), findsOneWidget);
+      camera.opening!.complete();
+      await tester.pumpAndSettle();
+      expect((voice.recording, camera.held), (false, 1));
     });
 
     testWidgets('マイクを許可していなければ、手で使える', (tester) async {

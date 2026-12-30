@@ -269,6 +269,6 @@
   "handsFreeNote": "例如：“翻译这个牌子”。周围的说话声也会发送到服务器转成文字。声音和照片都不会保留。",
   "handsFreeIgnored": "判断为不是提问：“{heard}”",
   "handsFreePhotoMissed": "未能拍照。请再说一次。",
-  "handsFreeTurnOn": "仅用声音操作",
+  "handsFreeTurnOn": "打开麦克风",
   "handsFreeTurnOff": "关闭麦克风"
 }

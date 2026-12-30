@@ -269,6 +269,6 @@
   "handsFreeNote": "For example, “Translate this sign.” Voices nearby are also sent to the server to be turned into text. No voice or photo is kept.",
   "handsFreeIgnored": "Not taken as a question: “{heard}”",
   "handsFreePhotoMissed": "Could not take a photo. Please ask again.",
-  "handsFreeTurnOn": "Use by voice only",
+  "handsFreeTurnOn": "Turn the microphone on",
   "handsFreeTurnOff": "Turn the microphone off"
 }
