@@ -154,7 +154,7 @@ static void describe(NSString *when) {
                                   [outputs componentsJoinedByString:@" "]]);
 }
 
-/// 答えの読み上げ（AVPlayer）が、本当に進んでいるか。
+/// 答えの読み上げ（AVPlayer）が、本当に進んでいるか。この部品の音は、GitHubのMacではスピーカーの記録に残らない。
 static void watchPlayer(void) {
   Method method = class_getInstanceMethod(AVPlayer.class, @selector(play));
   void (*play)(id, SEL) = (void (*)(id, SEL))method_getImplementation(method);
@@ -167,43 +167,6 @@ static void watchPlayer(void) {
                                                                (long)player.currentItem.status, player.currentItem.error]);
                              });
                            }));
-}
-
-/// 1.5秒の音を、アプリの読み上げと同じ部品（AVPlayer）か、別の部品（AVAudioPlayer、AVAudioEngine）で鳴らす。
-static void beep(NSString *with) {
-  static id playing[2];
-  const double rate = 48000;
-  AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:1];
-  AVAudioPCMBuffer *sound = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:rate * 1.5];
-  sound.frameLength = sound.frameCapacity;
-  for (AVAudioFrameCount i = 0; i < sound.frameLength; i++) sound.floatChannelData[0][i] = 0.3 * sin(2 * M_PI * 600 * i / rate);
-  NSError *error = nil;
-  if ([with isEqual:@"AVAudioEngine"]) {
-    AVAudioEngine *engine = [AVAudioEngine new];
-    AVAudioPlayerNode *node = [AVAudioPlayerNode new];
-    playing[0] = engine, playing[1] = node;
-    [engine attachNode:node];
-    [engine connect:node to:engine.mainMixerNode format:format];
-    if ([engine startAndReturnError:&error]) {
-      [node scheduleBuffer:sound completionHandler:nil];
-      [node play];
-    }
-  } else {
-    NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"beep.wav"]];
-    @autoreleasepool {
-      NSDictionary *wav = @{AVFormatIDKey : @(kAudioFormatLinearPCM), AVSampleRateKey : @(rate), AVNumberOfChannelsKey : @1, AVLinearPCMBitDepthKey : @16};
-      [[[AVAudioFile alloc] initForWriting:file settings:wav error:&error] writeFromBuffer:sound error:&error];
-    }
-    if ([with isEqual:@"AVPlayer"]) {
-      AVPlayer *player = [AVPlayer playerWithURL:file];
-      playing[0] = player;
-      [player play];
-    } else {
-      AVAudioPlayer *player = playing[0] = [[AVAudioPlayer alloc] initWithContentsOfURL:file error:&error];
-      if (![player play]) note(@"AVAudioPlayerが、鳴らせないと答えた");
-    }
-  }
-  describe([NSString stringWithFormat:@"%@で鳴らす（誤り %@）", with, error]);
 }
 
 static void received(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object,
@@ -220,7 +183,6 @@ static void received(CFNotificationCenterRef center, void *observer, CFStringRef
   if ([order isEqual:@"earpods"]) plug(@"EarPods", @"USBAudio");
   if ([order isEqual:@"unplug"]) plug(nil, nil);
   if ([order isEqual:@"describe"]) describe(@"音声の設定");
-  if ([order hasPrefix:@"beep."]) beep([order substringFromIndex:@"beep.".length]);
 }
 
 // MARK: - 映像
@@ -336,8 +298,7 @@ __attribute__((constructor)) static void start(void) {
     watchTouches();
     watchPlayer();
   });
-  for (NSString *order in @[ @"call.begin", @"call.end", @"call.end.slow", @"bluetooth", @"earpods", @"unplug", @"describe", @"beep.AVPlayer",
-                            @"beep.AVAudioPlayer", @"beep.AVAudioEngine" ]) {
+  for (NSString *order in @[ @"call.begin", @"call.end", @"call.end.slow", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,
                                     (__bridge CFStringRef)[@"assist." stringByAppendingString:order], NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);

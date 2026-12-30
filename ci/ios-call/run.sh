@@ -91,6 +91,13 @@ scenario() {
     echo "滑らかな映像（毎秒5枚以上）が届いた記録: ${fast}行"
     [ "$fast" -ge 5 ] || { echo "映像が、滑らかに届いていない"; touch "$out/$name.bad"; }
   fi
+  # 答えの読み上げが進んだか。その音はスピーカーの記録に残らないので、再生の部品の時計で見る
+  if [[ $test = testVoice || $test = testHands ]]; then
+    local played
+    played=$(grep -cE "再生: 0\.[1-9][0-9]*秒目 状態 2" "$out/$name-probe.log")
+    echo "読み上げが進んだ記録: ${played}回"
+    [ "$played" -ge 2 ] || { echo "読み上げが、進んでいない"; touch "$out/$name.bad"; }
+  fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
     grep -a " F  Runner\[" "$out/$name-app.log" | tail -3 | cut -c1-300
@@ -135,7 +142,6 @@ for scene in $scenes; do
     alone) try alone testAlone none ;;                     # 通話をせずに、写真を撮ってAIに聞く
     voice) try voice testVoice none engine ;;              # 写真について声で聞き、答えの読み上げを鳴らす
     hands) try hands testHands none engine ;;              # 話すだけでAIに聞く。マイクには、Macが読み上げた言葉を入れる
-    speaker) try speaker testSpeaker none engine ;;        # 読み上げの音が、スピーカーから出るか
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き
