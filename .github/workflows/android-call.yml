@@ -100,7 +100,8 @@ jobs:
         if: failure()
         run: |
           cd server
-          docker compose --file compose.yaml --env-file "$OUT/settings" logs --tail 60 api agent
+          docker compose --file compose.yaml --env-file "$OUT/settings" logs --timestamps |
+            grep -vE 'GET /v1/broadcasts HTTP|utterance: |dcsctp' | cut -c1-500 | tail -n 400
           tail -n 40 "$OUT/emulator.log"
 
       - name: 記録を残す
