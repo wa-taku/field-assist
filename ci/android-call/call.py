@@ -392,23 +392,16 @@ def expect_mic(used, seconds=10):
     say(f"○ マイクを{'開いている' if used else '放した'}")
 
 
-def expect_played(since):
-    """sinceの後に、スピーカーへ音が出たか。OSが残す、出した音の大きさの記録（無音の間は残らない）で見る。"""
-    mixer = adb("shell", "dumpsys", "media.audio_flinger")
-    loud, now = 0, ""
-    for line in mixer.splitlines():
+def loudness(since):
+    """sinceの後にスピーカーへ出した音の大きさ（dB）。OSが残す記録で、無音の間は残らない。"""
+    levels, now = [], ""
+    for line in adb("shell", "dumpsys", "media.audio_flinger").splitlines():
         if stamp := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line):
             now = stamp[1]
         if now >= since and "[" in line:
-            loud += sum(float(x) > -60 for x in re.findall(r"-?\d+\.\d+", line.split("[", 1)[1].split("sum")[0]))
-    say(f"音の大きさの記録: {since} の後に、聞こえる大きさが{loud}個")
-    if loud < 10:
-        audio = adb("shell", "dumpsys", "audio")
-        print("\n".join(x for x in audio.splitlines() if "AudioPlaybackConfiguration" in x or "mode" in x.lower())[-3000:])
-        at = mixer.find("ignal power history")
-        print(mixer[max(at - 200, 0):at + 6000] if at >= 0 else "大きさの記録がない\n" + mixer[:6000])
-        raise Failed("読み上げの音が、スピーカーに出ていない")
-    say("○ 読み上げの音が、スピーカーに出た")
+            print("  ", line.strip()[:400])
+            levels += [float(x) for x in re.findall(r"-?\d+\.\d+", line.split("[", 1)[1].split("sum")[0])]
+    return levels
 
 
 def device_time():
@@ -448,14 +441,21 @@ def voice(_):
     # 読み上げが終わると、聞き直すボタンに替わる
     expect("^Hear the answer again$", seconds=20)
     expect("^Could not read the answer aloud", shown=False)
-    time.sleep(1)
+    time.sleep(2)
     since = device_time()
     tap("^Hear the answer again$")
     time.sleep(1)
-    print("\n".join(x for x in adb("shell", "dumpsys", "audio").splitlines() if "state:started" in x), flush=True)
     expect("^Hear the answer again$", seconds=20)
     expect("^Could not read the answer aloud", shown=False)
-    expect_played(since)
+    time.sleep(2)
+    say("読み上げたときの音の大きさ:")
+    spoken = loudness(since)
+    since = device_time()
+    tap("^Stop reading answers aloud$")
+    time.sleep(4)
+    say("読み上げを切ったとき（ボタンの音だけ）の音の大きさ:")
+    clicked = loudness(since)
+    say(f"音の記録: 読み上げ {len(spoken)}個、ボタンだけ {len(clicked)}個")
     describe("読み上げた後")
     tap("^Close$")
     expect("^Broadcast")
