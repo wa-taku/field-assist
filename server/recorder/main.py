@@ -25,6 +25,7 @@ ASK_SECONDS = 1          # 仕事があるかを聞く間隔
 SEND_SECONDS = 5         # 保存先に送る間隔。落ちたときに失うのは、およそこの分
 REPORT_SECONDS = 5       # 様子を知らせる間隔。api/recorder.py の LOST_SECONDS より十分短くする
 CLOSE_SECONDS = 120      # 録り終えた後、残りを送り切るまで待つ時間
+RETRY_SECONDS = 2        # その間に、やり直す間隔
 MAX_SECONDS = 3 * 3600   # 1つのファイルの長さ。超えたら、次のファイルに続ける
 # --once のとき
 PATIENCE_SECONDS = 600   # 最初の仕事を待つ時間。支援者が入る前から待つ
@@ -126,8 +127,8 @@ async def record(work: dict[str, Any], api: Api, livekit_url: str, closing: asyn
         return True
 
     await _until_done(last_report)
-    if deleted:
-        await upload.discard()
+    if deleted and not await _until_done(upload.discard):
+        log.error("the deleted recording %s is still in the storage", id)
     await upload.aclose()
     log.info("recording %s finished: %.0fs, %d bytes%s", id, capture.seconds, upload.bytes,
              " (deleted)" if deleted else "")
@@ -137,7 +138,7 @@ async def _until_done(work) -> bool:
     try:
         async with asyncio.timeout(CLOSE_SECONDS):
             while not await work():
-                await asyncio.sleep(2)
+                await asyncio.sleep(RETRY_SECONDS)
         return True
     except TimeoutError:
         return False

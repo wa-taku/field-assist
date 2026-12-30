@@ -377,7 +377,8 @@ class UtteranceSession(TranslationModelSession):
                 return
             # 拾った訳が終わっても、声が続いている。本人が続けて話したので、別の発言として訳す
             frame = rtc.combine_audio_frames(u.frames)
-            u.ended_at, u = self._now(), None
+            u.ended_at = u.fed_until = self._now()
+            u = None
         if u is None:
             self._count += 1
             if self._standby.failed_at is not None:

@@ -52,12 +52,16 @@ class Upload:
         self._sent, self._head, self._pending = sent, head, b""
         return True
 
-    async def discard(self) -> None:
-        """録っている間に履歴が消されたとき、保存先に残さない。"""
+    async def discard(self) -> bool:
+        """録っている間に履歴が消されたとき、保存先に残さない。消せたらTrue。"""
         try:
             await self._blob.delete_blob()
         except ResourceNotFoundError:
             pass
+        except AzureError as e:
+            log.warning("failed to delete the recording; will retry: %s", e)
+            return False
+        return True
 
 
 def _name(number: int) -> str:

@@ -7,6 +7,8 @@
 import asyncio
 import hashlib
 import hmac
+import logging
+import math
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -18,8 +20,11 @@ from fastapi import HTTPException, Request
 
 from .config import EntraConfig
 
+log = logging.getLogger("auth")
+
 SESSION_SECONDS = 30 * 24 * 3600
-KEY_REFRESH_SECONDS = 60
+KEY_REFRESH_SECONDS = 60  # 署名の公開鍵を、これより短い間隔では取りに行かない
+KEY_LIFE_SECONDS = 24 * 3600  # 無効になった鍵を信じ続けないように、この時間で取り直す
 SCOPE = "access"  # APIのアプリ登録で公開するスコープ名
 DEFAULT_ORGANIZATION = "default"  # 開発用のログインでは、全員が同じ組織になる
 
@@ -56,7 +61,7 @@ class EntraVerifier:
         self._config, self._fetch = config, fetch
         self._issuer = ""
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._fetched_at = -KEY_REFRESH_SECONDS
+        self._fetched_at = self._asked_at = -math.inf
         self._lock = asyncio.Lock()
 
     async def verify(self, token: str) -> Identity:
@@ -76,19 +81,31 @@ class EntraVerifier:
         return Identity(id=f"u_{digest[:32]}", name=str(claims.get("name") or "")[:40])
 
     async def _key(self, kid: str) -> jwt.PyJWK:
-        if kid not in self._keys:
+        if self._outdated(kid):
             async with self._lock:
                 # でたらめな鍵のIDを送られても、問い合わせを繰り返さない
-                if kid not in self._keys and time.monotonic() - self._fetched_at >= KEY_REFRESH_SECONDS:
-                    metadata = await self._fetch(self._config.discovery_url)
-                    keys = await self._fetch(metadata["jwks_uri"])
-                    self._issuer = metadata["issuer"]
-                    self._keys = {k["kid"]: jwt.PyJWK(k, algorithm="RS256") for k in keys["keys"]}
-                    self._fetched_at = time.monotonic()
+                if self._outdated(kid) and time.monotonic() - self._asked_at >= KEY_REFRESH_SECONDS:
+                    try:
+                        await self._refresh()
+                    except (aiohttp.ClientError, TimeoutError) as e:
+                        if kid not in self._keys:
+                            raise
+                        self._asked_at = time.monotonic()  # しばらくは、前の鍵で確かめる
+                        log.warning("using the previous signing keys: %s", e)
         try:
             return self._keys[kid]
         except KeyError:
             raise InvalidToken("unknown key") from None
+
+    def _outdated(self, kid: str) -> bool:
+        return kid not in self._keys or time.monotonic() - self._fetched_at >= KEY_LIFE_SECONDS
+
+    async def _refresh(self) -> None:
+        metadata = await self._fetch(self._config.discovery_url)
+        keys = await self._fetch(metadata["jwks_uri"])
+        self._issuer = metadata["issuer"]
+        self._keys = {k["kid"]: jwt.PyJWK(k, algorithm="RS256") for k in keys["keys"]}
+        self._fetched_at = self._asked_at = time.monotonic()
 
 
 def sign_in(access_code: str, name: str, *, expected: str, secret: str) -> tuple[Identity, str]:

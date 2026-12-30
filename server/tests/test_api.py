@@ -21,7 +21,7 @@ from fastapi import HTTPException
 from livekit import api as lkapi
 
 from agent.archive import authorization
-from api import jobs, recorder, summarizer
+from api import auth, jobs, recorder, summarizer
 from api.auth import EntraVerifier
 from api.config import Config, EntraConfig, StorageConfig
 from api.limits import FailureLimit
@@ -49,6 +49,7 @@ class FakeLiveKit(LiveKitGateway):
         self.translators: list[str] = []
         self.keep_captions = None
         self.dispatch_error = False
+        self.broken: set[str] = set()  # 様子を聞いても、答えが返らない通話
 
     async def create_room(self, room):
         self.present[room] = {}
@@ -69,6 +70,8 @@ class FakeLiveKit(LiveKitGateway):
         return set(self.present)
 
     async def participants(self, room):
+        if room in self.broken:
+            raise TimeoutError
         return self.present[room]
 
 
@@ -653,6 +656,20 @@ async def test_sweep_ends_broadcasts_when_notices_are_lost(world):
     assert (await a.join(lost)).status_code == 404
 
 
+@pytest.mark.parametrize("world", [{"reconnect_seconds": 1}], indirect=True)
+async def test_trouble_with_one_call_does_not_stop_the_sweep(world):
+    """1つの通話の様子が見られなくても、ほかの通話の記録と片付けを続ける。"""
+    worker, other, third, a = [await world.user(n) for n in ("作業者", "作業者2", "作業者3", "A")]
+    broken, lost, alive = [await w.broadcast() for w in (worker, other, third)]
+    world.livekit.present[lost].clear()
+    world.livekit.broken = {broken}
+    await world.sweep()
+    assert {x["id"] for x in await a.list()} == {broken, alive}
+    await asyncio.sleep(1.1)
+    await world.sweep()
+    assert set(world.livekit.present) == {broken, alive}
+
+
 async def test_a_phone_that_returns_after_the_end_is_told_so(world):
     """長く止まっていた端末は、手元の許可で入り直し、ルームを作り直してしまう。"""
     worker, a = await world.user("作業者"), await world.user("A")
@@ -1151,6 +1168,27 @@ def entra_token(oid="person-1", key=KEY, kid="k1", alg="RS256", **changes):
 
 entra_world = pytest.mark.parametrize(
     "world", [{"entra": ENTRA, "access_code": None, "session_secret": ""}], indirect=True)
+
+
+async def test_revoked_signing_keys_are_forgotten_within_a_day(monkeypatch):
+    now, reachable, offered = 1000.0, True, "k1"
+
+    async def fetch(url):
+        if not reachable:
+            raise TimeoutError
+        found = await fetch_entra(url)
+        return found | {"keys": [k | {"kid": offered} for k in found["keys"]]} if "keys" in found else found
+
+    monkeypatch.setattr("api.auth.time.monotonic", lambda: now)
+    verifier = EntraVerifier(ENTRA, fetch)
+    assert (await verifier.verify(entra_token())).name == "佐藤"
+    now, reachable = now + 25 * 3600, False
+    assert (await verifier.verify(entra_token())).name == "佐藤"  # 確かめられない間は、前の鍵を使う
+    reachable, offered = True, "k2"
+    now += 61
+    with pytest.raises(auth.InvalidToken):
+        await verifier.verify(entra_token())
+    assert (await verifier.verify(entra_token(kid="k2"))).name == "佐藤"
 
 
 @entra_world
