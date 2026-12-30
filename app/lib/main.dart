@@ -1,9 +1,8 @@
-import 'dart:ui';
-
 import 'package:material_ui/material_ui.dart';
 
 import 'core/languages.dart';
 import 'core/settings.dart';
+import 'l10n/delegates.dart';
 import 'l10n/strings.dart';
 import 'screens/home_screen.dart';
 import 'screens/join_organization_screen.dart';
@@ -27,10 +26,10 @@ class RemoteAssistApp extends StatelessWidget {
       onGenerateTitle: (context) => Strings.of(context).appTitle,
       theme: appTheme(Brightness.light),
       darkTheme: appTheme(Brightness.dark),
-      localizationsDelegates: Strings.localizationsDelegates,
+      localizationsDelegates: localizationsDelegates,
       supportedLocales: Strings.supportedLocales,
       // 画面の文字も、選んだ言語に合わせる
-      locale: screenLocale(settings.language, PlatformDispatcher.instance.locale),
+      locale: screenLocale(settings.language),
       home: !settings.signedIn
           ? SignInScreen(settings: settings)
           : settings.needsOrganization

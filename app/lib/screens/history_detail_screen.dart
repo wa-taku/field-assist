@@ -1,9 +1,9 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/caption.dart';
 import '../core/api_client.dart';
 import '../core/settings.dart';
+import '../l10n/delegates.dart';
 import '../l10n/strings.dart';
 import 'caption_panel.dart';
 import 'errors.dart';
@@ -192,7 +192,7 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
             itemBuilder: (_, i) {
               final caption = log.items[i], mine = caption.speaker == me;
               return Align(
-                alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
                 child: CaptionTile(
                   caption: caption,
                   mine: mine,
@@ -219,10 +219,9 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
     days: days,
     note: days == null
         ? null
-        : Strings.of(context).deletedOn(
-            DateFormat.yMMMd(Localizations.localeOf(context).toString())
-                .format(item.endedAt.add(Duration(days: days)).toLocal()),
-          ),
+        : Strings.of(
+            context,
+          ).deletedOn(dateFormat(context).format(item.endedAt.add(Duration(days: days)).toLocal())),
     onChanged: item.mine ? (picked) => _changePeriod(item, picked, change) : null,
   );
 }

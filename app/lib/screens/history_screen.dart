@@ -1,15 +1,14 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/settings.dart';
+import '../l10n/delegates.dart';
 import '../l10n/strings.dart';
 import 'errors.dart';
 import 'history_detail_screen.dart';
 
 String dateTimeLabel(BuildContext context, DateTime time) {
-  final locale = Localizations.localeOf(context).toString();
-  return DateFormat.yMMMd(locale).add_Hm().format(time.toLocal());
+  return dateFormat(context).add_Hm().format(time.toLocal());
 }
 
 /// 自分以外の参加者の名前。

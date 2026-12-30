@@ -176,15 +176,20 @@ class _VoiceBarState extends State<VoiceBar> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            Semantics(
-              liveRegion: active || _problem != null,
-              child: Text(
-                message,
-                style: active
-                    ? theme.textTheme.titleMedium
-                    : theme.textTheme.bodySmall?.copyWith(
-                        color: _problem == null ? colors.onSurfaceVariant : colors.error,
-                      ),
+            // 文が長い言語で文字を大きくしても、ボタンは必ず見えるようにする
+            Flexible(
+              child: SingleChildScrollView(
+                child: Semantics(
+                  liveRegion: active || _problem != null,
+                  child: Text(
+                    message,
+                    style: active
+                        ? theme.textTheme.titleMedium
+                        : theme.textTheme.bodySmall?.copyWith(
+                            color: _problem == null ? colors.onSurfaceVariant : colors.error,
+                          ),
+                  ),
+                ),
               ),
             ),
             if (listening)
@@ -224,7 +229,7 @@ class _VoiceBarState extends State<VoiceBar> {
                       listening
                           ? strings.finishSpeaking
                           : widget.asked && widget.answering
-                          ? strings.speakAgain
+                          ? strings.sayAgain
                           : strings.askByVoice,
                     ),
                   ),

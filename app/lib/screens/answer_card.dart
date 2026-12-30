@@ -88,7 +88,7 @@ class AnswerCard extends StatelessWidget {
                           const WidgetSpan(
                             alignment: PlaceholderAlignment.middle,
                             child: Padding(
-                              padding: EdgeInsets.only(right: 4),
+                              padding: EdgeInsetsDirectional.only(end: 4),
                               child: Icon(Icons.mic, size: 16),
                             ),
                           ),

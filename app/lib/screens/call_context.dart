@@ -18,7 +18,7 @@ class CallContextTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final strings = Strings.of(context), locale = Localizations.localeOf(context).languageCode;
+    final strings = Strings.of(context), locale = Localizations.localeOf(context);
     final scene = scenes.where((s) => s.id == value.scene).firstOrNull;
     final summary = [?scene?.name(locale), if (value.topic.isNotEmpty) value.topic].join(' / ');
     return Material(
@@ -73,7 +73,7 @@ class _ContextSheetState extends State<_ContextSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final strings = Strings.of(context), locale = Localizations.localeOf(context).languageCode;
+    final strings = Strings.of(context), locale = Localizations.localeOf(context);
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(

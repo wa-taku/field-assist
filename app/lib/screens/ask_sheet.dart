@@ -193,7 +193,7 @@ class _AskSheetState extends State<AskSheet> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
             child: Row(
               children: [
                 Expanded(
@@ -219,6 +219,8 @@ class _AskSheetState extends State<AskSheet> {
               builder: (context, constraints) {
                 final still = _stillView(strings);
                 final voice = widget.voice;
+                final wide =
+                    constraints.maxWidth > constraints.maxHeight && constraints.maxWidth > 600;
                 // 文字を打つ間は、キーボードで狭くなるので出さない
                 final talk = voice == null || MediaQuery.viewInsetsOf(context).bottom > 0
                     ? _talk(strings)
@@ -226,18 +228,23 @@ class _AskSheetState extends State<AskSheet> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(child: _talk(strings)),
-                          VoiceBar(
-                            voice: voice,
-                            enabled: _still != null,
-                            asked: _byVoice && _asked.isNotEmpty,
-                            answering: _busy,
-                            onStart: _stopAnswer,
-                            onActive: (active) => setState(() => _speaking = active),
-                            onHeard: _heard,
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: constraints.maxHeight * (wide ? 0.7 : 0.45),
+                            ),
+                            child: VoiceBar(
+                              voice: voice,
+                              enabled: _still != null,
+                              asked: _byVoice && _asked.isNotEmpty,
+                              answering: _busy,
+                              onStart: _stopAnswer,
+                              onActive: (active) => setState(() => _speaking = active),
+                              onHeard: _heard,
+                            ),
                           ),
                         ],
                       );
-                if (constraints.maxWidth > constraints.maxHeight && constraints.maxWidth > 600) {
+                if (wide) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

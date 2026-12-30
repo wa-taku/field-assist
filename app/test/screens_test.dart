@@ -20,6 +20,7 @@ import 'package:remote_assist/core/session.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/devices/devices.dart'
     show PhotoInput, VoiceInput, VoiceOutput, voiceRate;
+import 'package:remote_assist/l10n/delegates.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
 import 'package:remote_assist/screens/answer_card.dart';
@@ -362,8 +363,8 @@ Future<Settings> settings({
 }
 
 Widget app(Widget home, {String language = 'ja', double textScale = 1}) => MaterialApp(
-  locale: Locale(language),
-  localizationsDelegates: Strings.localizationsDelegates,
+  locale: screenLocale(language),
+  localizationsDelegates: localizationsDelegates,
   supportedLocales: Strings.supportedLocales,
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
@@ -1646,9 +1647,8 @@ void main() {
           ..answer = '{"text":"${'冷却水ポンプの止め弁を閉めてください。' * 6}"}\n{"done":true}\n';
         final s = await settings(language: language, server: server), voice = FakeVoice();
         await s.refreshServerInfo();
-        final shown = screenLocale(language, const Locale('en')).languageCode;
         final screen = askAlone(s, FakePhoto((await tester.runAsync(halves))!), voice);
-        await tester.pumpWidget(app(screen, language: shown, textScale: scale));
+        await tester.pumpWidget(app(screen, language: language, textScale: scale));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'waiting');
         for (final decision in ['{"ignored":true}', '{"photo":true}']) {
@@ -1799,8 +1799,7 @@ void main() {
             ),
           ),
         ]) {
-          final shown = screenLocale(language, const Locale('en')).languageCode;
-          await tester.pumpWidget(app(screen, language: shown, textScale: scale));
+          await tester.pumpWidget(app(screen, language: language, textScale: scale));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '${screen.runtimeType}');
           if (find.byIcon(Icons.mic).evaluate().isNotEmpty) {

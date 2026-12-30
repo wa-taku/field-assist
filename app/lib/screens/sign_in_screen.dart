@@ -184,6 +184,7 @@ class _SignInScreenState extends State<SignInScreen> {
                           helperMaxLines: 3,
                         ),
                         keyboardType: TextInputType.url,
+                        textDirection: TextDirection.ltr,
                         autocorrect: false,
                         onFieldSubmitted: (_) => _connect(),
                       ),

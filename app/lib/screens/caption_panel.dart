@@ -43,7 +43,7 @@ class CaptionPanel extends StatelessWidget {
           final mine = caption.speaker == call.me;
           // 幅は文の長さに合わせ、左右に寄せて、どちらの発言かを見分けられるようにする
           return Align(
-            alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+            alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
             child: CaptionTile(
               caption: caption,
               mine: mine,
@@ -133,7 +133,7 @@ class CaptionTile extends StatelessWidget {
       ),
     );
     return Container(
-      margin: EdgeInsets.only(bottom: 10, left: mine ? 48 : 0, right: mine ? 0 : 24),
+      margin: EdgeInsetsDirectional.only(bottom: 10, start: mine ? 48 : 0, end: mine ? 0 : 24),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
         color: mine

@@ -587,7 +587,7 @@ class _CallBodyState extends State<CallBody> {
             },
           ),
           if (preview != null)
-            Positioned(right: 12, top: 12, child: _CompactPreview(display: preview)),
+            PositionedDirectional(end: 12, top: 12, child: _CompactPreview(display: preview)),
           if (call.wasAsked)
             const Positioned(left: 12, right: 12, bottom: 12, child: _PictureSent()),
         ],
@@ -899,7 +899,7 @@ class _RecordLine extends StatelessWidget {
                 WidgetSpan(
                   alignment: PlaceholderAlignment.middle,
                   child: Padding(
-                    padding: const EdgeInsets.only(right: 4),
+                    padding: const EdgeInsetsDirectional.only(end: 4),
                     child: Icon(
                       recording == RecordingStatus.failed
                           ? Icons.error_outline

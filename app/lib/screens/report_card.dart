@@ -79,7 +79,9 @@ class ReportCard extends StatelessWidget {
           const SizedBox(height: 12),
           for (final caption in captions.where((c) => item.captions.contains(c.id)))
             Align(
-              alignment: caption.speaker == me ? Alignment.centerRight : Alignment.centerLeft,
+              alignment: caption.speaker == me
+                  ? AlignmentDirectional.centerEnd
+                  : AlignmentDirectional.centerStart,
               child: CaptionTile(
                 caption: caption,
                 mine: caption.speaker == me,
@@ -121,7 +123,7 @@ class ReportCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 16),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -136,7 +138,7 @@ class ReportCard extends StatelessWidget {
               ],
             ),
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsetsDirectional.only(end: 8),
               child: body(report.summary[_shown] ?? '', report.summaryUnproven),
             ),
             for (final kind in ReportKind.values)
@@ -148,7 +150,7 @@ class ReportCard extends StatelessWidget {
                   InkWell(
                     onTap: () => _showSource(context, item),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                      padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 8, 8),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         spacing: 8,

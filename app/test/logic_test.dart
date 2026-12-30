@@ -49,9 +49,6 @@ void main() {
       ].map(languageFor),
       ['ja', 'zh', 'zh-Hant', 'zh-Hant', 'pt-PT', 'pt-BR', 'no', 'fil', 'id', 'en'],
     );
-    expect(screenLocale('zh-Hant', const Locale('ja')), const Locale('zh'));
-    expect(screenLocale('th', const Locale('ja')), const Locale('ja'));
-    expect(screenLocale('th', const Locale('th')), const Locale('en'));
   });
 
   test('文字や地域が違うだけなら、話し言葉は同じとみなす', () {

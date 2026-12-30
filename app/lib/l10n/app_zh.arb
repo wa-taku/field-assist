@@ -250,7 +250,7 @@
   "finishSpeaking": "说完后按这里",
   "cancelSpeaking": "取消说话",
   "hearing": "正在将语音转成文字…",
-  "speakAgain": "重新说",
+  "sayAgain": "重新说",
   "speakAgainHint": "如果听错了，请再说一次，也可以在问题栏修改文字后发送。",
   "notHeard": "没有听清。请靠近麦克风再说一次。",
   "hearingFailed": "无法将语音转成文字。请再说一次，或输入问题。",

@@ -317,7 +317,7 @@ class _ShutterState extends State<_Shutter> {
           ),
           if (answered != null) Expanded(flex: 3, child: _answerView(answered)),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: wide ? 4 : 16),
             child: Flex(
               direction: wide ? Axis.vertical : Axis.horizontal,
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -421,7 +421,7 @@ class _ScenePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final strings = Strings.of(context), locale = Localizations.localeOf(context).languageCode;
+    final strings = Strings.of(context), locale = Localizations.localeOf(context);
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) => MenuAnchor(

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show Locale;
 
 import 'package:http/http.dart' as http;
 
@@ -50,7 +51,9 @@ class Scene {
   final String id;
   final Map<String, String> names;
 
-  String name(String locale) => names[locale] ?? names['en'] ?? id;
+  /// 画面の言語での呼び名。
+  String name(Locale screen) =>
+      names[screen.toLanguageTag()] ?? names[screen.languageCode] ?? names['en'] ?? id;
 }
 
 /// 翻訳に伝える、この配信の背景。

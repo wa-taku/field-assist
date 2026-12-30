@@ -250,7 +250,7 @@
   "finishSpeaking": "Press when you finish",
   "cancelSpeaking": "Cancel speaking",
   "hearing": "Turning your voice into text…",
-  "speakAgain": "Say it again",
+  "sayAgain": "Say it again",
   "speakAgainHint": "If it misheard you, speak again, or correct the text in the question box and send it.",
   "notHeard": "Could not hear you. Move closer to the microphone and speak again.",
   "hearingFailed": "Could not turn your voice into text. Speak again, or type your question.",
