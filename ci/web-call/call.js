@@ -108,8 +108,13 @@ class Person {
   }
 }
 
-/** 回線を切っている間に [during] を行い、必ず元に戻す。 */
-async function cutFor(seconds, during) {
+/**
+ * 回線を切っている間に [during] を行い、必ず元に戻す。
+ *
+ * [callsLater] なら、通話の接続だけを遅れて戻す。すぐに戻すと、LiveKitの部品が自分でつなぎ直すので、
+ * アプリが入り直すところを確かめられない。スマートフォンでは、入り直すことの方が多い。
+ */
+async function cutFor(seconds, during, { callsLater = false } = {}) {
   net('cut');
   const from = Date.now();
   say(`★ 回線を切った（${seconds}秒）`);
@@ -117,7 +122,12 @@ async function cutFor(seconds, during) {
     await during();
     await sleep(Math.max(0, seconds * 1000 - (Date.now() - from)));
   } finally {
+    if (callsLater) net('cut-calls');
     net('heal');
+    if (callsLater) {
+      await sleep(4000);
+      net('heal-calls');
+    }
     say('★ 回線を戻した');
   }
 }
@@ -150,20 +160,27 @@ async function call(cuttable) {
         await worker.expect('^オフラインです');
         await supporter.expect('^The other person is offline', { seconds: 20 });
         await Promise.all([worker.describe('圏外'), supporter.describe('相手が圏外')]);
-      });
+      }, { callsLater: true });
       // 直す前は、15秒たっても戻らないことがあった（app/web/index.html）
+      await worker.expect('相手に届いていません', { seconds: 10, shown: false });
       await Promise.all([worker.expect('^翻訳中', { seconds: 10 }), supporter.expect('^Translating ', { seconds: 10 })]);
       await worker.expect('^オフラインの間の発言');
       await supporter.expect('^The video is frozen', { shown: false });
       await supporter.expect('^The other person is offline', { shown: false });
+      // つながっても、使い回したマイクとカメラが止まっていると、相手には何も届かない
+      await supporter.expect('^The other person is speaking', { seconds: 20 });
+      await sleep(5000);
+      await supporter.expect('^The video is frozen', { shown: false });
     } else {
       await cutFor(15, async () => {
         await worker.expect('^相手がオフラインです', { seconds: 20 });
         await supporter.expect('^You’re offline');
       });
+      await supporter.expect('aren’t reaching the other person', { seconds: 10, shown: false });
       await Promise.all([worker.expect('^翻訳中', { seconds: 10 }), supporter.expect('^Translating ', { seconds: 10 })]);
       await worker.expect('^相手がオフラインです', { shown: false });
       await supporter.expect('^Said while you were offline');
+      await worker.expect('^相手が話しています', { seconds: 20 });
     }
     await Promise.all([worker.describe('戻った後'), supporter.describe('戻った後')]);
     await supporter.tap('^End$');

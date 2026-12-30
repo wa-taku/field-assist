@@ -99,6 +99,15 @@ scenario() {
     echo "読み上げが進んだ記録: ${played}回"
     [ "$played" -ge 2 ] || { echo "読み上げが、進んでいない"; touch "$out/$name.bad"; }
   fi
+  # 圏外から戻って入り直した後に、iPhoneの声が相手に届いたか。届いていなくても、画面は「翻訳中」になる
+  if [ "$test" = testOffline ] && grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
+    local back heard
+    back=$(grep -m1 "返事が来るようになった" "$out/$name-steps.log" | cut -d' ' -f1)
+    heard=$(sed -nE 's/^([0-9:]{8}) iPhoneから: .* 声 ([0-9.]+)秒 訳の声.*/\1 \2/p' "$out/$name-peer.log" |
+      awk -v back="$back" '$1 > back {sum += $2} END {print sum + 0}')
+    echo "戻った後に相手に届いた、iPhoneの声: ${heard}秒"
+    awk -v heard="$heard" 'BEGIN {exit !(heard >= 0.5)}' || { echo "戻った後の声が、相手に届いていない"; touch "$out/$name.bad"; }
+  fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
     grep -a " F  Runner\[" "$out/$name-app.log" | tail -3 | cut -c1-300

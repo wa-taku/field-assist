@@ -35,6 +35,8 @@ ThemeData appTheme(Brightness brightness) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(minimumSize: buttonSize, shape: buttonShape),
     ),
+    // 初めの設定では、0.5秒より長く押すと説明が出るだけで、押したことにならない
+    tooltipTheme: const TooltipThemeData(triggerMode: TooltipTriggerMode.manual),
     inputDecorationTheme: InputDecorationTheme(
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
     ),

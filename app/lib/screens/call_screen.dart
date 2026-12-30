@@ -792,7 +792,8 @@ class _Header extends StatelessWidget {
       _ when call.isBroadcaster => (strings.waitingForSupporter, false),
       _ => (broadcasterName ?? strings.waitingForBroadcaster, broadcasterName != null),
     };
-    final (label, active) = switch (call.translation) {
+    // 自分が切れている間は、訳されていない
+    final (label, active) = switch (call.isCutOff ? TranslationStatus.none : call.translation) {
       TranslationStatus.none => (null, false),
       TranslationStatus.sameLanguage => (strings.sameLanguage, false),
       TranslationStatus.preparing => (strings.translationPreparing, false),

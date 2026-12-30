@@ -560,7 +560,10 @@ class CallController extends ChangeNotifier {
       _events = events;
       await _switching; // 切り替えで止まる前の映像を送らないように
       await room.localParticipant!.publishAudioTrack(_microphone!);
-      if (_muted) await _microphone!.mute(stopOnMute: false);
+      // つなぎ直している間に切り替えていれば、ここで合わせる
+      await (_muted
+          ? _microphone!.mute(stopOnMute: false)
+          : _microphone!.unmute(stopOnMute: false));
       if (_camera != null) await room.localParticipant!.publishVideoTrack(_camera!);
       await _applyCameraPause();
     } on Object {
@@ -632,6 +635,8 @@ class CallController extends ChangeNotifier {
 
   static Future<void> _closeRoom(Room? room, EventsListener<RoomEvent>? events) async {
     await events?.dispose();
+    // 残しておくと、部品がマイクとカメラまで閉じ、入り直しても声と映像が届かない。閉じるのは [_closeDevices]
+    room?.localParticipant?.trackPublications.clear();
     await room?.disconnect();
     await room?.dispose();
   }

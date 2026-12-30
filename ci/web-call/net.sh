@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 片方のブラウザだけの回線を切れるように、別の回線を1本作る。管理者の権限で動かす
-# 使い方: net.sh setup|cut|heal|remove
+# 使い方: net.sh setup|cut|heal|cut-calls|heal-calls|remove（calls は、通話の接続だけ）
 set -euo pipefail
 phone="ip netns exec phone"
 
@@ -8,6 +8,12 @@ phone="ip netns exec phone"
 wire() {
   iptables -t raw "$1" PREROUTING -i vhost -j DROP
   iptables -t mangle "$1" POSTROUTING -o vhost -j DROP
+}
+
+# 通話の接続だけを止める。サーバーのAPIには届く
+calls() {
+  iptables -t raw "$1" PREROUTING -i vhost -p tcp --dport 7880 -j DROP
+  iptables -t raw "$1" PREROUTING -i vhost -p udp -j DROP
 }
 
 case $1 in
@@ -29,5 +35,7 @@ setup)
   ;;
 cut) wire -I ;;
 heal) wire -D ;;
+cut-calls) calls -I ;;
+heal-calls) calls -D ;;
 remove) ip netns delete phone ;;
 esac

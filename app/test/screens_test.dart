@@ -1289,7 +1289,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('撮影できませんでした'), findsOneWidget);
     camera.fails = false;
-    await tester.tap(find.byTooltip('撮影する'));
+    await tester.longPress(find.byTooltip('撮影する')); // 手袋をしていると、長く押すことがある
     await tester.pumpAndSettle();
     expect(camera.done, ['open', 'take', 'close']);
     expect(find.textContaining('相手にも'), findsNothing);

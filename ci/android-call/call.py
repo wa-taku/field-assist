@@ -55,7 +55,7 @@ def screen():
 
 
 def describe(title):
-    say(f"画面（{title}）:", " | ".join(words for words, *_ in screen()))
+    say(f"画面（{title}）:", " | ".join(words if on else f"{words}（押せない）" for words, _, on in screen()))
     phone.screenshot(str(out / f"{time.strftime('%H%M%S')}-{title}.png"))
 
 
@@ -396,13 +396,17 @@ def expect_mic(used, seconds=10):
 
 def loudness(since, name):
     """sinceの後にスピーカーへ出した音の大きさ（dB）。OSが残す記録で、無音の間は残らない。"""
-    levels, now = [], ""
+    levels, inside = [], False
     for line in adb("shell", "dumpsys", "media.audio_flinger").splitlines():
-        if stamp := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line):
-            now = stamp[1]
-        if now >= since and "[" in line:
-            print(f"  {name}（{since}から）: {line.strip()}")
-            levels += [float(x) for x in re.findall(r"-?\d+\.\d+", line.split("[", 1)[1].split("sum")[0])]
+        # 「時刻: [ 値 値 …」で始まり、続く音は「]」まで次の行に続く
+        if start := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+): \[(.*)", line):
+            inside, line = start[1] >= since, start[2]
+            if inside:
+                print(f"  {name}: {start[1]}から")
+        if inside:
+            values, end, _ = line.partition("]")
+            levels += map(float, re.findall(r"-?\d+\.\d+", values))
+            inside = not end
     return levels
 
 

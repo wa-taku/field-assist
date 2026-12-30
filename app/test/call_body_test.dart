@@ -163,6 +163,30 @@ void main() {
     expect(find.text('前の支援者'), findsOneWidget);
   });
 
+  testWidgets('自分の通信が切れている間は、翻訳中とも、話せば訳されるとも書かない', (tester) async {
+    for (final phase in [CallPhase.talking, CallPhase.reconnecting]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const ui.Locale('ja'),
+          localizationsDelegates: Strings.localizationsDelegates,
+          supportedLocales: Strings.supportedLocales,
+          home: Scaffold(
+            body: CallBody(
+              call: _Call(phase: phase, offline: phase == CallPhase.reconnecting),
+              preview: null,
+              broadcasterName: null,
+              onHangUp: () {},
+              onAsk: (_) {},
+            ),
+          ),
+        ),
+      );
+      final connected = phase == CallPhase.talking ? findsOneWidget : findsNothing;
+      expect(find.textContaining('翻訳中'), connected);
+      expect(find.byType(MicStatus), connected);
+    }
+  });
+
   testWidgets('話しても訳されない間は、訳されると書かない', (tester) async {
     Future<bool> says(TranslationStatus translation, {MicState mic = MicState.open}) async {
       final call = _Call(translation: translation, mic: mic);
