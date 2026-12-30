@@ -5,6 +5,7 @@ import datetime
 import json
 import time
 
+import aiohttp
 from livekit import api
 
 from .config import Config
@@ -12,6 +13,8 @@ from .config import Config
 # 呼んだ翻訳エージェントを待つ時間。引き受け手が見つからなかったときは、早めに呼び直す
 ARRIVAL_SECONDS = 20
 UNANSWERED_SECONDS = 5
+
+WAIT_SECONDS = 5  # LiveKitの返事を待つ時間。アプリは15秒で諦めるので、その前に断る
 
 # ボタンは画面を選ぶだけ。実際に送れるものは、ここで決めた権限で制限される
 SOURCES = {"broadcaster": ["camera", "microphone"], "supporter": ["microphone"]}
@@ -31,7 +34,8 @@ class LiveKitGateway:
     def __init__(self, config: Config) -> None:
         self._config = config
         self._api = api.LiveKitAPI(config.livekit_api_url, config.livekit_api_key,
-                                   config.livekit_api_secret)
+                                   config.livekit_api_secret,
+                                   timeout=aiohttp.ClientTimeout(total=WAIT_SECONDS))
         self._webhook = api.WebhookReceiver(
             api.TokenVerifier(config.livekit_api_key, config.livekit_api_secret))
 

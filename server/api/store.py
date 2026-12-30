@@ -38,6 +38,8 @@ _HAS_RECORDING = f"""({_RECORDING_KEPT}
 _HAS_CAPTIONS = f"""({_CAPTIONS_KEPT}
     AND EXISTS (SELECT 1 FROM captions c WHERE c.broadcast_id = b.id))"""
 
+WAIT_SECONDS = 5  # データベースにつながるのを待つ時間。アプリは15秒で諦めるので、その前に断る
+
 MAX_REPORT_ATTEMPTS = 3
 # 作りかけのまま止まったもの（APIが落ちたなど）と、失敗したものを、やり直すまでの時間
 _REPORT_LOST = "(r.state = 'working' AND r.changed_at < now() - interval '5 minutes')"
@@ -83,8 +85,16 @@ class RecordingPlan:
 
 
 async def open_pool(database_url: str) -> AsyncConnectionPool:
-    pool = AsyncConnectionPool(database_url, open=False, min_size=1, max_size=10,
-                               kwargs={"row_factory": dict_row})
+    pool = AsyncConnectionPool(
+        database_url, open=False, min_size=1, max_size=10,
+        # データベースが切り替わると、手元の接続は切れている。渡す前に確かめて、つなぎ直す
+        check=AsyncConnectionPool.check_connection,
+        timeout=WAIT_SECONDS,
+        # つなぎ直しの間隔は倍々に延びる。既定（5分）のままだと、データベースが戻った後も、
+        # 止まっていたのと同じくらいの間、使えないことがある
+        reconnect_timeout=WAIT_SECONDS,
+        kwargs={"row_factory": dict_row, "connect_timeout": WAIT_SECONDS,
+                "tcp_user_timeout": 1000 * WAIT_SECONDS})  # 相手が黙って消えたとき、待ち続けない
     await pool.open(wait=True, timeout=30)
     async with pool.connection() as c:
         # 複数のAPIが同時に起動しても、表の作成が衝突しないようにする

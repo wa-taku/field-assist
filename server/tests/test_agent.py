@@ -10,7 +10,7 @@ import google.auth
 import jwt
 import numpy as np
 import pytest
-from aiohttp import web
+from aiohttp import test_utils, web
 from livekit import rtc
 
 from agent import (check, glossary, google_federation, interpreter, languages, listening, models,
@@ -459,6 +459,36 @@ async def test_archive_sends_the_latest_captions_and_retries(monkeypatch):
     assert [(c["id"], c["source"], c["translation"]) for c in batch] == [
         ("k-1", "配電盤", "Distribution board"), ("k-2", "Yes", "")]
     assert all(c["spoken_at"] > 1_700_000_000 for c in batch)
+
+
+async def test_a_refused_caption_does_not_hold_back_the_others(monkeypatch):
+    """1件だけ受け付けられない字幕があっても、残りは保存する。"""
+    monkeypatch.setattr("agent.archive.FLUSH_SECONDS", 60)
+    saved, posts = [], []
+
+    async def handler(request):
+        batch = await request.json()
+        posts.append(len(batch))
+        if any(c["language"] == "xx" for c in batch):
+            return web.json_response({"detail": "invalid_request"}, status=422)
+        saved.extend(c["id"] for c in batch)
+        return web.Response(status=204)
+
+    app = web.Application()
+    app.router.add_post("/v1/internal/broadcasts/{room}/captions", handler)
+    server = test_utils.TestServer(app)
+    await server.start_server()
+    try:
+        archive = CaptionArchive(str(server.make_url("/")), "s" * 32, "b_1")
+        for n, language in enumerate(["en", "xx", "en", "en"]):
+            archive.add(Caption(f"k-{n}", "u1", "ja", language, source="はい"))
+        assert await archive._flush()
+        assert saved == ["k-0", "k-2", "k-3"]
+        assert posts == [4, 1, 1, 1, 1]
+        await archive.aclose()
+        assert len(posts) == 5  # 断られたものを、送り直さない
+    finally:
+        await server.close()
 
 
 async def test_lost_subscription_is_requested_again(monkeypatch):
