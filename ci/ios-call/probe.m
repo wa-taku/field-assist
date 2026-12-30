@@ -195,7 +195,9 @@ static void beep(NSString *with) {
       [[[AVAudioFile alloc] initForWriting:file settings:wav error:&error] writeFromBuffer:sound error:&error];
     }
     if ([with isEqual:@"AVPlayer"]) {
-      [playing[0] = [AVPlayer playerWithURL:file] play];
+      AVPlayer *player = [AVPlayer playerWithURL:file];
+      playing[0] = player;
+      [player play];
     } else {
       AVAudioPlayer *player = playing[0] = [[AVAudioPlayer alloc] initWithContentsOfURL:file error:&error];
       if (![player play]) note(@"AVAudioPlayerが、鳴らせないと答えた");
