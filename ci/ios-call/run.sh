@@ -71,6 +71,8 @@ scenario() {
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
   grep -q Traceback "$out/$name-peer.log" && tail -3 "$out/$name-peer.log"
+  # 入室の手続きで止まったときは、アプリの記録に何も残らない。サーバーに届いたかを見る
+  grep -q "翻訳が始まらない" "$out/$name-steps.log" && { echo "--- サーバーへの問い合わせ"; tail -20 "$out/api.log"; }
   local stack
   for _ in $(seq 60); do pgrep -x spindump >/dev/null || break; sleep 1; done
   for stack in "$out/$name"-stack-*; do
