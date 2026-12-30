@@ -92,6 +92,16 @@ scenario() {
     echo "滑らかな映像（毎秒5枚以上）が届いた記録: ${fast}行"
     [ "$fast" -ge 5 ] || { echo "映像が、滑らかに届いていない"; touch "$out/$name.bad"; }
   fi
+  # 配信中のアプリに戻った後、映像がまた届いたか。画面の言葉は「配信中」のままなので、相手の側で見る
+  if [ "$role" = watch ]; then
+    awk '
+      function check() { if (at && live && n >= 5) { print at "に戻った後、相手に届いた映像: 最大 " most "枚/秒"; if (most == 0) stuck = 1 } }
+      /\[操作\] ★/ { check(); at = "" }
+      /\[操作\] ★ .*アプリに戻った/ { at = $1; live = 0; n = 0; most = 0 }
+      at && /\[操作\] 画面（.*Live now/ { live = 1 }
+      at && /iPhoneから: 映像/ { match($0, /映像 +[0-9.]+/); fps = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", fps); n++; if (fps + 0 > most) most = fps + 0 }
+      END { check(); exit stuck }' "$out/$name.txt" || { echo "戻った後の映像が、相手に届いていない"; touch "$out/$name.bad"; }
+  fi
   # 答えの読み上げが進んだか。その音はスピーカーの記録に残らないので、再生の部品の時計で見る
   if [[ $test = testVoice || $test = testHands ]]; then
     local played

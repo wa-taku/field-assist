@@ -292,6 +292,25 @@ static void watchEngine(void) {
   }
 }
 
+/// 画面の処理が8秒返事をしなければ記録する。host.py がこの言葉を見て、何を待っているかを調べる。
+/// 裏で止められている間は、この見張りも止まるので、固まったとは数えない。
+static void watchMain(void) {
+  static dispatch_source_t timer;
+  static _Atomic int unanswered;
+  timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, 0);
+  dispatch_source_set_event_handler(timer, ^{
+    const int missed = atomic_fetch_add(&unanswered, 1);
+    if (missed == 4) note(@"画面の処理が、返事をしない");
+    if (missed) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      const int waited = atomic_exchange(&unanswered, 0);
+      if (waited > 4) note([NSString stringWithFormat:@"画面の処理が、約%d秒ぶりに返事をした", waited * 2]);
+    });
+  });
+  dispatch_resume(timer);
+}
+
 /// 通信の部品が数えている、声と映像の届き方と送り方を記録する。
 static void watchNetwork(void) {
   static NSHashTable *connections;
@@ -350,6 +369,7 @@ __attribute__((constructor)) static void start(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     watchVideo();
     watchNetwork();
+    watchMain();
     watchSwitches();
     watchEngine();
     watchTouches();
