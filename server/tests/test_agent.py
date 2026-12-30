@@ -94,7 +94,7 @@ def test_every_scene_is_ready_to_use():
     ids = [s["id"] for s in data["scenes"]]
     assert len(set(ids)) == len(ids)
     for scene in data["scenes"]:
-        assert set(scene["names"]) == {"ja", "en", "zh"} and scene["setting"].isascii()
+        assert {"ja", "en", "zh"} <= set(scene["names"]) and scene["setting"].isascii()
     assert {s for t in data["terms"] for s in t.get("scenes", [])} <= set(ids)
     assert set(check.JARGON) <= set(ids)
 

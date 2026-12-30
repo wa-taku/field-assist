@@ -800,7 +800,9 @@ async def test_captions_are_updated_and_shown_to_participants(world):
 async def test_translator_learns_what_the_call_is_about(world):
     info = (await world.client.get("/v1/info")).json()
     scene = info["scenes"][0]
-    assert set(scene) == {"id", "names"} and set(scene["names"]) == {"ja", "en", "zh"}
+    # 選べるどの言語の画面にも、場面の名前がある（画面の言語では、pt-BRをptと呼ぶ）
+    assert set(scene) == {"id", "names"}
+    assert set(scene["names"]) == {code.replace("pt-BR", "pt") for code in info["languages"]}
     assert {"ja", "en", "zh", "zh-Hant", "th", "vi", "pt-BR"} <= set(info["languages"])
 
     async def context(broadcast, room=None, aud="context"):

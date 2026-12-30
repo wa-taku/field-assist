@@ -64,7 +64,7 @@ flutter run --release
 [Apple Developer Program](https://developer.apple.com/programs/)（有料）に登録し、TestFlightを使います。その前に、次を決めます。
 
 - **アプリのID**：`ios/Flutter/App.xcconfig` の `APP_BUNDLE_ID`。ストアに出した後は変えられません。
-- **アイコンと名前**：いまは仮のものです。名前は `ios/Runner/（言語）.lproj/InfoPlist.strings` にあります。
+- **アイコンと名前**：いまは仮のものです。名前は `ios/Runner/InfoPlist.xcstrings` にあります（カメラなどの許可の説明も、ここに78言語ぶんあります）。
 - **集めるデータの申告**：`ios/Runner/PrivacyInfo.xcprivacy` に、名前、利用者のID、音声、映像、字幕を、アプリの機能のために使うと書いてあります。App Store Connectの申告と合わせて、内容を確かめてください。
 - **暗号の申告**：通信を暗号化しているので、アップロードのときに質問が出ます。答えは法務に確認してください。
 

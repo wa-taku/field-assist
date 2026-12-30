@@ -1221,7 +1221,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byType(TextField),
         100,
-        scrollable: find.byType(Scrollable).last,
+        scrollable: find.byType(Scrollable).first,
       );
       expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '型番は？');
     });
@@ -1630,7 +1630,7 @@ void main() {
   });
 
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる
-  for (final language in const ['ja', 'en', 'zh', 'pt-BR']) {
+  for (final language in const ['ja', 'en', 'zh', 'fil', 'my', 'ar']) {
     for (final (size, scale) in [
       (const Size(320, 568), 1.0),
       (const Size(360, 740), 2.0),

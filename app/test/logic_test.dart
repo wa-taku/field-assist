@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -13,6 +14,7 @@ import 'package:remote_assist/core/languages.dart';
 import 'package:remote_assist/devices/compact_text.dart';
 import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/devices/phone.dart';
+import 'package:remote_assist/l10n/strings.dart';
 
 MediaDevice device(String id, [String label = '', String? group]) =>
     MediaDevice(id, label, 'audiooutput', group);
@@ -49,6 +51,33 @@ void main() {
       ].map(languageFor),
       ['ja', 'zh', 'zh-Hant', 'zh-Hant', 'pt-PT', 'pt-BR', 'no', 'fil', 'id', 'en'],
     );
+  });
+
+  test('選べるどの言語にも、画面の文言がある', () {
+    expect({
+      for (final code in languages.keys) screenLocale(code),
+    }, Strings.supportedLocales.toSet());
+  });
+
+  test('iPhoneの許可の説明も、選べるどの言語にもある', () {
+    final texts =
+        jsonDecode(File('ios/Runner/InfoPlist.xcstrings').readAsStringSync())['strings'] as Map;
+    // Appleの呼び方に合わせる
+    final wanted = {
+      for (final code in languages.keys)
+        switch (code) {
+          'zh' => 'zh-Hans',
+          'no' => 'nb',
+          _ => code,
+        },
+    };
+    for (final MapEntry(:key, :value) in texts.entries) {
+      if (key == 'CFBundleDisplayName') continue; // 名前は仮なので、日本語・英語・中国語だけ
+      expect((value['localizations'] as Map).keys.toSet(), wanted, reason: key as String);
+    }
+    final info = File('ios/Runner/Info.plist').readAsStringSync();
+    final listed = info.split('<key>CFBundleLocalizations</key>').last.split('</array>').first;
+    expect({for (final m in RegExp('<string>(.+)</string>').allMatches(listed)) m[1]}, wanted);
   });
 
   test('文字や地域が違うだけなら、話し言葉は同じとみなす', () {

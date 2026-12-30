@@ -8,6 +8,8 @@ import 'package:remote_assist/call/audio_policy.dart';
 import 'package:remote_assist/call/call_controller.dart';
 import 'package:remote_assist/call/caption.dart';
 import 'package:remote_assist/devices/devices.dart';
+import 'package:remote_assist/core/languages.dart';
+import 'package:remote_assist/l10n/delegates.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/screens/call_screen.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
@@ -27,7 +29,7 @@ void main() {
     'つなぎ直している': () => _Call(phase: CallPhase.reconnecting),
     'AIに画像を送った': () => _Call(wasAsked: true),
   };
-  for (final language in const ['ja', 'en', 'zh']) {
+  for (final language in const ['ja', 'en', 'zh', 'fil', 'my', 'ar']) {
     for (final (size, scale) in [
       (const Size(320, 568), 1.0),
       (const Size(360, 640), 1.3),
@@ -46,8 +48,8 @@ void main() {
           final call = make();
           await tester.pumpWidget(
             MaterialApp(
-              locale: ui.Locale(language),
-              localizationsDelegates: Strings.localizationsDelegates,
+              locale: screenLocale(language),
+              localizationsDelegates: localizationsDelegates,
               supportedLocales: Strings.supportedLocales,
               theme: appTheme(Brightness.dark),
               builder: (context, child) => MediaQuery(
@@ -72,18 +74,16 @@ void main() {
             failed.add('$name: ${'$error'.split('\n').first}');
           }
           // 録画していることと、話せないことは、どの大きさでも隠れない
-          final record = switch (language) {
-            'ja' => '録画中',
-            'en' => 'Recording',
-            _ => '录像中',
-          };
+          final record = lookupStrings(screenLocale(language)).recordingOn;
           for (final (what, finder) in [
             // テストの字は実際より幅が広く、大きな文字で保留の知らせも出ると、ここでは隠れる
             if (call.talking && scale < (call.isPeerOnHold ? 1.3 : 2))
               ('録画中', find.textContaining(record)),
             if (call.isOnHold || call.isPeerOnHold) ('保留中', find.byType(HoldNotice)),
           ]) {
-            if (!finder.hitTestable(at: const Alignment(-0.9, -0.5)).tryEvaluate()) {
+            if (!finder
+                .hitTestable(at: Alignment(languages[language]!.rtl ? 0.9 : -0.9, -0.5))
+                .tryEvaluate()) {
               failed.add('$name: $whatが見えない');
             }
           }
