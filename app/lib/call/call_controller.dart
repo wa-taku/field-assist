@@ -543,7 +543,7 @@ class CallController extends ChangeNotifier {
         stopLocalTrackOnUnpublish: false,
       ),
     );
-    final events = room.createListener()..listen(_onEvent);
+    final events = room.createListener()..listen(onEvent);
     try {
       // 自分向けでない翻訳音声まで聞こえないよう、受信するものは自分で選ぶ
       await room.connect(
@@ -636,7 +636,8 @@ class CallController extends ChangeNotifier {
     await room?.dispose();
   }
 
-  void _onEvent(RoomEvent event) {
+  @visibleForTesting
+  void onEvent(RoomEvent event) {
     switch (event) {
       case DataReceivedEvent():
         _onData(event);
@@ -658,7 +659,8 @@ class CallController extends ChangeNotifier {
         // サーバー側からマイクを止められた場合も反映する
         _muted = true;
         _refresh();
-      case RoomReconnectingEvent() || RoomResumingEvent():
+      case RoomAttemptReconnectEvent() || RoomReconnectingEvent() || RoomResumingEvent():
+        // スマートフォンが圏外だと、部品はReconnectingもResumingも出さずに、電波が戻るのを待つ
         _onCutOff();
       case RoomReconnectedEvent():
         _requested.clear();

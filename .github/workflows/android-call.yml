@@ -10,6 +10,8 @@ on:
   push:
     paths:
       - app/android/**
+      - app/lib/call/**
+      - app/lib/core/**
       - app/lib/devices/**
       - ci/android-call/**
       - ci/ios-call/peer.py

@@ -394,13 +394,14 @@ def expect_mic(used, seconds=10):
     say(f"○ マイクを{'開いている' if used else '放した'}")
 
 
-def loudness(since):
+def loudness(since, name):
     """sinceの後にスピーカーへ出した音の大きさ（dB）。OSが残す記録で、無音の間は残らない。"""
     levels, now = [], ""
     for line in adb("shell", "dumpsys", "media.audio_flinger").splitlines():
         if stamp := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line):
             now = stamp[1]
         if now >= since and "[" in line:
+            print(f"  {name}（{since}から）: {line.strip()}")
             levels += [float(x) for x in re.findall(r"-?\d+\.\d+", line.split("[", 1)[1].split("sum")[0])]
     return levels
 
@@ -449,13 +450,15 @@ def voice(_):
     expect("^Hear the answer again$", seconds=20)
     expect("^Could not read the answer aloud", shown=False)
     time.sleep(2)
-    spoken = loudness(since)
+    spoken = loudness(since, "読み上げ")
     since = device_time()
     tap("^Stop reading answers aloud$")
     time.sleep(4)
-    clicked = loudness(since)
+    clicked = loudness(since, "効果音")
     say(f"音の記録: 読み上げ {len(spoken)}個、ボタンの効果音だけ {len(clicked)}個")
     if len(spoken) < 15 or len(clicked) >= 15:
+        sound = re.compile(r"ExoPlayer|AudioTrack|AudioFlinger|MediaCodec|video_player|audio@|audio\.")
+        print("\n".join([x for x in adb("shell", "logcat", "-d", "-v", "time").splitlines() if sound.search(x)][-120:]))
         raise Failed("読み上げの音が、スピーカーに出たことを確かめられない")
     say("○ 読み上げの音が、スピーカーに出た")
     describe("読み上げた後")
