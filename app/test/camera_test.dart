@@ -19,7 +19,7 @@ void main() {
     camera = _Camera();
     call = CallController(
       api: ApiClient(baseUrl: 'http://localhost'),
-      link: ServerLink(() async => true),
+      link: ServerLink((_) async => true),
       me: 'me',
       language: 'ja',
       devices: CallDevices(

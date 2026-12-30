@@ -53,6 +53,19 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    // 開きかけの古い接続は、新しい接続を開くときに閉じる。
+    // LiveKitの部品は、圏外の間に開こうとした接続を残す。Chromeは同じ相手への接続を1つずつ開くので、
+    // 残っていると、回線が戻っても、通話に入り直すのに10秒以上待たされる（livekit_client 2.16.0で確認）
+    let opening;
+    window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        if (opening?.readyState === WebSocket.CONNECTING) opening.close();
+        opening = this;
+      }
+    };
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

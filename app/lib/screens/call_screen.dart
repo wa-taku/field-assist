@@ -894,16 +894,32 @@ class _VideoFrozen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => IgnorePointer(
     child: ColoredBox(
-      color: Colors.black54,
+      color: Colors.black45,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           child: Semantics(
             liveRegion: true,
-            child: Text(
-              Strings.of(context).videoFrozen,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white),
+            // 映像の文字や目盛りと重なっても読めるように、下地を付ける
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.black87,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  const Icon(Icons.pause_circle_outline, color: Colors.white),
+                  Flexible(
+                    child: Text(
+                      Strings.of(context).videoFrozen,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

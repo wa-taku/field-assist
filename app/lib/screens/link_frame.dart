@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/server_link.dart';
@@ -69,13 +70,40 @@ class _LinkFrameState extends State<LinkFrame> {
           Expanded(
             child: MediaQuery(
               data: notice == null ? screen : screen.removePadding(removeTop: true),
-              child: child!,
+              // 画面は、同じ入れ物の中で先に描いたものを、読み上げの対象から外す。分けないと、帯が読まれない
+              child: Semantics(container: true, child: child),
             ),
           ),
+          if (kIsWeb) _glyphs(strings),
         ],
       );
     },
     child: widget.child,
+  );
+
+  /// ブラウザは、足りない文字の形を後から取り寄せる。圏外になってからでは間に合わない。
+  Widget _glyphs(Strings strings) => Offstage(
+    child: SizedBox(
+      height: 0,
+      child: Text(
+        [
+          strings.offline,
+          strings.offlineHint,
+          strings.offlineAskHint,
+          strings.offlineCallHint,
+          strings.backOnline,
+          strings.peerOffline,
+          strings.peerOfflineHint,
+          strings.videoFrozen,
+          strings.saidWhileOffline,
+          strings.waitingForLink,
+          strings.dontSend,
+          strings.reconnecting,
+          strings.endedLost,
+          strings.endedLostHint,
+        ].join(),
+      ),
+    ),
   );
 }
 

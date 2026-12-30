@@ -114,4 +114,72 @@ void main() {
       });
     });
   }
+
+  test('返事を諦めた問い合わせは、取り消す', () {
+    fakeAsync((time) {
+      http.BaseRequest? sent;
+      var aborted = false;
+      final client = _Catch((request) {
+        sent = request;
+        unawaited((request as http.Abortable).abortTrigger!.then((_) => aborted = true));
+      });
+      final info = ApiClient(
+        baseUrl: 'https://api.test',
+        client: client,
+      ).info(patience: const Duration(seconds: 4));
+      unawaited(expectLater(info, throwsA(isA<ApiException>())));
+      time.elapse(const Duration(seconds: 3));
+      expect((sent?.url.path, aborted), ('/v1/info', false));
+      time.elapse(const Duration(seconds: 1));
+      expect(aborted, isTrue);
+    });
+  });
+
+  test('返事が遅い間は届くかを確かめ、届かなければ待たずに諦める。届くなら待つ', () {
+    fakeAsync((time) {
+      for (final reachable in [true, false]) {
+        var asked = 0, aborted = false;
+        Object? error;
+        final api = ApiClient(
+          baseUrl: 'https://api.test',
+          client: _Catch(
+            (request) => (request as http.Abortable).abortTrigger!.then((_) => aborted = true),
+          ),
+          isReachable: ({sending = false}) async {
+            expect(sending, isTrue); // 写真を送っているので、長めに待ってもらう
+            asked++;
+            return reachable;
+          },
+        );
+        unawaited(
+          api
+              .ask('b_1', image: Uint8List(3), question: 'x')
+              .toList()
+              .then<void>((_) {}, onError: (Object e) => error = e),
+        );
+        time.elapse(const Duration(seconds: 2));
+        expect(asked, 0); // すぐに返るなら、確かめない
+        time.elapse(const Duration(seconds: 1));
+        expect((asked, aborted), (1, !reachable));
+        time.elapse(const Duration(seconds: 26));
+        expect((asked, error), (reachable ? 9 : 1, null));
+        time.elapse(const Duration(minutes: 1));
+        expect(asked, reachable ? 10 : 1); // 諦めた後は、確かめない
+      }
+      expect(time.pendingTimers, isEmpty);
+    });
+  });
+}
+
+/// 送られた問い合わせを見せて、返事はしない。
+class _Catch extends http.BaseClient {
+  _Catch(this.onSend);
+
+  final void Function(http.BaseRequest request) onSend;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    onSend(request);
+    return Completer<http.StreamedResponse>().future;
+  }
 }

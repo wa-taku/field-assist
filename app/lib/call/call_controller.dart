@@ -577,11 +577,26 @@ class CallController extends ChangeNotifier {
 
   /// 通信が切れて、つなぎ直している。
   void _onCutOff() {
-    unawaited(link.check()); // 圏外なのか、通話の接続だけが切れたのかを確かめる
+    unawaited(_hurryBack());
     _giveUp ??= Timer.periodic(_returnPatience, (timer) {
       if (link.offline) unawaited(_finish(EndReason.connectionLost));
     });
     _setPhase(CallPhase.reconnecting);
+  }
+
+  /// 圏外から戻ってもつながらなければ、すぐに入り直す。
+  ///
+  /// LiveKitの部品は間を空けて試すので、任せると10秒以上かかることがある。
+  Future<void> _hurryBack() async {
+    final room = _room;
+    // 圏外なのか、通話の接続だけが切れたのかを確かめる
+    if (room == null || await link.check()) return;
+    while (link.offline) {
+      if (!isCutOff) return;
+      await Future.any([link.nextOnline, closed]);
+    }
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (isCutOff && _room == room) await _onDisconnected(null, retrySeconds: [0, ..._retrySeconds]);
   }
 
   /// つながり直した。切れている間に話されたことを、文字で受け取る。
@@ -674,7 +689,10 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  Future<void> _onDisconnected(DisconnectReason? reason) async {
+  Future<void> _onDisconnected(
+    DisconnectReason? reason, {
+    List<int> retrySeconds = _retrySeconds,
+  }) async {
     final room = _room, events = _events;
     if (room == null || _phase == CallPhase.ended) return;
     _room = null;
@@ -694,9 +712,10 @@ class CallController extends ChangeNotifier {
         return _finish(EndReason.openedElsewhere);
       default:
     }
+    unawaited(link.check());
     _onCutOff();
     await _closeRoom(room, events);
-    for (final seconds in _retrySeconds) {
+    for (final seconds in retrySeconds) {
       await Future.any([Future<void>.delayed(Duration(seconds: seconds)), link.nextOnline]);
       // 圏外の間に試すと、戻った後も、届かない返事を待ち続けることがある
       while (link.offline && isCutOff) {

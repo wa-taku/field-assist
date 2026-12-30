@@ -17,7 +17,7 @@ void main() {
   CallController calling(MockClient client, {String? broadcastId, _Microphone? microphone}) =>
       CallController(
         api: ApiClient(baseUrl: 'http://localhost', client: client),
-        link: ServerLink(() async => true),
+        link: ServerLink((_) async => true),
         me: 'me',
         language: 'ja',
         devices: CallDevices(

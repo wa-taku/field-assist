@@ -72,10 +72,10 @@ class Settings extends ChangeNotifier {
   late final link = ServerLink(_reach)..addListener(_onLink);
   bool _wasOffline = false;
 
-  Future<bool> _reach() async {
+  Future<bool> _reach(Duration patience) async {
     if (!signedIn) return true; // サインインの画面は、自分で失敗を知らせる
     try {
-      await ApiClient(baseUrl: apiUrl, client: _http).info();
+      await ApiClient(baseUrl: apiUrl, client: _http).info(patience: patience);
     } on ApiException catch (error) {
       return error.code != 'offline';
     }
@@ -182,6 +182,7 @@ class Settings extends ChangeNotifier {
       notifyListeners();
     },
     onReach: link.report,
+    isReachable: link.check,
     client: _http,
   );
 

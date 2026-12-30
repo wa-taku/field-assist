@@ -345,11 +345,18 @@ class ApiClient {
     this.token,
     this.onSignInRequired,
     this.onReach,
+    this.isReachable,
     http.Client? client,
   }) : _http = client ?? http.Client();
 
   /// 答えの続きを待つ時間。手元のPCで動かすAIは、答え始めるまでに数分かかることがある。
   static const _answerPatience = Duration(seconds: 320);
+
+  /// 返事を待つ時間。
+  static const _patience = Duration(seconds: 15);
+
+  /// 写真や声を送り終えるまで待つ時間。
+  static const _sendPatience = Duration(seconds: 30);
 
   final String baseUrl;
 
@@ -361,10 +368,21 @@ class ApiClient {
 
   /// サーバーから返事が来たか、来なかったかを、送るたびに伝える。
   final void Function({required bool reached})? onReach;
+
+  /// サーバーに届くかを確かめる。返事が遅い間に使い、届かなければ、待たずに諦める。
+  ///
+  /// `sending` は、写真や声を送っているとき。
+  final Future<bool> Function({bool sending})? isReachable;
   final http.Client _http;
 
-  Future<ServerInfo> info() async {
-    final body = await _send('GET', '/v1/info', (body) => body, authorized: false);
+  Future<ServerInfo> info({Duration patience = _patience}) async {
+    final body = await _send(
+      'GET',
+      '/v1/info',
+      (body) => body,
+      authorized: false,
+      patience: patience,
+    );
     try {
       final login = body['login'] as Map<String, dynamic>;
       return ServerInfo(
@@ -555,18 +573,20 @@ class ApiClient {
     '/v1/questions/voice',
     (body) => body['text'] as String,
     body: {'sound': base64Encode(sound), 'language': language, 'scene': scene},
-    patience: const Duration(seconds: 30), // 音を送り終えるまで
+    patience: _sendPatience,
   );
 
   Stream<AnswerPart> _answer(String path, Object question) async* {
-    final response = await _open(
-      'POST',
-      path,
-      body: question,
-      patience: const Duration(seconds: 30), // 画像を送り終えるまで
-    );
-    if (response.statusCode >= 400) throw await _refusal(response);
+    final abort = Completer<void>(), watch = _watch(abort, sending: true);
     try {
+      final response = await _open(
+        'POST',
+        path,
+        body: question,
+        patience: _sendPatience,
+        abort: abort,
+      );
+      if (response.statusCode >= 400) throw await _refusal(response);
       final lines = response.stream
           .transform(utf8.decoder)
           .transform(const LineSplitter())
@@ -595,6 +615,8 @@ class ApiClient {
       throw const ApiException('assist_timeout');
     } on Exception {
       throw _unreached();
+    } finally {
+      watch?.cancel();
     }
     throw _unreached(); // 答えの途中で切れた
   }
@@ -610,17 +632,24 @@ class ApiClient {
     T Function(dynamic body) read, {
     Object? body,
     bool authorized = true,
-    Duration patience = const Duration(seconds: 15),
+    Duration patience = _patience,
   }) async {
-    final response = await _open(
-      method,
-      path,
-      body: body,
-      authorized: authorized,
-      patience: patience,
-    );
-    if (response.statusCode >= 400) throw await _refusal(response);
-    final text = await _textOf(response);
+    final abort = Completer<void>(), watch = _watch(abort, sending: patience == _sendPatience);
+    final String text;
+    try {
+      final response = await _open(
+        method,
+        path,
+        body: body,
+        authorized: authorized,
+        patience: patience,
+        abort: abort,
+      );
+      if (response.statusCode >= 400) throw await _refusal(response);
+      text = await _textOf(response);
+    } finally {
+      watch?.cancel();
+    }
     final dynamic decoded;
     try {
       decoded = text.isEmpty ? null : jsonDecode(text);
@@ -629,6 +658,18 @@ class ApiClient {
     }
     return _understand(() => read(decoded));
   }
+
+  /// 返事が遅い間、サーバーに届くかを確かめ続ける。
+  ///
+  /// AIの答えのように、返事が遅いだけのこともあるので、待つ時間は短くできない。
+  Timer? _watch(Completer<void> abort, {required bool sending}) => switch (isReachable) {
+    null => null,
+    final isReachable => Timer.periodic(const Duration(seconds: 3), (timer) async {
+      if (await isReachable(sending: sending) || !timer.isActive) return;
+      timer.cancel();
+      if (!abort.isCompleted) abort.complete();
+    }),
+  };
 
   /// 返事の残り。始まった後に通信が固まることもあるので、ここでも待つ時間を決める。
   Future<String> _textOf(http.StreamedResponse response) async {
@@ -665,7 +706,8 @@ class ApiClient {
     String path, {
     Object? body,
     bool authorized = true,
-    Duration patience = const Duration(seconds: 15),
+    Duration patience = _patience,
+    required Completer<void> abort,
   }) async {
     final String? bearer;
     try {
@@ -675,13 +717,26 @@ class ApiClient {
       rethrow;
     }
     try {
-      final request = http.Request(method, Uri.parse('$baseUrl$path'));
+      final request = http.AbortableRequest(
+        method,
+        Uri.parse('$baseUrl$path'),
+        abortTrigger: abort.future,
+      );
       if (bearer != null) request.headers['authorization'] = 'Bearer $bearer';
       if (body != null) {
         request.headers['content-type'] = 'application/json';
         request.body = jsonEncode(body);
       }
-      final response = await _http.send(request).timeout(patience);
+      final response = await _http
+          .send(request)
+          .timeout(
+            patience,
+            onTimeout: () {
+              // 残しておくと、ブラウザでは次の問い合わせがその後ろに並んで待たされる
+              if (!abort.isCompleted) abort.complete();
+              throw TimeoutException('no reply', patience);
+            },
+          );
       onReach?.call(reached: true);
       return response;
     } on FormatException {

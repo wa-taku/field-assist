@@ -26,7 +26,7 @@ void main() {
   late bool up;
   late int asked;
   setUp(() => (up, asked) = (true, 0));
-  ServerLink linked() => ServerLink(() async {
+  ServerLink linked() => ServerLink((_) async {
     asked++;
     return up;
   });
@@ -68,7 +68,7 @@ void main() {
   test('返事が来ないときも、待ち続けずに圏外とし、確かめ続ける', () {
     fakeAsync((time) {
       final replies = <Completer<bool>>[];
-      final link = ServerLink(() => (replies..add(Completer())).last.future);
+      final link = ServerLink((_) => (replies..add(Completer())).last.future);
       unawaited(link.check());
       time.elapse(const Duration(seconds: 3, milliseconds: 900));
       expect(link.offline, isFalse);
@@ -83,12 +83,48 @@ void main() {
     });
   });
 
-  test('次を確かめ始めた後に届いた返事は、つながった方だけ使う', () {
+  test('確かめている途中でまた頼まれても、同じ結果を使う', () {
     fakeAsync((time) {
-      final replies = <Completer<bool>>[];
-      final link = ServerLink(() => (replies..add(Completer())).last.future);
+      final link = ServerLink((_) {
+        asked++;
+        return Completer<bool>().future;
+      });
+      // 返事の遅い問い合わせが、何度も頼む。前の結果を捨てると、いつまでも決まらない
+      final slow = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(link.check()));
+      time.elapse(const Duration(milliseconds: 4900));
+      expect((asked, link.offline), (1, false));
+      time.elapse(const Duration(milliseconds: 100));
+      expect((asked, link.offline), (1, true));
+      slow.cancel();
+      link.dispose();
+      time.elapse(const Duration(seconds: 10));
+    });
+  });
+
+  test('写真や声を送っている間は、確かめる返事を長めに待つ', () {
+    fakeAsync((time) {
+      final waits = <int>[];
+      final link = ServerLink((patience) {
+        waits.add(patience.inSeconds);
+        return Completer<bool>().future;
+      });
+      unawaited(link.check(sending: true));
+      time.elapse(const Duration(seconds: 11));
+      expect((waits.join(','), link.offline), ('12', false));
+      time.elapse(const Duration(seconds: 5));
+      expect((waits.join(','), link.offline), ('12,4', true)); // 圏外と分かった後は、短く確かめる
+      link.dispose();
+      time.elapse(const Duration(seconds: 10));
+    });
+  });
+
+  test('通信が切り替わった後は確かめ直し、前の返事は、つながった方だけ使う', () {
+    fakeAsync((time) {
+      final replies = <Completer<bool>>[], network = StreamController<Object?>(sync: true);
+      final link = ServerLink((_) => (replies..add(Completer())).last.future)
+        ..watch(network.stream);
       for (var i = 0; i < 3; i++) {
-        unawaited(link.check()); // Wi-Fiと携帯回線の切り替わりなどで、続けて確かめる
+        network.add('mobile');
       }
       replies[0].complete(false);
       time.flushMicrotasks();
@@ -252,6 +288,8 @@ void main() {
     await tester.pump();
     expect(find.text('オフラインです'), findsOneWidget);
     expect(find.textContaining('自動で戻ります'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('オフラインです')), findsOneWidget); // 読み上げでも分かる
+    expect(find.bySemanticsLabel('最初の画面'), findsOneWidget);
     // 重ならずに、下がる
     expect(tester.getTopLeft(find.byType(AppBar)).dy, greaterThan(before));
     expect(

@@ -102,6 +102,9 @@ class FakeServer {
   /// 終わるまで、写真を添えた質問に答えない。
   Completer<void>? thinking;
 
+  /// 圏外にする。
+  void cut() => broken = () async => throw http.ClientException('offline');
+
   /// 決めると、そのとおりに返す。nullなら、いつもどおりに返す。
   Future<http.Response> Function()? broken;
 
@@ -381,19 +384,20 @@ Future<Settings> settings({
   return Settings.load(client: (server ?? FakeServer()).client, auth: auth);
 }
 
-Widget app(Widget home, {String language = 'ja', double textScale = 1}) => MaterialApp(
-  locale: screenLocale(language),
-  localizationsDelegates: localizationsDelegates,
-  supportedLocales: Strings.supportedLocales,
-  builder: (context, child) => MediaQuery(
-    data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
-    child: child!,
-  ),
-  home: home,
-);
+Widget app(Widget home, {String language = 'ja', double textScale = 1, ServerLink? link}) =>
+    MaterialApp(
+      locale: screenLocale(language),
+      localizationsDelegates: localizationsDelegates,
+      supportedLocales: Strings.supportedLocales,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: link == null ? child! : LinkFrame(link: link, child: child!),
+      ),
+      home: home,
+    );
 
 /// 本物のアプリと同じく、画面の上に、通信の知らせを出す。
-Widget framed(Settings settings, Widget home) => app(LinkFrame(link: settings.link, child: home));
+Widget framed(Settings settings, Widget home) => app(home, link: settings.link);
 
 /// 左半分が赤、右半分が青の映像。
 Future<ui.Image> halves() {
@@ -435,6 +439,34 @@ void main() {
     await tester.tap(find.text('中文（简体）'));
     await tester.pumpAndSettle();
     expect(find.text('观看直播'), findsOneWidget);
+  });
+
+  testWidgets('圏外の間はホームのボタンを淡くし、押すと確かめてから開く', (tester) async {
+    final server = FakeServer(), s = await settings(server: server);
+    await tester.pumpWidget(framed(s, HomeScreen(settings: s)));
+    await tester.pumpAndSettle();
+    Color? watch() => tester
+        .widget<Material>(
+          find.ancestor(of: find.text('配信を見る'), matching: find.byType(Material)).first,
+        )
+        .color;
+    final usual = watch();
+    server.cut();
+    await s.link.check();
+    await tester.pump();
+    expect(find.text('オフラインです'), findsOneWidget);
+    expect(watch(), isNot(usual));
+    await tester.tap(find.text('配信を見る'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(BroadcastListScreen), findsNothing);
+    server.broken = null; // 帯が消える前に押しても、待たずに開ける
+    await tester.tap(find.text('配信を見る'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(BroadcastListScreen), findsOneWidget);
+    expect(find.text('つながりました'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    s.link.dispose();
   });
 
   const live = {
@@ -1102,7 +1134,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
-            link: ServerLink(() async => true),
+            link: ServerLink((_) async => true),
             language: 'ja',
             capture: () async => still.clone(),
             ask: (image, question) {
@@ -1192,7 +1224,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
-            link: ServerLink(() async => true),
+            link: ServerLink((_) async => true),
             language: 'ja',
             capture: () async => tries++ == 0 ? throw StateError('no video') : still.clone(),
             ask: (_, _) => fail('送る画像がない'),
@@ -1220,7 +1252,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
-            link: ServerLink(() async => true),
+            link: ServerLink((_) async => true),
             language: 'ja',
             capture: () async => still.clone(),
             ask: (_, _) => const Stream.empty(),
@@ -1297,9 +1329,72 @@ void main() {
     expect(camera.held, 0);
   });
 
+  testWidgets('圏外の間は質問を預かり、つながると送る。やめることもできる', (tester) async {
+    final server = FakeServer(assist: true), s = await settings(server: server);
+    await s.refreshServerInfo();
+    final camera = FakePhoto((await tester.runAsync(halves))!);
+    await tester.pumpWidget(framed(s, askAlone(s, camera)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('撮影する'));
+    await tester.pumpAndSettle();
+    server.cut();
+    await tester.tap(find.text('これが何かを教えてください'));
+    await settle(tester);
+    await tester.pump();
+    expect(find.text('オフラインです'), findsOneWidget);
+    expect(find.text('質問は預かり、つながると自動で送ります。'), findsOneWidget);
+    expect(find.text('つながるのを待っています'), findsOneWidget);
+    expect(find.text('画像を見ています…'), findsNothing);
+
+    await tester.tap(find.text('送るのをやめる'));
+    await tester.pump();
+    expect(find.text('つながるのを待っています'), findsNothing);
+    await tester.tap(find.text('計器の値を読んでください'));
+    await settle(tester);
+    expect(find.text('つながるのを待っています'), findsOneWidget);
+    expect(server.requests, isEmpty);
+    server.broken = null;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('つながりました'), findsOneWidget);
+    expect(find.text('型番はA-1です。'), findsOneWidget);
+    expect(server.requests.single, contains('"計器の値を読んでください"')); // やめた方は送らない
+    await tester.pumpWidget(const SizedBox());
+    expect(s.link.use, LinkUse.none);
+    s.link.dispose();
+  });
+
+  testWidgets('通話中に圏外になったら、質問の画面の上にも知らせる', (tester) async {
+    final still = (await tester.runAsync(halves))!;
+    var up = true;
+    final link = ServerLink((_) async => up)..use = LinkUse.calling;
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: AskSheet(
+            link: link,
+            language: 'ja',
+            capture: () async => still.clone(),
+            ask: (_, _) => const Stream.empty(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('オフラインです'), findsNothing);
+    up = false;
+    await link.check();
+    await tester.pump();
+    expect(find.text('オフラインです'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    link.dispose();
+  });
+
   group('声で聞く', () {
     late FakeServer server;
     late FakeVoice voice;
+    late Settings s;
 
     /// 写真を撮り、質問できるところまで進む。
     Future<void> open(WidgetTester tester) async {
@@ -1308,7 +1403,7 @@ void main() {
           '{"text":"型番はA-1です。"}\n{"sound":"${base64Encode([49])}"}\n'
           '{"text":"電圧は200Vです。"}\n{"sound":"${base64Encode([50])}"}\n{"done":true}\n';
       voice = FakeVoice();
-      final s = await settings(server: server);
+      s = await settings(server: server);
       await s.refreshServerInfo();
       final photo = FakePhoto((await tester.runAsync(halves))!);
       await tester.pumpWidget(app(askAlone(s, photo, voice)));
@@ -1388,7 +1483,7 @@ void main() {
       final answers = <StreamController<AnswerPart>>[];
       final voice = FakeVoice();
       final sheet = AskSheet(
-        link: ServerLink(() async => true),
+        link: ServerLink((_) async => true),
         language: 'ja',
         capture: () async => still.clone(),
         ask: (_, _) => (answers..add(StreamController())).last.stream,
@@ -1494,6 +1589,29 @@ void main() {
       expect(find.byTooltip('答えをもう一度聞く'), findsOneWidget);
     });
 
+    testWidgets('圏外の間は声を預かり、つながると送る。やめることもできる', (tester) async {
+      await open(tester);
+      for (final drop in [true, false]) {
+        await press(tester, '声で聞く');
+        server.cut();
+        await press(tester, '話し終えたら押す');
+        await tester.pump();
+        expect(voice.recording, isFalse);
+        expect(find.text('つながるのを待っています'), findsOneWidget);
+        if (drop) await tester.tap(find.byTooltip('送るのをやめる'));
+        server.broken = null;
+        await tester.pump(const Duration(seconds: 3));
+        for (var i = 0; i < 4; i++) {
+          await settle(tester);
+        }
+        expect(find.text('つながるのを待っています'), findsNothing);
+        expect(server.requests, hasLength(drop ? 0 : 2));
+      }
+      expect(find.textContaining('型番は？'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      s.link.dispose();
+    });
+
     testWidgets('30秒たつと、そこまでを送る', (tester) async {
       await open(tester);
       await press(tester, '声で聞く');
@@ -1525,6 +1643,7 @@ void main() {
     late FakeVoice voice;
     late FakePhoto camera;
     late Settings s;
+    late FakeAlerts alerts;
 
     Future<void> open(WidgetTester tester, {bool denied = false}) async {
       server = FakeServer(assist: true, voice: true)..answer = '$answered$done\n';
@@ -1532,7 +1651,8 @@ void main() {
       s = await settings(server: server);
       await s.refreshServerInfo();
       camera = FakePhoto((await tester.runAsync(halves))!);
-      await tester.pumpWidget(app(askAlone(s, camera, voice)));
+      alerts = FakeAlerts();
+      await tester.pumpWidget(app(askAlone(s, camera, voice, alerts)));
       await tester.pumpAndSettle();
     }
 
@@ -1617,6 +1737,92 @@ void main() {
       expect(server.requests, hasLength(2));
       expect(voice.played, isEmpty);
       expect(voice.recording, isTrue);
+    });
+
+    /// 圏外のまま話し、預かったことを確かめる。
+    Future<void> sayOffline(WidgetTester tester, {int times = 1}) async {
+      server.cut();
+      for (var i = 0; i < times; i++) {
+        voice.say();
+        await settle(tester);
+      }
+      await tester.pump();
+      expect(find.text('つながるのを待っています'), findsOneWidget);
+      expect(alerts.rung, ['切れた']);
+      expect(server.requests, isEmpty);
+      expect(voice.recording, isTrue);
+    }
+
+    Future<void> reconnect(WidgetTester tester) async {
+      server.broken = null;
+      await tester.pump(const Duration(seconds: 3));
+      for (var i = 0; i < 12; i++) {
+        await settle(tester);
+      }
+      expect(find.text('つながるのを待っています'), findsNothing);
+    }
+
+    testWidgets('圏外で話した質問は預かり、つながると、そのとき撮った写真と一緒に送る', (tester) async {
+      await open(tester);
+      server.spoken = '{"heard":"これは何？"}\n$photo\n$done\n';
+      await sayOffline(tester);
+      expect(camera.done, ['open', 'take']); // 話し終わったときに撮ってある
+      await reconnect(tester);
+      expect(server.requests, hasLength(2));
+      expect(camera.done, ['open', 'take']);
+      expect(find.text('「高温注意」です。'), findsOneWidget);
+      await endReading(tester);
+      expect(voice.recording, isTrue);
+      await tester.pumpWidget(const SizedBox());
+      s.link.dispose();
+    });
+
+    testWidgets('圏外の間に続けて話しても、順に答える。預かるのは、新しい方から決まった数まで', (tester) async {
+      await open(tester);
+      await s.setReadAloud(false);
+      server.spoken = '{"heard":"これは？"}\n$answered$done\n';
+      await sayOffline(tester, times: 6);
+      await reconnect(tester);
+      expect(server.requests, hasLength(4)); // 送りかけの1つと、預かった3つ
+      expect(find.text('そのまま話しかけてください'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      s.link.dispose();
+    });
+
+    testWidgets('預かった質問を送るのをやめると、全部捨てて、また聞く', (tester) async {
+      await open(tester);
+      await sayOffline(tester, times: 3);
+      await tester.tap(find.text('送るのをやめる'));
+      await tester.pump();
+      expect(find.text('そのまま話しかけてください'), findsOneWidget);
+      expect(voice.recording, isTrue);
+      await reconnect(tester);
+      expect(server.requests, isEmpty);
+      await say(tester, 'これは何？', photo); // 戻った後は、いつもどおりに答える
+      expect(server.requests, hasLength(2));
+      await endReading(tester);
+      await tester.pumpWidget(const SizedBox());
+      s.link.dispose();
+    });
+
+    testWidgets('答えの途中で圏外になったら、つながってから、もう一度初めから答える', (tester) async {
+      await open(tester);
+      server.thinking = Completer();
+      await say(tester, 'これは何？', photo);
+      voice.end();
+      server.cut();
+      server.thinking!.completeError(http.ClientException('closed'));
+      server.thinking = null;
+      await settle(tester);
+      await tester.pump();
+      expect(find.text('つながるのを待っています'), findsOneWidget);
+      expect(voice.recording, isTrue); // 次の質問も聞ける
+      await reconnect(tester);
+      expect(find.text('「高温注意」です。'), findsOneWidget);
+      expect(alerts.rung, ['切れた']);
+      await endReading(tester);
+      await tester.pumpWidget(const SizedBox());
+      s.link.dispose();
     });
 
     testWidgets('失敗を知らせて、また聞く。回数を使い切ったら、マイクを切る', (tester) async {
@@ -1884,7 +2090,7 @@ void main() {
         for (final screen in [
           Scaffold(
             body: AskSheet(
-              link: ServerLink(() async => true),
+              link: ServerLink((_) async => true),
               language: 'ja',
               capture: () async => still.clone(),
               ask: (_, _) => const Stream.empty(),
@@ -1892,7 +2098,7 @@ void main() {
           ),
           Scaffold(
             body: AskSheet(
-              link: ServerLink(() async => true),
+              link: ServerLink((_) async => true),
               key: const Key('failed'),
               language: 'ja',
               capture: () async => throw StateError('no video'),
@@ -1911,7 +2117,7 @@ void main() {
             ),
           Scaffold(
             body: AskSheet(
-              link: ServerLink(() async => true),
+              link: ServerLink((_) async => true),
               key: const Key('alone'),
               language: 'ja',
               capture: () async => still.clone(),
@@ -1921,7 +2127,7 @@ void main() {
           ),
           Scaffold(
             body: AskSheet(
-              link: ServerLink(() async => true),
+              link: ServerLink((_) async => true),
               key: const Key('voice'),
               language: 'ja',
               capture: () async => still.clone(),

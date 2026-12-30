@@ -23,10 +23,14 @@ enum LinkUse {
 class ServerLink extends ChangeNotifier {
   ServerLink(this._reach);
 
-  /// 返事が来ればtrue。
-  final Future<bool> Function() _reach;
+  /// 返事が来ればtrue。渡した時間だけ待ち、来なければ問い合わせを取り消す。
+  final Future<bool> Function(Duration patience) _reach;
 
+  /// 1回の確かめで、返事を待つ時間。
   static const _patience = Duration(seconds: 4);
+
+  /// 写真や声を送っている間に待つ時間。遅い回線では、確かめる方も順番を待つ。
+  static const _longPatience = Duration(seconds: 12);
   static const _interval = Duration(seconds: 3);
 
   /// 「つながりました」と出しておく時間。
@@ -65,12 +69,12 @@ class ServerLink extends ChangeNotifier {
   set visible(bool value) {
     if (_visible == value) return;
     _visible = value;
-    if (value) unawaited(check());
+    if (value) unawaited(_check());
   }
 
   /// [changes] は、Wi-Fiと携帯回線の切り替わりなど、端末の通信が変わったとき。
   void watch(Stream<Object?> changes) => _network = changes.listen(
-    (_) => unawaited(check()),
+    (_) => unawaited(_check()),
     onError: (Object error) => debugPrint('could not watch the network: $error'),
   );
 
@@ -84,12 +88,27 @@ class ServerLink extends ChangeNotifier {
     }
   }
 
-  Future<void> check() async {
+  Future<bool>? _checking;
+
+  /// 確かめて、届けばtrueを返す。確かめている途中なら、その結果を使う。
+  Future<bool> check({bool sending = false}) =>
+      _checking ?? _check(sending ? _longPatience : _patience);
+
+  /// 端末の通信が変わったときなど、途中の結果が当てにならないときに、確かめ直す。
+  Future<bool> _check([Duration patience = _patience]) {
+    late final Future<bool> checking;
+    checking = _ask(patience).whenComplete(() {
+      if (_checking == checking) _checking = null;
+    });
+    return _checking = checking;
+  }
+
+  Future<bool> _ask(Duration patience) async {
     final round = ++_round;
     _again?.cancel();
-    final reached = await _reach().timeout(_patience, onTimeout: () => false);
-    if (_disposed || (round != _round && !reached)) return;
-    _set(offline: !reached);
+    final reached = await _reach(patience).timeout(patience, onTimeout: () => false);
+    if (!_disposed && (round == _round || reached)) _set(offline: !reached);
+    return !_offline;
   }
 
   void _checkAgain() {
