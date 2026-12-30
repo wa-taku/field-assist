@@ -56,6 +56,7 @@
 | 知りたいこと | 資料 |
 |---|---|
 | Azureにサーバーを作る。費用、止め方、消し方 | [Terraformの手順](docs/setup-terraform.md) |
+| LiveKit Cloudを契約せず、映像と音声の中継を自社のVMで動かす | [LiveKitを自社のVMで動かす手順](docs/setup-livekit-vm.md) |
 | `main` に入れた変更を、自動でAzureに反映する | [CI/CDの手順](docs/ci-cd.md) |
 | 社外の人もサインインできるようにする | [Entra External IDの設定](docs/setup-entra.md) |
 | 何組まで通話できるか、いくらかかるか | [サーバーの置き場所と規模](docs/hosting.md) |

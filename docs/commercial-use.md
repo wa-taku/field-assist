@@ -43,7 +43,7 @@ Apache License 2.0は、LiveKitの名前やロゴを使う権利を与えてい�
 | アプリのFlutter部品 | 110 | MIT、BSD、Apache。MPL 2.0の2つはLinux用で、スマートフォンのアプリには入らない |
 | LiveKitの部品（`livekit_ffi`）に組み込まれたRustの部品 | 46 | MIT、Apache。MPL 2.0の `uniffi_core` だけは、入手先をライセンス画面に載せた。変更せずに使うので、アプリのソースコードを公開する必要はない見込み |
 | アプリのAndroid固有の部品 | 116 | Apache、BSD |
-| コンテナ | 5 | LiveKit、PostgreSQL、Caddy、Azurite、Python |
+| コンテナ | 5 | LiveKit、PostgreSQL、Caddy（自社のVMでは、通信を振り分ける部品 caddy-l4 の入ったもの。どちらもApache）、Azurite、Python |
 
 - インフラを作るTerraformは、OSSではなくBusiness Source License 1.1です。自社のサービスを動かすために使うのは認められています。Terraformと競合する有料の製品に組み込むことは、認められていません。
 - **AGPLだけの部品はありません。** AGPLは、サービスとして提供するだけでもソースコードの公開を求める条件です。

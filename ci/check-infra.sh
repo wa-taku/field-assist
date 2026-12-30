@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-shellcheck ci/*.sh infra/state.sh infra/app/livekit/start.sh
+shellcheck ci/*.sh infra/state.sh infra/app/livekit/*.sh server/livekit/*.sh
 terraform fmt -check -recursive -diff infra
 for stack in setup app; do
   echo "== infra/$stack"

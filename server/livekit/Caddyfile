@@ -1,3 +1,27 @@
-{$DOMAIN} {
-	reverse_proxy 127.0.0.1:7880
+{
+	# 証明書は certificate.sh が入れる
+	auto_https off
+	servers :443 {
+		protocols h1
+		listener_wrappers {
+			layer4 {
+				# HTTPSをほどいた後に働く。中継（TURN）の通信は、必ず0のバイトで始まる。HTTPは文字で始まる
+				@turn regexp ^\x00 1
+				route @turn {
+					proxy {
+						proxy_protocol v2
+						upstream 127.0.0.1:5349
+					}
+				}
+			}
+		}
+	}
+}
+
+https://{$DOMAIN} {
+	tls /certs/livekit.pem /certs/livekit.pem
+	reverse_proxy 127.0.0.1:7880 {
+		# 証明書を入れ替えても、進行中の通話を切らない
+		stream_close_delay 24h
+	}
 }

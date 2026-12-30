@@ -289,7 +289,8 @@ async def test_only_one_translator_stays():
         # 訳の声が二重に流れないことを確かめる。接続し終わる前に抜けた側は、声を出していなくても、
         # 参加者の一覧には20秒ほど残ることがあるので、人数では数えない
         await asyncio.sleep(5)
-        assert sorted(voices(supporter)) == ["en", "ja"]
+        # 後から来た側が残るときは、接続に時間がかかり、声がまだ出ていないことがある
+        await until(lambda: sorted(voices(supporter)) == ["en", "ja"])
         await until(lambda: supporter.state() == "on")
 
 

@@ -37,6 +37,9 @@ mock_provider "azurerm" {
   }
 }
 mock_provider "azuread" {
+  mock_data "azuread_service_principal" {
+    defaults = { object_id = "88888888-8888-8888-8888-888888888888" }
+  }
   mock_resource "azuread_application_registration" {
     defaults = {
       id        = "/applications/66666666-6666-6666-6666-666666666666"
@@ -190,4 +193,28 @@ run "rejects_overseas_location" {
     location = "eastus"
   }
   expect_failures = [var.location]
+}
+
+run "certificate_vault_is_optional" {
+  assert {
+    condition     = output.app.certificate_vault == null && length(azurerm_key_vault.certificate) + length(azurerm_role_assignment.certificate) == 0
+    error_message = "livekit_certificate を指定しないときに、証明書の置き場所を作ろうとしています"
+  }
+}
+
+run "certificate_vault_is_separate" {
+  variables {
+    livekit_certificate = true
+  }
+  assert {
+    condition     = azurerm_key_vault.certificate[0].name != azurerm_key_vault.main.name && output.certificate_vault == azurerm_key_vault.certificate[0].name
+    error_message = "証明書を、ほかの秘密の値と同じ場所に置いています"
+  }
+  assert {
+    condition = { for name, r in azurerm_role_assignment.certificate : name => [r.role_definition_name, r.principal_id] } == {
+      issuer  = ["Key Vault Secrets Officer", "88888888-8888-8888-8888-888888888888"]
+      livekit = ["Key Vault Secrets User", "44444444-4444-4444-4444-444444444444"]
+    }
+    error_message = "証明書を書けるのは発行するサービスだけ、VMは読むだけにします"
+  }
 }

@@ -2,3 +2,5 @@
 __pycache__/
 .env
 /field/
+livekit/certs/
+*.pfx

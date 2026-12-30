@@ -111,16 +111,36 @@ resource "azurerm_postgresql_flexible_server_database" "main" {
 
 # ---- LiveKit ----
 
+# 購入したApp Service証明書。保存先を調べて、VMに教える
+data "azurerm_app_service_certificate_order" "livekit" {
+  count = var.livekit_server == null ? 0 : 1
+
+  name                = var.livekit_server.certificate
+  resource_group_name = local.setup.resource_group
+
+  lifecycle {
+    precondition {
+      condition     = try(local.setup.certificate_vault, null) != null
+      error_message = "先に infra/setup で livekit_certificate = true にして terraform apply を動かし、証明書の置き場所を作ってください。"
+    }
+    postcondition {
+      condition     = try(lower(self.certificates[0].key_vault_id) == lower(local.setup.certificate_vault.id), false)
+      error_message = "App Service証明書を、infra/setup が作ったKey Vault（cert-〜）に保存してください。手順は docs/setup-livekit-vm.md にあります。"
+    }
+  }
+}
+
 module "livekit" {
   source = "./livekit"
   count  = var.livekit_server == null ? 0 : 1
 
-  server         = var.livekit_server
-  resource_group = local.setup.resource_group
-  location       = local.setup.location
-  identity_id    = local.setup.livekit_identity_id
-  secret_url     = "${local.setup.key_vault_uri}secrets/livekit-server-secret"
-  webhook_url    = "https://${azurerm_container_app.api.ingress[0].fqdn}/v1/livekit/webhook"
+  server          = var.livekit_server
+  resource_group  = local.setup.resource_group
+  location        = local.setup.location
+  identity_id     = local.setup.livekit_identity_id
+  secret_url      = "${local.setup.key_vault_uri}secrets/livekit-server-secret"
+  certificate_url = "${local.setup.certificate_vault.uri}secrets/${data.azurerm_app_service_certificate_order.livekit[0].certificates[0].key_vault_secret_name}"
+  webhook_url     = "https://${azurerm_container_app.api.ingress[0].fqdn}/v1/livekit/webhook"
 }
 
 locals {

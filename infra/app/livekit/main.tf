@@ -11,7 +11,6 @@ terraform {
 locals {
   name    = "livekit"
   api_key = "assist"
-  host    = coalesce(var.server.domain, azurerm_public_ip.main.fqdn)
   files   = "${path.module}/../../../server/livekit"
 }
 
@@ -48,7 +47,7 @@ resource "azurerm_network_security_group" "main" {
 
 resource "azurerm_network_security_rule" "inbound" {
   for_each = {
-    web       = { priority = 100, protocol = "Tcp", ports = ["80", "443"] } # 80は証明書の取得に使う
+    web       = { priority = 100, protocol = "Tcp", ports = ["443"] } # 通話の開始と、中継（TURN）
     media-udp = { priority = 110, protocol = "Udp", ports = ["7882"] }
     media-tcp = { priority = 120, protocol = "Tcp", ports = ["7881"] } # UDPが通らない回線で使う
   }
@@ -89,25 +88,36 @@ resource "azurerm_network_interface" "main" {
 locals {
   # start.sh が、ここにLiveKitの秘密の値を足して .env にする
   settings = join("", [for name, value in {
-    DOMAIN          = local.host
+    DOMAIN          = var.server.domain
     PUBLIC_IP       = azurerm_public_ip.main.ip_address
+    PRIVATE_IP      = azurerm_network_interface.main.private_ip_address
     LIVEKIT_API_KEY = local.api_key
     WEBHOOK_URL     = var.webhook_url
+    SECRET_URL      = var.secret_url
+    CERTIFICATE_URL = var.certificate_url
   } : "${name}=${value}\n"])
+
+  # 証明書は約半年ごとに新しくなる。毎日、日本時間の午前3時17分に確かめ、変わっていれば入れ替える
+  renewal = "17 18 * * * root /opt/livekit/renew.sh 2>&1 | logger -t livekit-certificate\n"
 
   # 最初の起動のときだけ動く設定（cloud-init）。JSONはYAMLとしても読める
   first_boot = {
     package_update = true
-    packages       = ["docker.io", "docker-compose-v2", "jq"]
+    packages       = ["cron", "docker.io", "docker-compose-v2", "jq"]
     write_files = [
-      for file in [
-        { name = "compose.yaml", content = filebase64("${local.files}/compose.yaml"), mode = "0644" },
-        { name = "Caddyfile", content = filebase64("${local.files}/Caddyfile"), mode = "0644" },
-        { name = "settings", content = base64encode(local.settings), mode = "0644" },
-        { name = "start.sh", content = filebase64("${path.module}/start.sh"), mode = "0755" },
-      ] : { path = "/opt/livekit/${file.name}", encoding = "b64", content = file.content, permissions = file.mode }
+      for path, file in merge(
+        { for name in ["compose.yaml", "Caddyfile", "godaddy-chain.pem", "godaddy-root.pem"] :
+        "/opt/livekit/${name}" => { content = filebase64("${local.files}/${name}"), mode = "0644" } },
+        { for name in ["start.sh", "renew.sh", "secret.sh"] :
+        "/opt/livekit/${name}" => { content = filebase64("${path.module}/${name}"), mode = "0755" } },
+        {
+          "/opt/livekit/certificate.sh"     = { content = filebase64("${local.files}/certificate.sh"), mode = "0755" }
+          "/opt/livekit/settings"           = { content = base64encode(local.settings), mode = "0644" }
+          "/etc/cron.d/livekit-certificate" = { content = base64encode(local.renewal), mode = "0644" }
+        },
+      ) : { path = path, encoding = "b64", content = file.content, permissions = file.mode }
     ]
-    runcmd = [["/opt/livekit/start.sh", var.secret_url]]
+    runcmd = [["/opt/livekit/start.sh"]]
   }
 }
 
@@ -146,7 +156,7 @@ resource "azurerm_linux_virtual_machine" "main" {
   }
 
   lifecycle {
-    # 設定ファイルが変わっても、通話中のVMを勝手に作り直さない。作り直し方は docs/setup-terraform.md
+    # 設定ファイルが変わっても、通話中のVMを勝手に作り直さない。作り直し方は docs/setup-livekit-vm.md
     ignore_changes = [custom_data]
   }
 }
