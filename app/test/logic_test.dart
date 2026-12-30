@@ -216,6 +216,22 @@ void main() {
       log.add(caption(id: 'c4'));
       expect(log.items.map((c) => c.id), ['c2', 'c4']);
     });
+
+    test('通信が切れていた間の発言だと分かる。LiveKitが先に届けていても変わらない', () {
+      final log = CaptionLog(me: 'me', language: 'en')..add(caption(id: 'seen'));
+      log.onCutOff();
+      log.add(caption(id: 'resent')); // LiveKitが送り直したもの
+      for (final id in ['seen', 'resent', 'unseen']) {
+        log.add(caption(id: id), late: true);
+      }
+      log.add(caption(id: 'new'));
+      expect(log.items.where(log.isLate).map((c) => c.id), ['resent', 'unseen']);
+
+      // もう一度切れても、前に届いたものを、その間の発言とは言わない
+      log.onCutOff();
+      log.add(caption(id: 'new'), late: true);
+      expect(log.items.where(log.isLate).map((c) => c.id), ['resent', 'unseen']);
+    });
   });
 
   group('小型ディスプレイ', () {

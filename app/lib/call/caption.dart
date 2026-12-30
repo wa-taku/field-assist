@@ -74,17 +74,24 @@ class CaptionLog {
   /// 通信が切れていた間に話され、後から届いたもの。
   final Set<String> _late = {};
 
+  /// 通信が切れる前に、もう出ていたもの。
+  Set<String> _beforeCut = const {};
+
   List<Caption> get items => List.unmodifiable(_items.values);
 
   bool isLate(Caption caption) => _late.contains(caption.id);
 
+  /// 通信が切れたとき。
+  void onCutOff() => _beforeCut = _items.keys.toSet();
+
   /// 字幕を取り込む。表示に関係しないものなら、falseを返す。
   ///
-  /// [late] は、通信が切れていた人に送り直されたもの。すでに見たものも混じっている。
+  /// [late] は、通信が切れていた人に送り直されたもの。切れる前に見たものも混じっている。
+  /// LiveKitも、切れていた間の知らせを送り直すので、ふつうの字幕として先に届いていることがある。
   bool add(Caption caption, {bool late = false}) {
     // 相手の発言は、自分の言語への訳だけを出す。自分の発言は、相手に届いた訳を出す
     if (caption.speaker != me && caption.language != language) return false;
-    if (late && !_items.containsKey(caption.id)) _late.add(caption.id);
+    if (late && !_beforeCut.contains(caption.id)) _late.add(caption.id);
     _items[caption.id] = caption;
     if (_items.length > limit) _late.remove(_items.remove(_items.keys.first)!.id);
     return true;

@@ -581,6 +581,7 @@ class CallController extends ChangeNotifier {
   /// 通信が切れて、つなぎ直している。
   void _onCutOff() {
     unawaited(_hurryBack());
+    if (_giveUp == null) captions.onCutOff();
     _giveUp ??= Timer.periodic(_returnPatience, (timer) {
       if (link.offline) unawaited(_finish(EndReason.connectionLost));
     });

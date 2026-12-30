@@ -321,7 +321,7 @@ final class CallTests: XCTestCase {
 
     /// 通話中と、1人で聞くときに、サーバーから返事が来なくなる。
     func testOffline() throws {
-        let offline = "label BEGINSWITH 'You\u{2019}re offline'", waiting = "label BEGINSWITH 'Waiting for a connection'"
+        let offline = "label BEGINSWITH 'You\u{2019}re offline'", waiting = "label CONTAINS 'Waiting for a connection'"
         try startWatching()
         ask("サーバーを止める")
         say("★ 返事が来なくなった")

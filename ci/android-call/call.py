@@ -537,11 +537,12 @@ def offline(peer):
         expect("^Read the gauge$")
         link.cut()
         tap("^Read the gauge$")
-        expect("^Waiting for a connection", seconds=30)
+        waiting = "Waiting for a connection"  # 答えの見出しと、1つの言葉にまとまっている
+        expect(waiting, seconds=30)
         expect(OFFLINE)
         describe("圏外で預かった質問")
         link.heal(after=20)
-        expect("^Waiting for a connection", shown=False, seconds=30)
+        expect(waiting, shown=False, seconds=30)
         expect("これはテスト用の答えです", seconds=20)  # テスト用のAIは、いつも日本語で答える
         describe("戻った後に届いた答え")
         tap("^Close$")
