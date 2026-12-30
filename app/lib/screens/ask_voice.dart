@@ -35,7 +35,8 @@ class VoiceBar extends StatefulWidget {
     super.key,
     required this.voice,
     required this.enabled,
-    required this.again,
+    required this.asked,
+    required this.answering,
     required this.onStart,
     required this.onActive,
     required this.onHeard,
@@ -44,8 +45,11 @@ class VoiceBar extends StatefulWidget {
   final AskVoice voice;
   final bool enabled;
 
-  /// 直前の質問も声だった。聞き違えていたら、言い直してもらう。
-  final bool again;
+  /// 直前の質問も声だった。聞き違えていたときの直し方を知らせる。
+  final bool asked;
+
+  /// その答えを受け取っている途中。押すと、答えをやめて言い直す。
+  final bool answering;
 
   /// マイクを開く前に呼ぶ。読み上げを止めて、マイクに入らないようにする。
   final VoidCallback onStart;
@@ -155,7 +159,7 @@ class _VoiceBarState extends State<VoiceBar> {
       _Stage.opening => strings.openingMic,
       _Stage.listening => strings.speakNow,
       _Stage.hearing => strings.hearing,
-      _Stage.idle => _problem ?? (widget.again ? strings.speakAgainHint : strings.askByVoiceHint),
+      _Stage.idle => _problem ?? (widget.asked ? strings.speakAgainHint : strings.askByVoiceHint),
     };
     return Material(
       color: colors.surfaceContainer,
@@ -213,7 +217,7 @@ class _VoiceBarState extends State<VoiceBar> {
                     label: Text(
                       listening
                           ? strings.finishSpeaking
-                          : widget.again
+                          : widget.asked && widget.answering
                           ? strings.speakAgain
                           : strings.askByVoice,
                     ),

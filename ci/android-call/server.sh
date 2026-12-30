@@ -15,6 +15,7 @@ ACCESS_CODE=dev-code
 TRANSLATION_ENGINE=fake
 SUMMARY_ENGINE=fake
 ASSIST_ENGINE=fake
+ASSIST_VOICE=fake
 END
 compose() { docker compose --file compose.yaml --env-file "$out/settings" "$@"; }
 compose up --build --detach

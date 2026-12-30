@@ -231,7 +231,8 @@ class _AskSheetState extends State<AskSheet> {
                           VoiceBar(
                             voice: voice,
                             enabled: _still != null,
-                            again: _byVoice && _asked.isNotEmpty,
+                            asked: _byVoice && _asked.isNotEmpty,
+                            answering: _busy,
                             onStart: _stopAnswer,
                             onActive: (active) => setState(() => _speaking = active),
                             onHeard: _heard,

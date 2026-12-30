@@ -251,7 +251,7 @@
   "cancelSpeaking": "Cancel speaking",
   "hearing": "Turning your voice into text…",
   "speakAgain": "Say it again",
-  "speakAgainHint": "If it misheard you, say it again, or correct the text in the question box and send it.",
+  "speakAgainHint": "If it misheard you, speak again, or correct the text in the question box and send it.",
   "notHeard": "Could not hear you. Move closer to the microphone and speak again.",
   "hearingFailed": "Could not turn your voice into text. Speak again, or type your question.",
   "voiceLanguageUnsupported": "You cannot ask by voice in this language. Type your question.",

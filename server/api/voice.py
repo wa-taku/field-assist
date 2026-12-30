@@ -147,7 +147,8 @@ class Voice:
                                   "azure": AzureEngine}[config.engine](config)
 
     async def hear(self, sound: bytes, language: str, words: list[str]) -> str:
-        text = await self._timed("heard", self._engine.hear(sound, language, words))
+        text = await self._timed(f"heard {len(sound) / 2 / RATE:.1f}s of speech",
+                                 self._engine.hear(sound, language, words))
         return text if re.search(r"\w", text) else ""  # 雑音だけのときに、「。」などが返ることがある
 
     async def say(self, text: str, language: str) -> bytes:

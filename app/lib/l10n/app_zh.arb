@@ -251,7 +251,7 @@
   "cancelSpeaking": "取消说话",
   "hearing": "正在将语音转成文字…",
   "speakAgain": "重新说",
-  "speakAgainHint": "如果听错了，可以重新说，也可以在问题栏修改文字后发送。",
+  "speakAgainHint": "如果听错了，请再说一次，也可以在问题栏修改文字后发送。",
   "notHeard": "没有听清。请靠近麦克风再说一次。",
   "hearingFailed": "无法将语音转成文字。请再说一次，或输入问题。",
   "voiceLanguageUnsupported": "这种语言不能用语音提问。请输入问题。",

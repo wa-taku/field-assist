@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: 試す場面（broadcast＝配信する側、watch＝見る側、alone＝1人でAIに聞く）
-        default: broadcast watch alone
+        description: 試す場面（broadcast＝配信する側、watch＝見る側、alone＝1人でAIに聞く、voice＝声で聞く）
+        default: broadcast watch alone voice
   push:
     paths:
       - ci/android-call/**
@@ -93,7 +93,7 @@ jobs:
 
       - name: 通話する
         env:
-          SCENES: ${{ inputs.scenes || 'broadcast watch alone' }}
+          SCENES: ${{ inputs.scenes || 'broadcast watch alone voice' }}
         run: /tmp/python/bin/python -u ci/android-call/call.py "$OUT" "$SCENES"
 
       - name: サーバーの記録

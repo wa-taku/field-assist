@@ -16,7 +16,7 @@ import uiautomator2
 APP = "com.example.remote_assist"
 PEER = pathlib.Path(__file__).parents[1] / "ios-call" / "peer.py"
 out = pathlib.Path(sys.argv[1])
-scenes = sys.argv[2].split() if len(sys.argv) > 2 else ["broadcast", "watch", "alone"]
+scenes = sys.argv[2].split() if len(sys.argv) > 2 else ["broadcast", "watch", "alone", "voice"]
 phone = uiautomator2.connect()
 MY_HOLD = "The other person can see this"
 PEER_HOLD = "The other person is on hold"
@@ -371,13 +371,65 @@ def alone(_):
     expect("^Broadcast")
 
 
+def expect_mic(used, seconds=10):
+    """このアプリが、いま録音しているか。"""
+    limit = time.time() + seconds
+    while True:
+        audio = adb("shell", "dumpsys", "audio")
+        if bool(re.search(rf"active\? true\s+.*pack:{APP}", audio)) == used:
+            break
+        if time.time() > limit:
+            print("\n".join(x for x in audio.splitlines() if "riid" in x or f"pack:{APP}" in x)[-3000:])
+            raise Failed(f"マイクを{'開いていない' if used else '放していない'}")
+        time.sleep(0.5)
+    say(f"○ マイクを{'開いている' if used else '放した'}")
+
+
+def voice(_):
+    """写真について声で聞き、答えの読み上げを鳴らす。"""
+    start_app()
+    tap("^Ask AI")
+    time.sleep(3)
+    tap("^Take photo$")
+    tap("^Ask by voice$")
+    expect("^Speak now", seconds=15)
+    expect_mic(True)
+    describe("話している間")
+    time.sleep(3)
+    tap("^Press when you finish$")
+    # この仮想端末のマイクには声を入れられないので、「聞き取れない」が正しい
+    expect("^Could not hear you", seconds=15)
+    expect_mic(False)
+    describe("聞き取れなかった")
+
+    tap("^Ask by voice$")
+    expect("^Speak now", seconds=15)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    say("★ 話している間に、ホームに戻った")
+    expect_mic(False)
+    back_to_app()
+    expect("^Ask by voice$")
+
+    tap("^Read the gauge$")
+    expect(ANSWERED, seconds=20)
+    # 読み上げが終わると、聞き直すボタンに替わる
+    expect("^Hear the answer again$", seconds=20)
+    expect("^Could not read the answer aloud", shown=False)
+    tap("^Hear the answer again$")
+    expect("^Hear the answer again$", seconds=20)
+    expect("^Could not read the answer aloud", shown=False)
+    describe("読み上げた後")
+    tap("^Close$")
+    expect("^Broadcast")
+
+
 failed = []
 for scene in scenes:
     say(f"== {scene}")
     # 1人で使う場面では、相手役は配信を待ち続けるだけになる
     peer = Peer("broadcast" if scene == "watch" else "watch", scene)
     try:
-        {"broadcast": broadcast, "watch": watch, "alone": alone}[scene](peer)
+        {"broadcast": broadcast, "watch": watch, "alone": alone, "voice": voice}[scene](peer)
         say(f"結果: {scene} " + ("映像か録音が止まった所があった" if missing else "成功"))
     except Exception as error:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")

@@ -1169,11 +1169,44 @@ void main() {
       expect(voice.playing, isTrue);
       expect(find.textContaining('聞き違えていたら'), findsOneWidget);
       server.heard = {'text': '電圧は？'};
-      await press(tester, '言い直す');
+      await press(tester, '声で聞く');
       expect((voice.playing, voice.recording), (false, true)); // 読み上げが、マイクに入らない
       await finish(tester);
       expect(server.requests.last, contains('"電圧は？"'));
       expect(voice.played, ['1', '1']);
+    });
+
+    testWidgets('答えの途中でも、やめて言い直せる', (tester) async {
+      final still = (await tester.runAsync(halves))!;
+      final answers = <StreamController<AnswerPart>>[];
+      final voice = FakeVoice();
+      final sheet = AskSheet(
+        capture: () async => still.clone(),
+        ask: (_, _) => (answers..add(StreamController())).last.stream,
+        alone: true,
+        voice: AskVoice(
+          input: voice.input,
+          output: voice.output,
+          hear: (_) async => '型番は？',
+          settings: await settings(),
+        ),
+      );
+      await tester.pumpWidget(app(Scaffold(body: sheet)));
+      await tester.pumpAndSettle();
+      await press(tester, '声で聞く');
+      await finish(tester);
+      answers.single
+        ..add(const AnswerPart(text: '型番はA-1'))
+        ..add(AnswerPart(sound: utf8.encode('1')));
+      await tester.pump();
+      await tester.pump();
+      expect((voice.playing, find.text('型番はA-1').evaluate().length), (true, 1));
+      await press(tester, '言い直す');
+      expect((voice.playing, answers.single.hasListener), (false, false));
+      expect(find.text('型番はA-1'), findsNothing); // 途中までの答えは、誤解のもとになる
+      await finish(tester);
+      expect(answers, hasLength(2));
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('読み上げを切ると鳴らさず、次からは声を作らない', (tester) async {
@@ -1183,7 +1216,7 @@ void main() {
       await tester.tap(find.byTooltip('答えの読み上げを切る'));
       await tester.pumpAndSettle();
       expect(voice.playing, isFalse);
-      await press(tester, '言い直す');
+      await press(tester, '声で聞く');
       await finish(tester);
       expect(server.requests.last, contains('"aloud":false'));
       expect(voice.played, ['1']);

@@ -59,7 +59,7 @@ class PhoneVoiceInput implements VoiceInput {
       );
       await track.start();
       // 音が届き始める前に「話してください」と出すと、出だしが抜ける
-      await arrived.future.timeout(const Duration(seconds: 5));
+      await arrived.future.timeout(const Duration(seconds: 10));
     } on Object {
       if (_track == track) await cancel();
       rethrow;

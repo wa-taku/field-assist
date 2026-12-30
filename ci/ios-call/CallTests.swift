@@ -286,6 +286,43 @@ final class CallTests: XCTestCase {
         expect("label BEGINSWITH 'Broadcast'", shown: true)
     }
 
+    /// 写真について声で聞き、答えの読み上げを鳴らす。マイクには、8秒のうち1秒だけ声の代わりの音が入る。
+    func testVoice() throws {
+        try signIn()
+        try tap("label BEGINSWITH 'Ask AI'", "AIに聞く")
+        allow()
+        wait(3)
+        try tap("label == 'Take photo'", "撮影する")
+        try tap("label == 'Ask by voice'", "声で聞く")
+        answer(["Allow", "OK"])
+        guard find("label BEGINSWITH 'Speak now'").waitForExistence(timeout: 20) else {
+            describe("録り始めない")
+            throw NSError(domain: "録り始めない", code: 1)
+        }
+        describe("話している間")
+        wait(9)
+        try tap("label == 'Press when you finish'", "話し終える")
+        expect("label CONTAINS 'This is a test transcript'", shown: true) // 声が入っていなければ、出ない
+        expect("label == 'Hear the answer again'", shown: true) // 読み上げが終わると出る
+        expect("label BEGINSWITH 'Could not read the answer aloud'", shown: false)
+        describe("声で聞いた答え")
+        try tap("label == 'Hear the answer again'", "もう一度聞く")
+        wait(8)
+        expect("label == 'Hear the answer again'", shown: true)
+        expect("label BEGINSWITH 'Could not read the answer aloud'", shown: false)
+
+        try tap("label == 'Ask by voice'", "もう一度、声で聞く")
+        expect("label BEGINSWITH 'Speak now'", shown: true)
+        XCUIDevice.shared.press(.home)
+        say("★ 話している間に、ホームに戻った")
+        wait(6)
+        app.activate()
+        expect("label == 'Ask by voice'", shown: true)
+        describe("戻った後")
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        expect("label BEGINSWITH 'Broadcast'", shown: true)
+    }
+
     /// イヤホンの付け外し、音声装置の切り替え、スピーカーの音のマイクへの回り込み。
     func testHeadset() throws {
         try startWatching()
