@@ -135,6 +135,7 @@ for scene in $scenes; do
     alone) try alone testAlone none ;;                     # 通話をせずに、写真を撮ってAIに聞く
     voice) try voice testVoice none engine ;;              # 写真について声で聞き、答えの読み上げを鳴らす
     hands) try hands testHands none engine ;;              # 話すだけでAIに聞く。マイクには、Macが読み上げた言葉を入れる
+    speaker) try speaker testSpeaker none engine ;;        # 読み上げの音が、スピーカーから出るか
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き

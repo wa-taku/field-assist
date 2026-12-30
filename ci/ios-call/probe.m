@@ -5,6 +5,7 @@
 // ・音声装置が作り直される瞬間に、画面の効果音が古い装置を使い始めると固まるので、装置を作った後に少し待つ
 // ・声の処理（エコー除去など）をする装置は、GitHubのMacで確かめていないので、しない装置に替える
 #import <AVFAudio/AVFAudio.h>
+#import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -153,6 +154,56 @@ static void describe(NSString *when) {
                                   [outputs componentsJoinedByString:@" "]]);
 }
 
+/// 答えの読み上げ（AVPlayer）が、本当に進んでいるか。
+static void watchPlayer(void) {
+  Method method = class_getInstanceMethod(AVPlayer.class, @selector(play));
+  void (*play)(id, SEL) = (void (*)(id, SEL))method_getImplementation(method);
+  method_setImplementation(method, imp_implementationWithBlock(^(AVPlayer *player) {
+                             play(player, @selector(play));
+                             describe(@"再生を頼んだ");
+                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+                               note([NSString stringWithFormat:@"再生: %.2f秒目 状態 %ld 待つ理由 %@ 音量 %.1f 消音 %d 準備 %ld 誤り %@", CMTimeGetSeconds(player.currentTime),
+                                                               (long)player.timeControlStatus, player.reasonForWaitingToPlay, player.volume, player.muted,
+                                                               (long)player.currentItem.status, player.currentItem.error]);
+                             });
+                           }));
+}
+
+/// 1.5秒の音を、アプリの読み上げと同じ部品（AVPlayer）か、別の部品（AVAudioPlayer、AVAudioEngine）で鳴らす。
+static void beep(NSString *with) {
+  static id playing[2];
+  const double rate = 48000;
+  AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:1];
+  AVAudioPCMBuffer *sound = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:rate * 1.5];
+  sound.frameLength = sound.frameCapacity;
+  for (AVAudioFrameCount i = 0; i < sound.frameLength; i++) sound.floatChannelData[0][i] = 0.3 * sin(2 * M_PI * 600 * i / rate);
+  NSError *error = nil;
+  if ([with isEqual:@"AVAudioEngine"]) {
+    AVAudioEngine *engine = [AVAudioEngine new];
+    AVAudioPlayerNode *node = [AVAudioPlayerNode new];
+    playing[0] = engine, playing[1] = node;
+    [engine attachNode:node];
+    [engine connect:node to:engine.mainMixerNode format:format];
+    if ([engine startAndReturnError:&error]) {
+      [node scheduleBuffer:sound completionHandler:nil];
+      [node play];
+    }
+  } else {
+    NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"beep.wav"]];
+    @autoreleasepool {
+      NSDictionary *wav = @{AVFormatIDKey : @(kAudioFormatLinearPCM), AVSampleRateKey : @(rate), AVNumberOfChannelsKey : @1, AVLinearPCMBitDepthKey : @16};
+      [[[AVAudioFile alloc] initForWriting:file settings:wav error:&error] writeFromBuffer:sound error:&error];
+    }
+    if ([with isEqual:@"AVPlayer"]) {
+      [playing[0] = [AVPlayer playerWithURL:file] play];
+    } else {
+      AVAudioPlayer *player = playing[0] = [[AVAudioPlayer alloc] initWithContentsOfURL:file error:&error];
+      if (![player play]) note(@"AVAudioPlayerが、鳴らせないと答えた");
+    }
+  }
+  describe([NSString stringWithFormat:@"%@で鳴らす（誤り %@）", with, error]);
+}
+
 static void received(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object,
                      CFDictionaryRef info) {
   NSString *order = [(__bridge NSString *)name substringFromIndex:@"assist.".length];
@@ -167,6 +218,7 @@ static void received(CFNotificationCenterRef center, void *observer, CFStringRef
   if ([order isEqual:@"earpods"]) plug(@"EarPods", @"USBAudio");
   if ([order isEqual:@"unplug"]) plug(nil, nil);
   if ([order isEqual:@"describe"]) describe(@"音声の設定");
+  if ([order hasPrefix:@"beep."]) beep([order substringFromIndex:@"beep.".length]);
 }
 
 // MARK: - 映像
@@ -280,8 +332,10 @@ __attribute__((constructor)) static void start(void) {
     watchVideo();
     watchNetwork();
     watchTouches();
+    watchPlayer();
   });
-  for (NSString *order in @[ @"call.begin", @"call.end", @"call.end.slow", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
+  for (NSString *order in @[ @"call.begin", @"call.end", @"call.end.slow", @"bluetooth", @"earpods", @"unplug", @"describe", @"beep.AVPlayer",
+                            @"beep.AVAudioPlayer", @"beep.AVAudioEngine" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,
                                     (__bridge CFStringRef)[@"assist." stringByAppendingString:order], NULL,
                                     CFNotificationSuspensionBehaviorDeliverImmediately);

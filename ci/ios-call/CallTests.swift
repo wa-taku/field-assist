@@ -369,6 +369,35 @@ final class CallTests: XCTestCase {
         expect("label BEGINSWITH 'Broadcast'", shown: true)
     }
 
+    /// 読み上げの音がスピーカーから出るかを、マイクの使い方と、鳴らす部品を変えて比べる。
+    func testSpeaker() throws {
+        func beeps(_ when: String) {
+            for part in ["AVPlayer", "AVAudioPlayer", "AVAudioEngine"] {
+                say("★ \(when): \(part)")
+                signal("beep.\(part)")
+                wait(6)
+            }
+        }
+        let waiting = "label BEGINSWITH 'Just start talking'"
+        try place("quiet")
+        try signIn()
+        beeps("マイクを使う前")
+        try openCamera()
+        expect(waiting, shown: true)
+        try tap("label == 'Turn the microphone off'", "マイクを切る")
+        expect("label BEGINSWITH 'The microphone is off'", shown: true)
+        beeps("マイクを放した後")
+        try tap("label == 'Turn the microphone on'", "マイクを入れる")
+        expect(waiting, shown: true)
+        try place("talk")
+        say("★ 言葉をマイクに入れる")
+        guard find(answered).waitForExistence(timeout: 25) else {
+            throw NSError(domain: "話しても、答えが出ない", code: 1)
+        }
+        wait(8)
+        beeps("マイクが入っている間")
+    }
+
     /// Macの側（audio.py）への合図のファイルを置く。
     private func place(_ name: String) throws {
         try Data().write(to: folder.appendingPathComponent(name))
