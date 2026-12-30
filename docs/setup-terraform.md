@@ -70,7 +70,7 @@
    続けて、書き込んで確かめます。
 
    ```sh
-   VAULT=$(az keyvault list --resource-group remote-assist --query '[0].name' --output tsv)
+   VAULT=$(az keyvault list --resource-group remote-assist --query "[?starts_with(name, 'assist-')].name | [0]" --output tsv)
    az keyvault secret set --vault-name $VAULT --name livekit-api-secret --value "$SECRET" --output none; unset SECRET
    az keyvault secret show --vault-name $VAULT --name livekit-api-secret --query 'length(value)'
    ```
@@ -101,7 +101,7 @@ az containerapp delete --resource-group remote-assist --name api --yes
 終わると、アプリの「クラウド」に入れるURLが表示されます。GitHub Actionsでは伏せているので、Azure Portalで「api」のコンテナーアプリを開いて見ます。サインインのコードは、次で見られます。
 
 ```sh
-az keyvault secret show --vault-name "$(az keyvault list --resource-group remote-assist --query '[0].name' --output tsv)" \
+az keyvault secret show --vault-name "$(az keyvault list --resource-group remote-assist --query "[?starts_with(name, 'assist-')].name | [0]" --output tsv)" \
   --name access-code --query value --output tsv
 ```
 
@@ -222,7 +222,7 @@ az containerapp job execution list --resource-group remote-assist --name recorde
    az acr delete --resource-group $GROUP --name $REGISTRY --yes
    ```
 
-   [自社のVMでLiveKitを動かしていた](setup-livekit-vm.md)ときは、VM、IPアドレス、ディスクも消します。
+   [自社のVMでLiveKitを動かしていた](setup-livekit-vm.md)ときは、VM、IPアドレス、ディスクも消します。証明書は1年分を払い終えているので、残しておきます。更新の時期まで使わないなら、自動更新を止めます。
 
    ```sh
    az vm delete --resource-group $GROUP --name livekit --yes
@@ -240,7 +240,7 @@ az containerapp job execution list --resource-group remote-assist --name recorde
 
 **再開するとき**：`main` の最新版で[4章](#4-本物の翻訳に切り替える)の1と3を行います（レジストリと、それを読む権限の2つが作られます）。「Azureへの反映」を「Enable workflow」で戻し、「計画だけ」のチェックを外して動かします。**接続先のURLは変わる**ので、アプリに入れ直します。サインインのコードは変わりません。この再開の手順は、まだ試していません。
 
-**すべて消すとき**：`az group delete --name remote-assist` と `az group delete --name remote-assist-state` を実行します。履歴と録画も消えます。Google Cloud側の許可（`translator` のサービスアカウントと、`azure` のWorkload Identityプール）と、Entra IDの `remote-assist-google` は、それぞれの画面で消します。再開には、最初の準備からやり直しが必要です。
+**すべて消すとき**：[自社のVMでLiveKitを動かしていた](setup-livekit-vm.md)なら、先に証明書の自動更新を止め、証明書のKey Vaultに付いた「ロック」（`AppServiceCertificateLock`）をAzure Portalで外します。付いたままでは消せません。その後、`az group delete --name remote-assist` と `az group delete --name remote-assist-state` を実行します。履歴と録画も消えます。Google Cloud側の許可（`translator` のサービスアカウントと、`azure` のWorkload Identityプール）と、Entra IDの `remote-assist-google` は、それぞれの画面で消します。再開には、最初の準備からやり直しが必要です。
 
 ## 8. 知っておくこと
 

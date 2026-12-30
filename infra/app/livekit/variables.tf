@@ -2,8 +2,7 @@ variable "server" {
   type = object({
     dns_label        = string
     admin_public_key = string
-    cert_email       = string
-    domain           = optional(string)
+    domain           = string
     vm_size          = string
   })
 }
@@ -17,12 +16,17 @@ variable "location" {
 }
 
 variable "identity_id" {
-  description = "VMに付けるID。secret_url の値だけを読める"
+  description = "VMに付けるID。secret_url と certificate_url の値だけを読める"
   type        = string
 }
 
 variable "secret_url" {
   description = "LiveKitの秘密の値の、Key Vaultの中のURL"
+  type        = string
+}
+
+variable "certificate_url" {
+  description = "App Service証明書の、Key Vaultの中のURL"
   type        = string
 }
 

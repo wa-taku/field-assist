@@ -41,6 +41,7 @@ provider "azurerm" {
   resource_provider_registrations = "none"
   resource_providers_to_register = [
     "Microsoft.App",
+    "Microsoft.CertificateRegistration",
     "Microsoft.CognitiveServices",
     "Microsoft.Compute",
     "Microsoft.ContainerRegistry",

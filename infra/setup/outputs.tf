@@ -13,6 +13,11 @@ output "key_vault" {
   value       = azurerm_key_vault.main.name
 }
 
+output "certificate_vault" {
+  description = "App Service証明書の保存先に選ぶKey Vaultの名前"
+  value       = var.livekit_certificate ? azurerm_key_vault.certificate[0].name : null
+}
+
 # infra/app が、stateを通して読む
 output "app" {
   description = "infra/app に渡す値"
@@ -29,7 +34,11 @@ output "app" {
       client_id = azurerm_user_assigned_identity.server.client_id
     }
     livekit_identity_id = azurerm_user_assigned_identity.livekit.id
-    can_start_jobs      = azurerm_role_assignment.server_jobs.id != "" # 録画係を起動する権限を付けた後だけtrue
+    certificate_vault = var.livekit_certificate ? {
+      id  = azurerm_key_vault.certificate[0].id
+      uri = azurerm_key_vault.certificate[0].vault_uri
+    } : null
+    can_start_jobs = azurerm_role_assignment.server_jobs.id != "" # 録画係を起動する権限を付けた後だけtrue
 
     google = var.google_project == null ? null : {
       project         = var.google_project

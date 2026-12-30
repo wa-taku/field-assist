@@ -34,10 +34,10 @@ variable "livekit_cloud" {
 variable "livekit_server" {
   description = "LiveKitを自社のVMで動かす。指定すると livekit_cloud より優先する"
   type = object({
-    dns_label        = string           # <この名前>.japaneast.cloudapp.azure.com になる
-    admin_public_key = string           # 管理用のSSH公開鍵。SSHのポートは開けない
-    cert_email       = string           # 証明書の登録に使うメールアドレス。認証局（ZeroSSL）に伝わる
-    domain           = optional(string) # 自社のホスト名。dns_label の名前にCNAMEで向ける
+    dns_label        = string # <この名前>.japaneast.cloudapp.azure.com になる
+    admin_public_key = string # 管理用のSSH公開鍵。SSHのポートは開けない
+    domain           = string # 自社のホスト名。dns_label の名前にCNAMEで向ける
+    certificate      = string # domain のために購入したApp Service証明書の名前
     vm_size          = optional(string, "Standard_D2s_v5")
   })
   default = null

@@ -1,9 +1,11 @@
 {
+	# 証明書は certificate.sh が入れる
+	auto_https off
 	servers :443 {
 		protocols h1
 		listener_wrappers {
-			layer4 { # HTTPSをほどいた後に働く
-				# 中継（TURN）の通信は、必ず0のバイトで始まる。HTTPは文字で始まる
+			layer4 {
+				# HTTPSをほどいた後に働く。中継（TURN）の通信は、必ず0のバイトで始まる。HTTPは文字で始まる
 				@turn regexp ^\x00 1
 				route @turn {
 					proxy {
@@ -16,14 +18,10 @@
 	}
 }
 
-{$DOMAIN} {
-	# スマートフォンアプリの通話の部品は、決まった認証局の証明書しか中継に使えない
-	# Let's Encryptは入っていないので、入っているZeroSSL（USERTrust）を使う
-	tls {
-		issuer acme {
-			dir https://acme.zerossl.com/v2/DV90
-			email {$CERT_EMAIL}
-		}
+https://{$DOMAIN} {
+	tls /certs/livekit.pem /certs/livekit.pem
+	reverse_proxy 127.0.0.1:7880 {
+		# 証明書を入れ替えても、進行中の通話を切らない
+		stream_close_delay 24h
 	}
-	reverse_proxy 127.0.0.1:7880
 }

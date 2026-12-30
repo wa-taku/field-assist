@@ -43,8 +43,8 @@ allowed_origins = ["http://localhost:8080"]
 # livekit_server = {
 #   dns_label        = "example-livekit"
 #   admin_public_key = "ssh-rsa ..."
-#   cert_email       = "infra@example.co.jp" # 証明書の登録に使う。認証局（ZeroSSL）に伝わる
 #   domain           = "livekit.example.co.jp"
+#   certificate      = "livekit" # domain のために購入したApp Service証明書の名前
 # }
 
 # ---- Microsoft Entra External ID（docs/setup-entra.md） ----

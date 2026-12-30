@@ -58,3 +58,9 @@ variable "azure_ai" {
   type        = bool
   default     = false
 }
+
+variable "livekit_certificate" {
+  description = "LiveKitを自社のVMで動かすための、App Service証明書の置き場所を作るか"
+  type        = bool
+  default     = false
+}

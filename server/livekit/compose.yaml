@@ -9,17 +9,15 @@ x-common: &common
       max-file: "3"
 
 services:
-  caddy: # 証明書を自動で取得し、443番で受けて、通話の開始と中継（TURN）に分ける
+  caddy: # 443番で受けて、通話の開始と中継（TURN）に分ける
     <<: *common
     image: livekit/caddyl4:v2.11.3 # LiveKitが配る、分ける部品（caddy-l4）の入ったCaddy
     command: run --config /etc/caddy/Caddyfile --adapter caddyfile
     environment:
       DOMAIN: ${DOMAIN}
-      CERT_EMAIL: ${CERT_EMAIL:?.env に CERT_EMAIL を書いてください}
-      XDG_DATA_HOME: /data
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy:/data
+      - ./certs:/certs:ro # certificate.sh が、証明書を置く
 
   livekit:
     <<: *common
@@ -48,6 +46,3 @@ services:
         webhook:
           api_key: ${LIVEKIT_API_KEY}
           urls: [${WEBHOOK_URL}]
-
-volumes:
-  caddy:

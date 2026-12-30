@@ -1,5 +1,5 @@
 output "url" {
-  value = "wss://${local.host}"
+  value = "wss://${var.server.domain}"
 }
 
 output "api_key" {
