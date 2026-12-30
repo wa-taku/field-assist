@@ -71,6 +71,11 @@ override_data {
           provider        = "projects/1/locations/global/workloadIdentityPools/azure/providers/azure"
           audience        = "api://77777777-7777-7777-7777-777777777777"
         }
+        azure_ai_url = "https://assist-abcd1234.openai.azure.com/openai/v1"
+        azure_speech = {
+          url         = "https://assist-abcd1234.cognitiveservices.azure.com"
+          resource_id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.CognitiveServices/accounts/assist-abcd1234"
+        }
       }
     }
   }
@@ -184,6 +189,36 @@ run "assist" {
       AZURE_CLIENT_ID            = "55555555-5555-5555-5555-555555555555"
     }
     error_message = "APIがGoogle Cloudにつながりません"
+  }
+}
+
+run "assist_on_azure" {
+  variables {
+    assist_engine = "azure"
+  }
+  assert {
+    condition = { for e in azurerm_container_app.api.template[0].container[0].env : e.name => e.value if contains(["ASSIST_ENGINE", "ASSIST_URL", "GOOGLE_CLOUD_PROJECT", "AZURE_CLIENT_ID"], e.name) } == {
+      ASSIST_ENGINE   = "azure"
+      ASSIST_URL      = "https://assist-abcd1234.openai.azure.com/openai/v1"
+      AZURE_CLIENT_ID = "55555555-5555-5555-5555-555555555555"
+    }
+    error_message = "APIがAzureのAIにつながらないか、使わないGoogle Cloudの設定が渡っています"
+  }
+}
+
+run "assist_voice_on_azure" {
+  variables {
+    assist_engine = "azure"
+    assist_voice  = "azure"
+  }
+  assert {
+    condition = { for e in azurerm_container_app.api.template[0].container[0].env : e.name => e.value if contains(["ASSIST_VOICE", "SPEECH_URL", "SPEECH_RESOURCE_ID", "AZURE_CLIENT_ID"], e.name) } == {
+      ASSIST_VOICE       = "azure"
+      SPEECH_URL         = "https://assist-abcd1234.cognitiveservices.azure.com"
+      SPEECH_RESOURCE_ID = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.CognitiveServices/accounts/assist-abcd1234"
+      AZURE_CLIENT_ID    = "55555555-5555-5555-5555-555555555555"
+    }
+    error_message = "APIがAzureの声につながりません"
   }
 }
 

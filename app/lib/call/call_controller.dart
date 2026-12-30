@@ -289,7 +289,7 @@ class CallController extends ChangeNotifier {
     return captureStill(track);
   }
 
-  Stream<String> ask(Uint8List image, String question) =>
+  Stream<AnswerPart> ask(Uint8List image, String question) =>
       api.ask(_broadcastId!, image: image, question: question);
 
   Future<void> prepare() async {

@@ -1,4 +1,4 @@
 CFBundleDisplayName = "远程协助";
-NSCameraUsageDescription = "用于向支持人员发送现场画面。";
-NSMicrophoneUsageDescription = "用于通话和翻译。";
+NSCameraUsageDescription = "用于向支持人员发送现场画面，以及拍摄照片向AI提问。";
+NSMicrophoneUsageDescription = "用于通话和翻译，以及用语音向AI提问。";
 NSLocalNetworkUsageDescription = "用于连接同一网络中的服务器或设备。";

@@ -1,5 +1,6 @@
 """映像の1枚についての質問。モデルにはつながず、通信だけを差し替える。"""
 
+import asyncio
 import base64
 import dataclasses
 import json
@@ -38,9 +39,9 @@ def lines(text):
     return [json.loads(line) for line in text.splitlines()]
 
 
-async def collect(helper):
-    question = assistant.Question(JPEG, "型番は？", "x")
-    return lines("".join([line async for line in helper.answer("b_1", question)]))
+async def collect(helper, image=JPEG, before=()):
+    question = assistant.Question(image, "型番は？", "x", before)
+    return lines("".join([line async for line in helper.answer(question, "b_1")]))
 
 
 async def test_contents_never_reach_the_log(caplog):
@@ -60,7 +61,6 @@ async def test_a_model_that_never_answers_is_given_up(monkeypatch):
 
     class Stuck(Model):
         async def answer(self, question):
-            import asyncio
             await asyncio.sleep(10)
             yield "late"
 
@@ -71,6 +71,7 @@ def test_instruction():
     text = assistant.instruction("ja", "maintenance")
     assert "日本語で短く" in text and "electrical panels" in text
     assert "distribution board / 配电柜 = 配電盤" in text
+    assert "日本語に訳して答える" in text and "英語に訳して答える" in assistant.instruction("en", None)
     assert "英語で短く" in assistant.instruction("th", None)
     assert "訳して書く" in assistant.instruction("zh", None)
 
@@ -78,7 +79,12 @@ def test_instruction():
 def test_settings():
     assert assist_config({}) is None and assist_config({"ASSIST_ENGINE": "off"}) is None
     assert assist_config({"ASSIST_ENGINE": "fake"}).engine == "fake"
-    for bad in ({"ASSIST_ENGINE": "x"}, {"ASSIST_ENGINE": "gemini"}, {"ASSIST_ENGINE": "local"}):
+    azure = {"ASSIST_ENGINE": "azure", "ASSIST_URL": "https://x.openai.azure.com/openai/v1/"}
+    config = assist_config(azure | {"ASSIST_TOKEN": "t-1"})
+    assert (config.model, config.url) == ("gpt-6-luna", "https://x.openai.azure.com/openai/v1")
+    assert "t-1" not in repr(config)
+    for bad in ({"ASSIST_ENGINE": "x"}, {"ASSIST_ENGINE": "gemini"}, {"ASSIST_ENGINE": "local"},
+                azure, azure | {"ASSIST_URL": "http://x", "ASSIST_TOKEN": "t-1"}):
         with pytest.raises(RuntimeError):
             assist_config(bad)
 
@@ -108,6 +114,67 @@ async def test_local_model(reason):
     assert sent["messages"][1]["content"][0]["image_url"]["url"].startswith("data:image/jpeg")
 
 
+def test_earlier_turns_are_sent_as_a_conversation():
+    question = assistant.Question(None, "もう一度", "指示", (("これは？", "弁です。"),))
+    assert assistant._messages(question) == [
+        {"role": "system", "content": "指示"}, {"role": "user", "content": "これは？"},
+        {"role": "assistant", "content": "弁です。"}, {"role": "user", "content": "もう一度"}]
+
+
+async def azure(monkeypatch, reply):
+    """Azureの代わりに reply が答える。トークンは、サーバーのIDでもらう。"""
+    seen = []
+
+    async def token(request):
+        seen.append(dict(request.query))
+        return web.json_response({"access_token": "t-1"})
+
+    async def answer(request):
+        seen.append((request.headers["authorization"], await request.json()))
+        return reply()
+
+    app = web.Application()
+    app.router.add_get("/token", token)
+    app.router.add_post("/openai/v1/chat/completions", answer)
+    async with test_utils.TestServer(app) as server:
+        monkeypatch.setenv("IDENTITY_ENDPOINT", str(server.make_url("/token")))
+        monkeypatch.setenv("IDENTITY_HEADER", "h-1")
+        config = AssistConfig(engine="azure", model="gpt-6-luna", client_id="client-1",
+                              url=str(server.make_url("/openai/v1")))
+        return await collect(assistant.Assistant(config)), seen
+
+
+@pytest.mark.parametrize("reason", ["stop", "length", "content_filter"])
+async def test_azure(monkeypatch, reason):
+    events = ({"choices": [], "prompt_filter_results": []},
+              {"choices": [{"delta": {"content": "200V"}, "finish_reason": None}]},
+              {"choices": [{"delta": {}, "finish_reason": reason}]})
+    result, (identity, (authorization, body)) = await azure(monkeypatch, lambda: web.Response(
+        text="".join(f"data: {json.dumps(e)}\n\n" for e in events) + "data: [DONE]\n\n"))
+    assert result == [{"text": "200V"},
+                      {"done": True} if reason == "stop" else {"error": "assist_failed"}]
+    assert (identity["resource"], identity["client_id"]) == ("https://ai.azure.com", "client-1")
+    assert (authorization, body["model"]) == ("Bearer t-1", "gpt-6-luna")
+    image = body["messages"][1]["content"][0]["image_url"]
+    assert image["detail"] == "high" and image["url"].startswith("data:image/jpeg")
+
+
+async def test_azure_is_asked_to_keep_nothing(monkeypatch):
+    _, (_, (_, body)) = await azure(monkeypatch, lambda: web.Response(text=""))
+    assert body["store"] is False
+    assert body["prompt_cache_options"] == {"mode": "explicit"}
+    assert "prompt_cache_breakpoint" not in json.dumps(body["messages"])
+
+
+async def test_azure_refusal_is_logged_without_the_question(monkeypatch, caplog):
+    for code, logged in (("content_filter", "Azure answered 400 content_filter"),
+                         ("型番は？", "Azure answered 400 (")):
+        result, _ = await azure(monkeypatch, lambda: web.json_response(
+            {"error": {"code": code, "message": "型番は？"}}, status=400))
+        assert result == [{"error": "assist_failed"}]
+        assert logged in caplog.text and "型番" not in caplog.text
+
+
 @pytest.mark.parametrize("reason", ["STOP", "MAX_TOKENS"])
 async def test_gemini(reason):
     from google.genai import types
@@ -133,13 +200,43 @@ async def test_gemini(reason):
     assert result == [{"text": "200V"},
                       {"done": True} if reason == "STOP" else {"error": "assist_failed"}]
     assert call["model"] == "gemini-4-hydrogen"
-    assert call["contents"][0].inline_data.data == JPEG
+    assert call["contents"][0].parts[0].inline_data.data == JPEG
+
+    await collect(assistant.Assistant(FAKE, model), None, (("これは？", "弁です。"),))
+    assert [(c.role, [p.text for p in c.parts]) for c in call["contents"]] == [
+        ("user", ["これは？"]), ("model", ["弁です。"]), ("user", ["型番は？"])]
+
+
+@pytest.mark.parametrize("parts, expected", [
+    (["PHOTO"], [{"photo": True}]),
+    (["PH", "OTO", "\n"], [{"photo": True}]),
+    (["**PHOTO**\n写真を撮ります"], [{"photo": True}]),
+    (["「IGNORE」"], [{"ignored": True}]),
+    (["ignore", "."], [{"ignored": True}]),
+    (["ボルトを", "回します。"], [{"text": "ボルトを"}, {"text": "回します。"}]),
+    (["I", "t turns bolts."], [{"text": "It turns bolts."}]),
+    (["Photo", "graphs help."], [{"text": "Photographs help."}]),
+    (["ANS", "WER", " ボルトを", "回します。"], [{"text": "ボルトを"}, {"text": "回します。"}]),
+    (["ANSWER：「止」は、", "止める意味です。"], [{"text": "「止」は、"}, {"text": "止める意味です。"}]),
+    (["Answer", "s vary."], [{"text": "Answers vary."}]),
+    (["Ph"], [{"text": "Ph"}])])
+async def test_deciding_whether_a_photo_is_needed(parts, expected):
+    helper = assistant.Assistant(FAKE, Model(*parts))
+    assert await collect(helper, None) == [*expected, {"done": True}]
+    # 写真を渡した後は、同じ言葉でも答えとして扱う
+    assert await collect(helper) == [*({"text": p} for p in parts), {"done": True}]
+
+
+async def test_nothing_decided_is_a_failure():
+    assert await collect(assistant.Assistant(FAKE, Model("\n")), None) == [
+        {"error": "assist_failed"}]
 
 
 # ---- 窓口（PostgreSQLを使う） ----
 
 on = pytest.mark.parametrize(
-    "world", [{"assist": dataclasses.replace(FAKE, questions_per_call=2)}], indirect=True)
+    "world", [{"assist": dataclasses.replace(FAKE, questions_per_call=2, questions_per_day=2)}],
+    indirect=True)
 needs_database = test_api.pytestmark
 
 
@@ -225,13 +322,19 @@ async def test_only_companies_that_agreed_can_use_it(world):  # noqa: F811
         assert (await person.post("/v1/organization", invite=invite, name=oid)).status_code == 204
         return person
 
+    async def may_ask_alone(person):
+        me = (await world.client.get("/v1/me", headers=person.headers)).json()
+        return me["assist"], (await ask_alone(person)).status_code
+
     worker, supporter = await member("p1"), await member("p2")
+    assert await may_ask_alone(worker) == (False, 403)
     broadcast = await worker.broadcast()
     assert (await supporter.join(broadcast)).json()["assist"] is False
     assert (await ask(supporter, broadcast)).status_code == 403
     await orgs.set_assist(company, True)
     assert (await supporter.join(broadcast)).json()["assist"] is True
     assert (await worker.join(broadcast)).json()["assist"] is False
+    assert await may_ask_alone(worker) == (True, 200)
 
 
 @needs_database
@@ -241,3 +344,58 @@ async def test_the_largest_photo_is_accepted(world):  # noqa: F811
     world.app.state.assistant._model = Model("ABC-1")
     photo = JPEG + b"x" * (assistant.MAX_IMAGE_BYTES - len(JPEG))
     assert (await ask(supporter, broadcast, photo)).status_code == 200
+
+
+# ---- 通話をせずに、1人で聞く ----
+
+async def ask_alone(person, image=JPEG, **body):
+    return await person.post("/v1/questions", image=base64.b64encode(image).decode(),
+                             **{"question": "型番は？", "language": "ja"} | body)
+
+
+@needs_database
+async def test_asking_alone_is_off_unless_the_server_turns_it_on(world):  # noqa: F811
+    person = await world.user("作業者")
+    assert (await world.client.get("/v1/me", headers=person.headers)).json()["assist"] is False
+    r = await ask_alone(person)
+    assert (r.status_code, r.json()["detail"]) == (403, "assist_unavailable")
+
+
+@needs_database
+@on
+async def test_asking_alone(world):  # noqa: F811
+    world.livekit.told = []
+    person = await world.user("作業者")
+    assert (await world.client.get("/v1/me", headers=person.headers)).json()["assist"] is True
+    model = world.app.state.assistant._model = Model("ABC-1")
+    r = await ask_alone(person, scene="maintenance")
+    assert lines(r.text) == [{"text": "ABC-1"}, {"done": True}]
+    assert (model.asked[0].image, model.asked[0].text) == (JPEG, "型番は？")
+    assert "日本語で短く" in model.asked[0].instruction
+    assert "electrical panels" in model.asked[0].instruction
+
+    # 送れないものは、回数に数えずに断る
+    assert (await ask_alone(person, b"<html>")).status_code == 422
+    assert (await ask_alone(person, question=" ")).status_code == 422
+    assert (await ask_alone(person, language="xx")).status_code == 422
+    assert (await world.client.post("/v1/questions", json={})).status_code == 401
+
+    # サーバーから消えた場面は、選んでいないことにする
+    assert (await ask_alone(person, scene="gone", language="en")).status_code == 200
+    assert "英語で短く" in model.asked[1].instruction
+    r = await ask_alone(person)
+    assert (r.status_code, r.json()["detail"]) == (429, "assist_limit")
+
+    # ほかの人の回数とは別に数え、日が変わると、また聞ける
+    assert (await ask_alone(await world.user("Other"))).status_code == 200
+    await world.sql("UPDATE solo_questions SET day = day - 1 WHERE user_id = %s", person.id)
+    assert [(await ask_alone(person)).status_code for _ in range(3)] == [200, 200, 429]
+
+
+@needs_database
+@on
+async def test_the_daily_limit_holds_when_asked_at_the_same_time(world):  # noqa: F811
+    person = await world.user("作業者")
+    world.app.state.assistant._model = Model("ABC-1")
+    replies = await asyncio.gather(*[ask_alone(person) for _ in range(8)])
+    assert sorted(r.status_code for r in replies) == [200] * 2 + [429] * 6

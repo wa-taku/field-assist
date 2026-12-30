@@ -450,6 +450,30 @@ class Store:
                             (broadcast_id,))
         return row
 
+    async def ask_alone(self, user: User, limit: int, heard: bool = False) -> None:
+        """通話をしていない人の、今日の質問を1回と数える。日は、日本時間で変わる。
+
+        heardなら、質問ではなく、声を文字にした回数として数える。
+        """
+        async with self._pool.connection() as c:
+            counted = await (await c.execute(
+                f"""INSERT INTO solo_questions AS q (user_id, day, count, heard)
+                   VALUES (%(user)s, (now() AT TIME ZONE 'Asia/Tokyo')::date,
+                           %(asked)s, %(heard)s)
+                   ON CONFLICT (user_id) DO UPDATE
+                      SET day = excluded.day,
+                          count = excluded.count
+                                + CASE WHEN q.day = excluded.day THEN q.count ELSE 0 END,
+                          heard = excluded.heard
+                                + CASE WHEN q.day = excluded.day THEN q.heard ELSE 0 END
+                    WHERE q.day <> excluded.day
+                       OR q.{"heard" if heard else "count"} < %(limit)s
+                   RETURNING count""",
+                {"user": user.id, "limit": limit, "asked": int(not heard),
+                 "heard": int(heard)})).fetchone()
+        if counted is None:
+            raise Full
+
     # ---- 字幕 ----
 
     async def keeps_captions(self, c: AsyncConnection, broadcast_id: str) -> bool:

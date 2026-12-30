@@ -86,6 +86,11 @@ class Glossary:
                 and (others := [t[code] for code in ("ja", "en", "zh")
                                 if code != language and t.get(code) and t[code] != t[language]])]
 
+    def words(self, language: str) -> list[str]:
+        """その言語での用語。聞き取りの手がかりに使う。"""
+        return [w for t in self._terms if t.get(language)
+                for w in (t[language], *t.get("also", {}).get(language, []))]
+
     def find(self, text: str, src: str, tgt: str) -> list[dict]:
         """原文に出てきた用語と、登録済みの訳を返す（用語カード）。"""
         found = []

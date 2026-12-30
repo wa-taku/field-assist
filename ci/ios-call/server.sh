@@ -10,7 +10,7 @@ export PATH="$(brew --prefix postgresql@18)/bin:$PATH"
 secret=$(openssl rand -hex 24)
 export LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=$secret SESSION_SECRET=$secret ACCESS_CODE=dev-code
 export LIVEKIT_URL=ws://127.0.0.1:7880 TRANSLATION_ENGINE=fake
-export SUMMARY_ENGINE=fake ASSIST_ENGINE=fake
+export SUMMARY_ENGINE=fake ASSIST_ENGINE=fake ASSIST_VOICE=fake
 export DATABASE_URL=postgresql://assist@127.0.0.1:5432/assist
 # 翻訳エージェントが、字幕を保存するために使う
 export API_URL=http://127.0.0.1:8000

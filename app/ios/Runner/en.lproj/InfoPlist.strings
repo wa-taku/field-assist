@@ -1,4 +1,4 @@
 CFBundleDisplayName = "Remote Assist";
-NSCameraUsageDescription = "Used to send video from the site to your supporter.";
-NSMicrophoneUsageDescription = "Used for the conversation and its translation.";
+NSCameraUsageDescription = "Used to send video from the site to your supporter, and to take photos you ask the AI about.";
+NSMicrophoneUsageDescription = "Used for the conversation and its translation, and to ask the AI questions by voice.";
 NSLocalNetworkUsageDescription = "Used to connect to a server or device on the same network.";

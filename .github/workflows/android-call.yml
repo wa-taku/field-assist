@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: 試す場面（broadcast＝配信する側、watch＝見る側）
-        default: broadcast watch
+        description: 試す場面（broadcast＝配信する側、watch＝見る側、alone＝1人でAIに聞く、voice＝声で聞く）
+        default: broadcast watch alone voice
   push:
     paths:
       - ci/android-call/**
@@ -93,14 +93,15 @@ jobs:
 
       - name: 通話する
         env:
-          SCENES: ${{ inputs.scenes || 'broadcast watch' }}
+          SCENES: ${{ inputs.scenes || 'broadcast watch alone voice' }}
         run: /tmp/python/bin/python -u ci/android-call/call.py "$OUT" "$SCENES"
 
       - name: サーバーの記録
         if: failure()
         run: |
           cd server
-          docker compose --file compose.yaml --env-file "$OUT/settings" logs --tail 60 api agent
+          docker compose --file compose.yaml --env-file "$OUT/settings" logs --timestamps |
+            grep -vE 'GET /v1/broadcasts HTTP|utterance: |dcsctp' | cut -c1-500 | tail -n 400
           tail -n 40 "$OUT/emulator.log"
 
       - name: 記録を残す

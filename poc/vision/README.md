@@ -1,13 +1,13 @@
 # 写真での評価: 作業支援AIのモデルの比較
 
-同じ写真と質問を5つのモデルに送り、答えの正しさ、最初の文字までの時間、費用を比べます。映像を見て答える作業支援AIを、アプリに組み込むかどうかを決めるためのものです。
+同じ写真と質問を複数のモデルに送り、答えの正しさ、最初の文字までの時間、費用を比べます。映像を見て答える作業支援AIを、アプリに組み込むかどうかを決めるためのものです。
 
 | モデル | 考える深さ | 接続先 |
 |---|---|---|
+| **GPT-6 Luna、GPT-6.1 Terra（第一候補）** | none | Azure（東日本） |
 | Gemini Hydrogen、Gemini 3.8 Flash | low | Google Cloud |
 | Gemini 3.5 Flash-Lite | minimal | Google Cloud |
 | Claude Haiku 5.5 | low | Google Cloud |
-| GPT-6 Luna | none | OpenAI |
 
 > **状態:** 本物のモデルへの接続はまだ行っていません。通信を差し替えて、送信内容と集計の動作だけを確認しています。
 
@@ -33,15 +33,12 @@
 
 ## 準備
 
-Python 3.11以上、[gcloud CLI](https://cloud.google.com/sdk/docs/install)、課金を有効にしたGoogle Cloudのプロジェクトが必要です。
+Python 3.11以上が必要です。
 
 ```bash
 cd poc/vision
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export GOOGLE_CLOUD_PROJECT=<プロジェクトID>
-gcloud services enable aiplatform.googleapis.com --project $GOOGLE_CLOUD_PROJECT
-gcloud auth application-default login
 unzip eval-photos.zip    # 用意済みの60枚を使うとき
 ```
 
@@ -50,10 +47,23 @@ unzip eval-photos.zip    # 用意済みの60枚を使うとき
 1. 写真（JPEGかPNG）を `photos/` に置きます。iPhoneのHEICは、JPEGに変えてください。
 2. `photos.example.csv` を `photos.csv` に写し、置いた写真に合わせて書き換えます。Excelで保存するときは「CSV UTF-8」を選びます。
 
-モデルの準備は次のとおりです。
+次に、比べるモデルにつなぎます。設定していないモデルは、自動で飛ばします。
 
-- Claude Haiku 5.5は、Google CloudのModel Gardenで有効にします。使わないときは `--models` で外します。
-- GPT-6 Lunaも比べるときは、OpenAIのAPIキーを `OPENAI_API_KEY` に設定します。なければ自動で飛ばします。OpenAIには、監視のための記録が最長30日残ります。
+**Azure**: [AIを置いた後](../../docs/work-assistant.md#azureのaiを使う)、次の2つを設定します。[Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli)が必要です。トークンは約1時間で切れます。切れたら出し直し、同じコマンドで続きから実行します。
+
+```bash
+az login
+export ASSIST_URL=https://<名前>.openai.azure.com/openai/v1
+export ASSIST_TOKEN=$(az account get-access-token --scope https://ai.azure.com/.default --query accessToken --output tsv)
+```
+
+**Google Cloud**（比べるときだけ）: [gcloud CLI](https://cloud.google.com/sdk/docs/install)と、課金を有効にしたプロジェクトが必要です。Claude Haiku 5.5は、Model Gardenで有効にします。
+
+```bash
+export GOOGLE_CLOUD_PROJECT=<プロジェクトID>
+gcloud services enable aiplatform.googleapis.com --project $GOOGLE_CLOUD_PROJECT
+gcloud auth application-default login
+```
 
 `photos/`、`photos.csv`、`out/`、`out-local/` はGitに入りません。
 
@@ -65,7 +75,7 @@ python run.py run                             # 全部を3回ずつ
 python run.py report                          # 集計だけやり直す
 ```
 
-- 60枚を5つのモデルで3回ずつ試して、約$5の見込みです。速さを測るため、1つずつ順に送ります。
+- 60枚を3回ずつ試して、Azureの2つで約$1、Google Cloudの4つで約$5の見込みです。速さを測るため、1つずつ順に送ります。
 - 途中で止めたり失敗したりしても、同じコマンドで残りだけを実行します。
 - 指示文やモデルの設定（`engines.py`）、写真、質問を変えたときは、前の結果が残っていると混ざります。`--out-dir` を変えてください。
 

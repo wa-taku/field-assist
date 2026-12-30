@@ -9,7 +9,6 @@ import 'package:livekit_client/livekit_client.dart'
     show AdaptiveStreamPixelDensity, VideoViewFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../call/audio_policy.dart';
 import '../call/call_controller.dart';
@@ -27,6 +26,7 @@ import 'call_context.dart';
 import 'caption_panel.dart';
 import 'history_screen.dart';
 import 'retention.dart';
+import 'screen_awake.dart';
 import 'theme.dart';
 
 /// 配信と視聴の通話画面。
@@ -82,7 +82,7 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(_keepScreenOn(true));
+    unawaited(keepScreenOn(true));
     _lifecycle;
     _holds = watchHold().listen((onHold) => _call.setOnHold(onHold));
     unawaited(_prepare());
@@ -92,7 +92,7 @@ class _CallScreenState extends State<CallScreen> {
 
   @override
   void dispose() {
-    unawaited(_keepScreenOn(false));
+    unawaited(keepScreenOn(false));
     unawaited(_background.stop());
     _lifecycle.dispose();
     unawaited(_holds.cancel());
@@ -131,15 +131,6 @@ class _CallScreenState extends State<CallScreen> {
       case CallPhase.ended:
         unawaited(_background.stop());
       default:
-    }
-  }
-
-  static Future<void> _keepScreenOn(bool on) async {
-    try {
-      await WakelockPlus.toggle(enable: on);
-    } on Object catch (error) {
-      // 省電力の設定などで断られても、通話には影響しない
-      debugPrint('could not control the wake lock: $error');
     }
   }
 

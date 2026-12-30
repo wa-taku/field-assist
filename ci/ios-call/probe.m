@@ -5,6 +5,7 @@
 // ・音声装置が作り直される瞬間に、画面の効果音が古い装置を使い始めると固まるので、装置を作った後に少し待つ
 // ・声の処理（エコー除去など）をする装置は、GitHubのMacで確かめていないので、しない装置に替える
 #import <AVFAudio/AVFAudio.h>
+#import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioToolbox.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -153,6 +154,21 @@ static void describe(NSString *when) {
                                   [outputs componentsJoinedByString:@" "]]);
 }
 
+/// 答えの読み上げ（AVPlayer）が、本当に進んでいるか。この部品の音は、GitHubのMacではスピーカーの記録に残らない。
+static void watchPlayer(void) {
+  Method method = class_getInstanceMethod(AVPlayer.class, @selector(play));
+  void (*play)(id, SEL) = (void (*)(id, SEL))method_getImplementation(method);
+  method_setImplementation(method, imp_implementationWithBlock(^(AVPlayer *player) {
+                             play(player, @selector(play));
+                             describe(@"再生を頼んだ");
+                             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+                               note([NSString stringWithFormat:@"再生: %.2f秒目 状態 %ld 待つ理由 %@ 音量 %.1f 消音 %d 準備 %ld 誤り %@", CMTimeGetSeconds(player.currentTime),
+                                                               (long)player.timeControlStatus, player.reasonForWaitingToPlay, player.volume, player.muted,
+                                                               (long)player.currentItem.status, player.currentItem.error]);
+                             });
+                           }));
+}
+
 static void received(CFNotificationCenterRef center, void *observer, CFStringRef name, const void *object,
                      CFDictionaryRef info) {
   NSString *order = [(__bridge NSString *)name substringFromIndex:@"assist.".length];
@@ -280,6 +296,7 @@ __attribute__((constructor)) static void start(void) {
     watchVideo();
     watchNetwork();
     watchTouches();
+    watchPlayer();
   });
   for (NSString *order in @[ @"call.begin", @"call.end", @"call.end.slow", @"bluetooth", @"earpods", @"unplug", @"describe" ]) {
     CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), NULL, received,

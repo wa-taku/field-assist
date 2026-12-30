@@ -2,7 +2,7 @@
 
 # mainブランチのGitHub Actionsにだけ、デプロイを許す。
 # 数字は、所有者とリポジトリに付いた変わらないID（gh api repos/（所有者）/（リポジトリ） で分かる）
-github_subject = "repo:wa-taku@107201387/remote-assist-translator@1512706680:ref:refs/heads/main"
+github_subject = "repo:wa-taku@107201387/field-assist@1512706680:ref:refs/heads/main"
 
 # Azure Pipelinesを使うときに入れる（docs/ci-cd.md）
 # azure_devops = {

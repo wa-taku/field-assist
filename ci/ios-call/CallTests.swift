@@ -257,6 +257,124 @@ final class CallTests: XCTestCase {
         describe("AIの答え")
     }
 
+    /// 通話をせずに、写真を撮ってAIに聞く。
+    func testAlone() throws {
+        try signIn()
+        try openCamera()
+        wait(4)
+        describe("撮る前")
+        XCUIDevice.shared.press(.home)
+        say("★ ホームに戻った")
+        wait(5)
+        app.activate()
+        say("★ アプリに戻った")
+        wait(5)
+        describe("ホームから戻った後")
+        try tap("label == 'Take photo'", "撮影する")
+        try tap("label == 'Read the gauge'", "質問")
+        expect(answered, shown: true)
+        wait(3)
+        describe("1人で聞いた答え")
+        try tap("label == 'Capture again'", "撮り直す")
+        wait(3)
+        try tap("label == 'Back'", "撮り直すのをやめる")
+        expect(answered, shown: true)
+        describe("前の答えに戻った")
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        expect("label BEGINSWITH 'Broadcast'", shown: true)
+    }
+
+    /// 写真について声で聞き、答えの読み上げを鳴らす。マイクには、8秒のうち1秒だけ声の代わりの音が入る。
+    func testVoice() throws {
+        try signIn()
+        try openCamera()
+        try tap("label == 'Take photo'", "撮影する")
+        try tap("label == 'Ask by voice'", "声で聞く")
+        answer(["Allow", "OK"])
+        guard find("label BEGINSWITH 'Speak now'").waitForExistence(timeout: 20) else {
+            describe("録り始めない")
+            throw NSError(domain: "録り始めない", code: 1)
+        }
+        describe("話している間")
+        wait(9)
+        try tap("label == 'Press when you finish'", "話し終える")
+        expect("label CONTAINS 'This is a test transcript'", shown: true) // 声が入っていなければ、出ない
+        expect("label == 'Hear the answer again'", shown: true) // 読み上げが終わると出る
+        expect("label BEGINSWITH 'Could not read the answer aloud'", shown: false)
+        describe("声で聞いた答え")
+        try tap("label == 'Hear the answer again'", "もう一度聞く")
+        wait(8)
+        expect("label == 'Hear the answer again'", shown: true)
+        expect("label BEGINSWITH 'Could not read the answer aloud'", shown: false)
+
+        try tap("label == 'Ask by voice'", "もう一度、声で聞く")
+        expect("label BEGINSWITH 'Speak now'", shown: true)
+        XCUIDevice.shared.press(.home)
+        say("★ 話している間に、ホームに戻った")
+        wait(6)
+        app.activate()
+        expect("label == 'Ask by voice'", shown: true)
+        describe("戻った後")
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        expect("label BEGINSWITH 'Broadcast'", shown: true)
+    }
+
+    /// 「AIに聞く」を開く。カメラの後に、マイクの許可も聞かれる。
+    private func openCamera() throws {
+        try tap("label BEGINSWITH 'Ask AI'", "AIに聞く")
+        allow()
+        expect("label == 'Take photo'", shown: true)
+        // Macが重いと、マイクの許可の確認は、カメラの許可の10秒以上後に出ることがある
+        let limit = Date().addingTimeInterval(60)
+        while !find("label BEGINSWITH 'Just start talking'").exists && Date() < limit { answer(["Allow", "OK"]) }
+    }
+
+    /// 画面を開き、話すだけでAIに聞く。マイクには、頼んだときだけ、Macが読み上げた英語が1回入る。
+    func testHands() throws {
+        let waiting = "label BEGINSWITH 'Just start talking'", heard = "label CONTAINS 'This is a test transcript'"
+        try place("quiet")
+        try signIn()
+        try openCamera()
+        expect(waiting, shown: true)
+        wait(10)
+        expect(heard, shown: false) // 静かな間は、送らない
+        for round in 1...2 {
+            try place("talk")
+            say("★ \(round)回目の言葉を、マイクに入れる")
+            guard find("label BEGINSWITH 'Answering'").waitForExistence(timeout: 25) else {
+                describe("話しても、答えが始まらない")
+                throw NSError(domain: "話しても、答えが始まらない", code: 1)
+            }
+            say("○ 答え始めた")
+            expect(heard, shown: true)
+            expect(answered, shown: true)
+            expect(waiting, shown: true) // 読み上げが終わると、また聞く
+            expect("label BEGINSWITH 'Could not read the answer aloud'", shown: false)
+            describe("\(round)回目の答え")
+            wait(6)
+            expect(waiting, shown: true) // 読み上げた声を、質問と間違えない
+        }
+        XCUIDevice.shared.press(.home)
+        say("★ ホームに戻った")
+        wait(6)
+        app.activate()
+        say("★ アプリに戻った")
+        expect(waiting, shown: true)
+        expect(answered, shown: true)
+        try tap("label == 'Turn the microphone off'", "マイクを切る")
+        expect("label BEGINSWITH 'The microphone is off'", shown: true)
+        describe("マイクを切った後")
+        try tap("label == 'Turn the microphone on'", "マイクを入れる")
+        expect(waiting, shown: true)
+        try tap("label == 'Back'", "戻る")
+        expect("label BEGINSWITH 'Broadcast'", shown: true)
+    }
+
+    /// Macの側（audio.py）への合図のファイルを置く。
+    private func place(_ name: String) throws {
+        try Data().write(to: folder.appendingPathComponent(name))
+    }
+
     /// イヤホンの付け外し、音声装置の切り替え、スピーカーの音のマイクへの回り込み。
     func testHeadset() throws {
         try startWatching()
@@ -468,7 +586,8 @@ final class CallTests: XCTestCase {
     private func allow() {
         for _ in 0..<10 {
             if answer(["Allow", "OK", "Allow While Using App"]) { continue }
-            if find("label CONTAINS 'Test translation'").exists || find("label == 'Start broadcast'").exists { return }
+            if find("label CONTAINS 'Test translation'").exists || find("label == 'Start broadcast'").exists
+                || find("label == 'Take photo'").exists { return }
         }
     }
 

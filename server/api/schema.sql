@@ -42,6 +42,16 @@ ALTER TABLE broadcasts
 -- AIに質問した回数。質問と答えそのものは残さない
 ALTER TABLE broadcasts ADD COLUMN IF NOT EXISTS questions integer NOT NULL DEFAULT 0;
 
+-- 通話をせずに、その日AIに質問した回数。1人に1行だけ持ち、日が変わったら数え直す
+CREATE TABLE IF NOT EXISTS solo_questions (
+    user_id text PRIMARY KEY,
+    day     date NOT NULL,
+    count   integer NOT NULL
+);
+
+-- その日、声の質問を文字にした回数
+ALTER TABLE solo_questions ADD COLUMN IF NOT EXISTS heard integer NOT NULL DEFAULT 0;
+
 -- 1人が同時に行える配信は1つ
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_broadcast_per_user
     ON broadcasts (broadcaster_id) WHERE ended_at IS NULL;

@@ -25,7 +25,7 @@ PCへのインストールやログイン設定が不要なので、最初はこ
 3. 次を実行する
 
 ```bash
-unzip remote-assist-translator-*.zip && cd remote-assist-translator-*/poc/translation
+unzip field-assist-*.zip && cd field-assist-*/poc/translation
 gcloud services enable aiplatform.googleapis.com
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt

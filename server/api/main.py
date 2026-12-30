@@ -5,7 +5,9 @@ import base64
 import binascii
 import contextlib
 import datetime
+import json
 import logging
+from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 
 import jwt
@@ -17,9 +19,9 @@ from starlette.datastructures import Headers
 from starlette.types import Scope
 
 from agent import languages
-from agent.glossary import GLOSSARY, load_scenes
+from agent.glossary import GLOSSARY, Glossary, load_scenes
 
-from . import assistant, auth
+from . import assistant, auth, voice
 from .auth import EntraVerifier, Identity, User
 from .config import Config
 from .jobs import RecorderJob
@@ -84,6 +86,8 @@ class Me(BaseModel):
     user_id: str
     name: str
     organization: str | None = None
+    assist: bool = False  # 通話をせずに、写真についてAIに質問できるか
+    voice: bool = False   # その質問を声でして、答えを声で聞けるか
 
 
 class Enter(BaseModel):
@@ -115,9 +119,62 @@ class Connection(BaseModel):
     assist: bool = False  # 映像の1枚について、AIに質問できるか
 
 
+QUESTION = 600  # 質問の文字数。声で30秒話すと、英語では500字ほどになる
+HEARD_PER_QUESTION = 5  # 1日に聞き取る回数は、質問の5倍まで。入れたままのマイクは、周りの話も拾う
+NO_STORE = {"cache-control": "no-store"}
+
+
 class Ask(BaseModel):
     image: Annotated[str, Field(max_length=assistant.MAX_IMAGE_BYTES * 4 // 3 + 4)]  # base64のJPEG
-    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=QUESTION)]
+
+    def photo(self) -> bytes:
+        try:
+            image = base64.b64decode(self.image, validate=True)
+        except binascii.Error:
+            image = b""
+        if not image.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "invalid_image")
+        return image
+
+
+class Turn(BaseModel):
+    question: Annotated[str, StringConstraints(max_length=QUESTION)]
+    answer: Annotated[str, StringConstraints(max_length=2000)]
+
+
+class Alone(Enter):
+    """1人で使うときの、どの質問にも付けるもの。"""
+
+    scene: Annotated[str, StringConstraints(max_length=40)] | None = None
+    aloud: bool = False  # 答えの声も返すか
+    before: Annotated[list[Turn], Field(max_length=3)] = []  # この画面での、直前のやり取り
+
+    def turns(self) -> tuple[tuple[str, str], ...]:
+        return tuple((t.question, t.answer) for t in self.before)
+
+
+class AskAlone(Ask, Alone):
+    pass
+
+
+class Spoken(Alone):
+    """声の質問。音は、16kHz、16ビット、1チャンネルの、ヘッダーのないPCM。"""
+
+    sound: Annotated[str, Field(max_length=voice.MAX_SOUND_BYTES * 4 // 3 + 4)]  # base64
+
+    def pcm(self) -> bytes:
+        try:
+            sound = base64.b64decode(self.sound, validate=True)
+        except binascii.Error:
+            sound = b""
+        if not sound or len(sound) % 2:
+            raise HTTPException(422, "invalid_sound")
+        return sound
+
+
+class Heard(BaseModel):
+    text: str  # 何も聞き取れなければ空
 
 
 class Broadcast(BaseModel):
@@ -283,7 +340,8 @@ async def close_ended(store: Store, livekit: LiveKitGateway, rooms: set[str]) ->
 def create_app(config: Config, livekit: LiveKitGateway | None = None,
                storage: Storage | None = None, entra: EntraVerifier | None = None,
                summarizer: Model | None = None,
-               assist_model: assistant.Model | None = None) -> FastAPI:
+               assist_model: assistant.Model | None = None,
+               voice_engine: voice.Engine | None = None) -> FastAPI:
     scenes = [Scene(id=s["id"], names=s["names"]) for s in load_scenes(GLOSSARY)]
 
     @contextlib.asynccontextmanager
@@ -301,6 +359,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         app.state.organizations = Organizations(pool)
         app.state.assistant = (assistant.Assistant(config.assist, assist_model)
                                if config.assist else None)
+        app.state.voice = (voice.Voice(config.voice, voice_engine)
+                           if config.assist and config.voice else None)
         app.state.entra = entra or (EntraVerifier(config.entra) if config.entra else None)
 
         async def every(seconds: float, work) -> None:
@@ -337,6 +397,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 return CAPTIONS_BODY_BYTES
         if config.assist and scope["path"].endswith("/questions"):
             return assistant.MAX_IMAGE_BYTES * 4 // 3 + BODY_BYTES
+        if config.voice and scope["path"] in ("/v1/questions/voice", "/v1/questions/spoken"):
+            return voice.MAX_SOUND_BYTES * 4 // 3 + BODY_BYTES
         return BODY_BYTES
 
     app = FastAPI(title="Remote Assist API", lifespan=lifespan)
@@ -360,6 +422,16 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         # 開発用のログインには会社がないので、サーバーの設定だけで決まる
         return config.entra is None or await request.app.state.organizations.may_ask(
             user.organization_id)
+
+    def known_scene(id: str | None) -> str | None:
+        """サーバーから場面を消した後に、アプリが古い選択のまま送ってきても、断らずに続ける。"""
+        return id if any(s.id == id for s in scenes) else None
+
+    def answer(request: Request, *asked, **options) -> StreamingResponse:
+        return stream(request.app.state.assistant.answer(*asked, **options))
+
+    def stream(lines: AsyncIterator[str]) -> StreamingResponse:
+        return StreamingResponse(lines, media_type="application/x-ndjson", headers=NO_STORE)
 
     @app.get("/healthz")
     async def healthz() -> dict:
@@ -396,12 +468,16 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
     async def me(request: Request, identity: CurrentIdentity) -> Me:
         """organizationがNoneなら、招待コードの入力が必要。"""
         if config.entra is None:
-            return Me(user_id=identity.id, name=identity.name, organization="")
+            return Me(user_id=identity.id, name=identity.name, organization="",
+                      assist=request.app.state.assistant is not None,
+                      voice=request.app.state.voice is not None)
         member = await request.app.state.organizations.member(identity.id)
         if member is None:
             return Me(user_id=identity.id, name=identity.name)
-        return Me(user_id=identity.id, name=member["name"],
-                  organization=member["organization_name"])
+        user = User(identity.id, member["name"], member["organization_id"])
+        assist = await may_ask(request, user)
+        return Me(user_id=user.id, name=user.name, organization=member["organization_name"],
+                  assist=assist, voice=assist and request.app.state.voice is not None)
 
     @app.post("/v1/organization", status_code=204)
     async def join_organization(request: Request, body: JoinOrganization,
@@ -429,8 +505,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(409, "recording_unavailable")
         retention = Retention(body.keep_recording, body.recording_days,
                               body.keep_captions, body.captions_days)
-        # サーバーから場面を消した後に、古い選択のまま始めても、配信は止めない
-        scene = body.scene if any(s.id == body.scene for s in scenes) else None
+        scene = known_scene(body.scene)
         broadcast_id, replaced = await store.create(user, body.language, retention, body.portrait,
                                                     scene, body.topic)
         try:
@@ -470,12 +545,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         """映像の1枚についての質問に、AIが答える。通話中の支援者だけが使える。"""
         if not await may_ask(request, user):
             raise HTTPException(403, "assist_unavailable")
-        try:
-            image = base64.b64decode(body.image, validate=True)
-        except binascii.Error:
-            image = b""
-        if not image.startswith(b"\xff\xd8\xff"):
-            raise HTTPException(422, "invalid_image")
+        image = body.photo()
         try:
             call = await request.app.state.store.ask(broadcast_id, user,
                                                      config.assist.questions_per_call)
@@ -488,10 +558,76 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         except Exception:
             log.exception("failed to tell the broadcaster about a question")
             raise HTTPException(503, "assist_failed") from None
-        return StreamingResponse(
-            request.app.state.assistant.answer(broadcast_id, assistant.Question(
-                image, body.question, assistant.instruction(call["language"], call["scene"]))),
-            media_type="application/x-ndjson", headers={"cache-control": "no-store"})
+        return answer(request, assistant.Question(
+            image, body.question, assistant.instruction(call["language"], call["scene"])),
+            broadcast_id)
+
+    @app.post("/v1/questions")
+    async def ask_alone(request: Request, body: AskAlone, user: CurrentUser) -> StreamingResponse:
+        """写真1枚についての質問に、AIが答える。通話をせずに、1人で使える。"""
+        if not await may_ask(request, user):
+            raise HTTPException(403, "assist_unavailable")
+        image = body.photo()
+        try:
+            await request.app.state.store.ask_alone(user, config.assist.questions_per_day)
+        except Full:
+            raise HTTPException(429, "assist_limit") from None
+        return answer(request, assistant.Question(
+            image, body.question, assistant.instruction(body.language, known_scene(body.scene)),
+            body.turns()), say=aloud(request, body))
+
+    def aloud(request: Request, body: Alone):
+        voices, language = request.app.state.voice, assistant.answer_language(body.language)
+        return (lambda text: voices.say(text, language)) if body.aloud and voices else None
+
+    async def hear(request: Request, body: Spoken, user: User) -> str:
+        if request.app.state.voice is None or not await may_ask(request, user):
+            raise HTTPException(403, "assist_unavailable")
+        if body.language not in voice.LOCALES:
+            raise HTTPException(409, "voice_language")
+        sound = body.pcm()
+        try:
+            await request.app.state.store.ask_alone(
+                user, HEARD_PER_QUESTION * config.assist.questions_per_day, heard=True)
+        except Full:
+            raise HTTPException(429, "assist_limit") from None
+        words = Glossary.load(GLOSSARY, known_scene(body.scene)).words(body.language)
+        try:
+            text = await request.app.state.voice.hear(sound, body.language, words)
+        except voice.VoiceError:
+            raise HTTPException(503, "voice_failed") from None
+        return text[:QUESTION]
+
+    @app.post("/v1/questions/voice")
+    async def ask_by_voice(request: Request, body: Spoken, user: CurrentUser) -> Heard:
+        """声の質問を文字にして返す。アプリは、その文を見せてから /v1/questions に送る。"""
+        return Heard(text=await hear(request, body, user))
+
+    @app.post("/v1/questions/spoken")
+    async def ask_hands_free(request: Request, body: Spoken,
+                             user: CurrentUser) -> StreamingResponse:
+        """入れたままのマイクが拾った声に応じる。
+
+        最初に {"heard"} で聞き取った文を返し、続けて、写真が要るなら {"photo"}、質問でなければ
+        {"ignored"}、写真なしで答えられるなら答えを返す。写真が要るときは、アプリが撮って
+        /v1/questions に送る。
+        """
+        text = await hear(request, body, user)
+        question = assistant.Question(
+            None, text, assistant.instruction(body.language, known_scene(body.scene), photo=False),
+            body.turns())
+
+        async def lines():
+            yield json.dumps({"heard": text}, ensure_ascii=False) + "\n"
+            if not text:
+                yield '{"ignored": true}\n{"done": true}\n'
+                return
+            answer = request.app.state.assistant.answer(question, say=aloud(request, body))
+            async with contextlib.aclosing(answer):
+                async for line in answer:
+                    yield line
+
+        return stream(lines())
 
     @app.post("/v1/broadcasts/{broadcast_id}/leave", status_code=204)
     async def leave(request: Request, broadcast_id: str, user: CurrentUser) -> None:

@@ -3,7 +3,7 @@
 # サーバーと音声装置は、先に用意しておく
 # 使い方: run.sh Runner.app 記録を置くフォルダ [試す場面]
 set -uo pipefail
-app=$1 out=$2 scenes=${3:-camera phone recall hold ask headset watch broadcast long}
+app=$1 out=$2 scenes=${3:-camera phone recall hold ask alone voice headset watch broadcast long}
 cd "$(dirname "$0")"
 id=com.example.remoteAssist
 
@@ -19,15 +19,16 @@ sleep 300
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
   local name=$1 test=$2 role=$3 engine=${4:-}
-  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold"
+  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold" "${out:?}/quiet" "${out:?}/talk"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
   [ "$test" = testCamera ] && xcrun simctl uninstall "$phone" $id
   xcrun simctl install "$phone" "$app"
   touch "$out/$name.start"
-  python peer.py "$role" "$out" >"$out/$name-peer.log" 2>&1 &
-  local peer=$!
+  : >"$out/$name-peer.log"
+  local peer=
+  [ "$role" != none ] && { python peer.py "$role" "$out" >"$out/$name-peer.log" 2>&1 & peer=$!; }
   # 見る側の試験は、相手の配信が始まってから動かす。準備の直後は、サーバーの返事が遅い
   [ "$role" = broadcast ] && for _ in $(seq 60); do grep -q "入った" "$out/$name-peer.log" && break; sleep 1; done
   python -u host.py "$out/$name-steps.log" "$out" >"$out/$name-host.log" 2>&1 &
@@ -80,7 +81,7 @@ scenario() {
     sudo awk '/^Process: /{on = /^Process: +(Runner|runningboardd|SpringBoard) /} on' "$stack" | cut -c1-200 | head -1500
   done
   # 映像がほとんど動かない不具合は、画面の言葉を見るだけでは分からない
-  if grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
+  if [ "$role" != none ] && grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
     local fast
     if [ "$role" = broadcast ]; then
       fast=$(grep -cE "届いた映像 ([5-9]|[1-9][0-9])" "$out/$name-probe.log")
@@ -89,6 +90,13 @@ scenario() {
     fi
     echo "滑らかな映像（毎秒5枚以上）が届いた記録: ${fast}行"
     [ "$fast" -ge 5 ] || { echo "映像が、滑らかに届いていない"; touch "$out/$name.bad"; }
+  fi
+  # 答えの読み上げが進んだか。その音はスピーカーの記録に残らないので、再生の部品の時計で見る
+  if [[ $test = testVoice || $test = testHands ]]; then
+    local played
+    played=$(grep -cE "再生: 0\.[1-9][0-9]*秒目 状態 2" "$out/$name-probe.log")
+    echo "読み上げが進んだ記録: ${played}回"
+    [ "$played" -ge 2 ] || { echo "読み上げが、進んでいない"; touch "$out/$name.bad"; }
   fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
@@ -131,6 +139,9 @@ for scene in $scenes; do
     busy) lifecycle=1 try busy testBusy watch engine ;;      # 同じことを、わざとMacを忙しくして
     hold) try hold testHold broadcast engine ;;            # 見る側で、相手と自分が保留になる
     ask) try ask testAsk broadcast engine ;;               # AIに聞く。相手の保留と、終わった後の要約
+    alone) try alone testAlone none ;;                     # 通話をせずに、写真を撮ってAIに聞く
+    voice) try voice testVoice none engine ;;              # 写真について声で聞き、答えの読み上げを鳴らす
+    hands) try hands testHands none engine ;;              # 話すだけでAIに聞く。マイクには、Macが読み上げた言葉を入れる
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き

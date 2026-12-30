@@ -112,6 +112,18 @@ class Settings extends ChangeNotifier {
   /// サーバーに録画の保存先があるか。
   bool get recordingAvailable => _recordingAvailable;
 
+  /// 通話をせずに、写真についてAIに聞けるか。
+  bool get canAskAlone => _prefs.getBool('assist') ?? false;
+
+  /// その質問を声でして、答えを声で聞けるか。
+  bool get canAskByVoice => _prefs.getBool('assist_voice') ?? false;
+
+  /// AIの答えを読み上げる。
+  bool get readAloud => _prefs.getBool('read_aloud') ?? true;
+
+  /// 「1人で聞く」を開いたら、マイクを入れて、声だけで使えるようにする。
+  bool get handsFree => _prefs.getBool('hands_free') ?? true;
+
   /// 配信を始める前に選べる、作業の場面。
   List<Scene> get scenes => _scenes;
 
@@ -176,6 +188,10 @@ class Settings extends ChangeNotifier {
       _scenes = info.scenes;
       _languages = info.languages;
       notifyListeners();
+      if (!signedIn || needsOrganization) return;
+      final me = await api.me(); // 会社ごとに、後から変わることがある
+      if (me.assist != canAskAlone) await _set(() => _prefs.setBool('assist', me.assist));
+      if (me.voice != canAskByVoice) await _set(() => _prefs.setBool('assist_voice', me.voice));
     } on ApiException catch (error) {
       debugPrint('could not get the server info: $error');
     }
@@ -221,6 +237,8 @@ class Settings extends ChangeNotifier {
     await (organization == null
         ? _prefs.remove('organization')
         : _prefs.setString('organization', organization));
+    await _prefs.setBool('assist', me.assist);
+    await _prefs.setBool('assist_voice', me.voice);
     notifyListeners();
   }
 
@@ -242,6 +260,8 @@ class Settings extends ChangeNotifier {
       _set(() => _prefs.setInt('recording_days', days ?? 0));
   Future<void> setKeepCaptions(bool value) => _set(() => _prefs.setBool('keep_captions', value));
   Future<void> setCaptionsDays(int? days) => _set(() => _prefs.setInt('captions_days', days ?? 0));
+  Future<void> setReadAloud(bool value) => _set(() => _prefs.setBool('read_aloud', value));
+  Future<void> setHandsFree(bool value) => _set(() => _prefs.setBool('hands_free', value));
   Future<void> setScene(String? value) =>
       _set(() => value == null ? _prefs.remove('scene') : _prefs.setString('scene', value));
   Future<void> setLanguage(String value) => _set(() async {

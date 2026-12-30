@@ -174,14 +174,15 @@ def paid_models(p: argparse.ArgumentParser, names: str | None) -> list[engines.M
     chosen = names.split(",") if names else list(engines.MODELS)
     if unknown := set(chosen) - set(engines.MODELS):
         p.error(f"知らないモデルです: {', '.join(sorted(unknown))}")
-    if not names and not os.environ.get("OPENAI_API_KEY"):
-        print("OPENAI_API_KEY がないので、gpt-6-luna は飛ばします")
-        chosen.remove("gpt-6-luna")
-    models = [engines.MODELS[m] for m in chosen]
-    if (any(m.provider != "openai" for m in models)
-            and not os.environ.get("GOOGLE_CLOUD_PROJECT")):
-        sys.exit("環境変数 GOOGLE_CLOUD_PROJECT に、Google CloudのプロジェクトIDを設定してください")
-    return models
+    lacking = {m: [v for v in engines.NEEDS[engines.MODELS[m].provider] if not os.environ.get(v)]
+               for m in chosen}
+    if names and (variables := sorted({v for vs in lacking.values() for v in vs})):
+        sys.exit(f"環境変数を設定してください: {', '.join(variables)}")
+    for model, variables in lacking.items():
+        if variables:
+            print(f"{', '.join(variables)} がないので、{model} は飛ばします")
+    models = [engines.MODELS[m] for m in chosen if not lacking[m]]
+    return models or sys.exit("試せるモデルがありません。README.md の「準備」を行ってください")
 
 
 def main() -> None:

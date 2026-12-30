@@ -4,9 +4,10 @@
 """
 
 import logging
-import os
 
 import aiohttp
+
+from . import azure_identity
 
 log = logging.getLogger("jobs")
 
@@ -22,10 +23,6 @@ class RecorderJob:
     async def start(self) -> None:
         async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=15), raise_for_status=True) as http:
-            async with http.get(os.environ["IDENTITY_ENDPOINT"], params={
-                    "api-version": "2019-08-01", "resource": f"{MANAGEMENT}/",
-                    "client_id": self._client_id},
-                    headers={"X-IDENTITY-HEADER": os.environ["IDENTITY_HEADER"]}) as r:
-                token = (await r.json())["access_token"]
+            token = await azure_identity.token(http, f"{MANAGEMENT}/", self._client_id)
             async with http.post(self._url, headers={"authorization": f"Bearer {token}"}) as r:
                 log.info("recorder job started: %s", r.status)
