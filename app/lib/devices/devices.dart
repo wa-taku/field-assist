@@ -58,6 +58,12 @@ abstract interface class PhotoInput {
 
 abstract interface class AudioInput {
   Future<LocalAudioTrack> open();
+
+  /// 通話の接続を閉じると録音も止まる端末で、入り直すまで録音を続ける。
+  Future<void> keepOn();
+
+  /// 開いたものを止めた後に呼ぶ。[keepOn] で続けた録音も止める。
+  Future<void> close();
 }
 
 abstract interface class AudioOutput {

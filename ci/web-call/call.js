@@ -111,7 +111,7 @@ class Person {
 /**
  * 回線を切っている間に [during] を行い、必ず元に戻す。
  *
- * [callsLater] なら、通話の接続だけを遅れて戻す。すぐに戻すと、LiveKitの部品が自分でつなぎ直すので、
+ * [callsLater] なら、通話の接続だけを遅れて戻す。すぐに戻すと、LiveKitの部品が同じ接続に戻れることがあり、
  * アプリが入り直すところを確かめられない。スマートフォンでは、入り直すことの方が多い。
  */
 async function cutFor(seconds, during, { callsLater = false } = {}) {

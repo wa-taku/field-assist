@@ -126,6 +126,12 @@ class _NoDevice implements VideoInput, AudioInput {
   Future<Never> open() => throw UnimplementedError();
 
   @override
+  Future<void> keepOn() async {}
+
+  @override
+  Future<void> close() async {}
+
+  @override
   Future<LocalVideoTrack> switchCamera() => throw UnimplementedError();
 
   @override

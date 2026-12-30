@@ -81,6 +81,7 @@ class CallController extends ChangeNotifier {
     required this.pushToTalk,
     required this.holdMicWhilePlaying,
     String? broadcastId,
+    @visibleForTesting this.openRoom = _openRoom,
   }) : _broadcastId = broadcastId,
        isBroadcaster = broadcastId == null,
        captions = CaptionLog(me: me, language: language);
@@ -131,6 +132,10 @@ class CallController extends ChangeNotifier {
   final bool isBroadcaster;
   final CaptionLog captions;
 
+  @visibleForTesting
+  final Room Function(RoomOptions options) openRoom;
+  static Room _openRoom(RoomOptions options) => Room(roomOptions: options);
+
   String? _broadcastId;
   Room? _room;
   EventsListener<RoomEvent>? _events;
@@ -156,6 +161,9 @@ class CallController extends ChangeNotifier {
   bool _translate = true;
   final _names = <String, String>{}; // 抜けた人の字幕にも名前を出すために、覚えておく
   bool _disposed = false;
+
+  /// 入り直した回数。入る途中でまた切れたとき、前の回をやめるために数える。
+  int _rejoins = 0;
   final _closed = Completer<void>();
 
   /// 相手と話したことがある。
@@ -535,8 +543,8 @@ class CallController extends ChangeNotifier {
       _reportEnd();
       throw StateError('ended while connecting');
     }
-    final room = Room(
-      roomOptions: const RoomOptions(
+    final room = openRoom(
+      const RoomOptions(
         adaptiveStream: true,
         dynacast: true,
         // つなぎ直しでも同じカメラとマイクを使うので、切断時に止めない
@@ -566,9 +574,9 @@ class CallController extends ChangeNotifier {
           : _microphone!.unmute(stopOnMute: false));
       if (_camera != null) await room.localParticipant!.publishVideoTrack(_camera!);
       await _applyCameraPause();
+      if (_room != room) throw StateError('cut off while joining');
     } on Object {
-      _room = null;
-      _events = null;
+      if (_room == room) _room = _events = null;
       await _closeRoom(room, events);
       rethrow;
     }
@@ -665,9 +673,13 @@ class CallController extends ChangeNotifier {
         // サーバー側からマイクを止められた場合も反映する
         _muted = true;
         _refresh();
-      case RoomAttemptReconnectEvent() || RoomReconnectingEvent() || RoomResumingEvent():
-        // スマートフォンが圏外だと、部品はReconnectingもResumingも出さずに、電波が戻るのを待つ
+      case RoomAttemptReconnectEvent() || RoomResumingEvent():
+        // スマートフォンが圏外だと、部品はResumingも出さずに、電波が戻るのを待つ
         _onCutOff();
+      case RoomReconnectingEvent():
+        // 同じ接続には戻れず、部品が入り直そうとしている。任せると、マイクを送り直せなくても知らせが来ず、
+        // アプリも同時に入り直して、マイクを取り合うことがある。入り直すのは、いつもアプリにする
+        unawaited(_onDisconnected(null, retrySeconds: [0, ..._retrySeconds]));
       case RoomReconnectedEvent():
         _requested.clear();
         _phase = CallPhase.waiting;
@@ -722,14 +734,16 @@ class CallController extends ChangeNotifier {
     }
     unawaited(link.check());
     _onCutOff();
+    final turn = ++_rejoins;
     await _closeRoom(room, events);
+    await _keepMicrophone();
     for (final seconds in retrySeconds) {
       await Future.any([Future<void>.delayed(Duration(seconds: seconds)), link.nextOnline]);
       // 圏外の間に試すと、戻った後も、届かない返事を待ち続けることがある
       while (link.offline && isCutOff) {
         await Future.any([link.nextOnline, closed]);
       }
-      if (!isCutOff) return;
+      if (!isCutOff || turn != _rejoins) return;
       try {
         return await _connect();
       } on ApiException catch (error) {
@@ -738,8 +752,14 @@ class CallController extends ChangeNotifier {
       } on Object catch (error) {
         debugPrint('could not reconnect: $error');
       }
+      if (turn != _rejoins) return; // 入る途中でまた切れて、別の回が入り直している
     }
     await _finish(EndReason.connectionLost);
+  }
+
+  Future<void> _keepMicrophone() async {
+    if (_microphone != null) await devices.microphone.keepOn();
+    if (_microphone == null) await devices.microphone.close(); // その間に通話が終わった
   }
 
   /// つなぎ直しても直らないエラーなら、終了の理由を返す。
@@ -804,6 +824,7 @@ class CallController extends ChangeNotifier {
     await camera?.dispose();
     await microphone?.stop();
     await microphone?.dispose();
+    await devices.microphone.close();
     await devices.speaker.dispose();
   }
 

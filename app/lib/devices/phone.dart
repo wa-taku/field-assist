@@ -123,6 +123,25 @@ class PhoneMicrophone implements AudioInput {
     }
     return track;
   }
+
+  static bool get _isPhone => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// iPhoneでは、録音を止めると、画面を消している間にアプリごと止められ、入り直せなくなる。
+  /// 入り直した後も、再生が先に始まってから録音を足すことになり、マイクの音が入らないことがある。
+  @override
+  Future<void> keepOn() => _record(NativeAudioManagement.startLocalRecording);
+
+  @override
+  Future<void> close() => _record(NativeAudioManagement.stopLocalRecording);
+
+  Future<void> _record(Future<void> Function() change) async {
+    if (!_isPhone) return;
+    try {
+      await change();
+    } on Object catch (error) {
+      debugPrint('could not change the recording: $error'); // 電話に出ている間など
+    }
+  }
 }
 
 /// スマートフォンのスピーカー。イヤホンをつなぐと、OSがそちらに切り替える。

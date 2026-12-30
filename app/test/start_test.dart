@@ -109,6 +109,12 @@ class _Microphone extends Fake implements AudioInput {
 
   @override
   Future<LocalAudioTrack> open() async => track;
+
+  @override
+  Future<void> keepOn() async {}
+
+  @override
+  Future<void> close() async {}
 }
 
 class _Camera extends Fake implements VideoInput {}

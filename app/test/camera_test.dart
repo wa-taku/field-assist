@@ -173,6 +173,12 @@ class _Track extends Fake implements LocalVideoTrack {
 class _Microphone implements AudioInput {
   @override
   Future<LocalAudioTrack> open() async => _Sound();
+
+  @override
+  Future<void> keepOn() async {}
+
+  @override
+  Future<void> close() async {}
 }
 
 class _Sound extends Fake implements LocalAudioTrack {
