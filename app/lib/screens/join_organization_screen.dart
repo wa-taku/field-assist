@@ -4,6 +4,7 @@ import '../core/api_client.dart';
 import '../core/settings.dart';
 import '../l10n/strings.dart';
 import 'errors.dart';
+import 'fit_text.dart';
 
 /// 初めてサインインした人が、招待コードで会社に参加する。
 class JoinOrganizationScreen extends StatefulWidget {
@@ -84,7 +85,7 @@ class _JoinOrganizationScreenState extends State<JoinOrganizationScreen> {
                         errorMessage(strings, error),
                         style: TextStyle(color: theme.colorScheme.error),
                       ),
-                    FilledButton(onPressed: _busy ? null : _submit, child: Text(strings.join)),
+                    FilledButton(onPressed: _busy ? null : _submit, child: FitText(strings.join)),
                     TextButton(onPressed: widget.settings.signOut, child: Text(strings.signOut)),
                   ],
                 ),

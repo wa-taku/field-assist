@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,6 +32,7 @@ import 'package:remote_assist/screens/broadcast_list_screen.dart';
 import 'package:remote_assist/screens/call_context.dart';
 import 'package:remote_assist/screens/call_screen.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
+import 'package:remote_assist/screens/fit_text.dart';
 import 'package:remote_assist/screens/history_detail_screen.dart';
 import 'package:remote_assist/screens/history_screen.dart';
 import 'package:remote_assist/screens/home_screen.dart';
@@ -1629,6 +1631,31 @@ void main() {
     }
   });
 
+  testWidgets('長い言葉は、切ったり途中で折ったりせずに縮める', (tester) async {
+    Future<Text> show(String text, double width) async {
+      await tester.pumpWidget(
+        app(
+          Center(
+            child: SizedBox(
+              width: width,
+              child: FitText(text, style: const TextStyle(fontSize: 14)),
+            ),
+          ),
+        ),
+      );
+      final shown = find.byType(Text);
+      final paragraph = tester.renderObject<RenderParagraph>(shown);
+      expect(paragraph.didExceedMaxLines, isFalse);
+      expect(paragraph.getMinIntrinsicWidth(double.infinity), lessThanOrEqualTo(width));
+      return tester.widget<Text>(shown);
+    }
+
+    // 試験の書体は、1文字の幅が文字の大きさと同じ
+    expect((await show('short', 100)).style!.fontSize, 14);
+    expect((await show('translation', 110)).style!.fontSize, 10);
+    expect((await show('three words long', 100)).style!.fontSize, 10); // 2行に入るまで
+  });
+
   // 狭い画面、横向き、大きな文字でも、はみ出さないことを確かめる
   for (final language in const ['ja', 'en', 'zh', 'fil', 'my', 'ar']) {
     for (final (size, scale) in [
@@ -1651,6 +1678,12 @@ void main() {
         await tester.pumpWidget(app(screen, language: language, textScale: scale));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: 'waiting');
+        final note = find.text(lookupStrings(screenLocale(language)).handsFreeNote);
+        expect(
+          tester.renderObject<RenderParagraph>(note).didExceedMaxLines,
+          isFalse,
+          reason: '声をサーバーに送ることの説明を、途中で切らない',
+        );
         for (final decision in ['{"ignored":true}', '{"photo":true}']) {
           server.spoken = '{"heard":"${'配電盤の遮断器はどれですか。' * 6}"}\n$decision\n{"done":true}\n';
           voice.say();

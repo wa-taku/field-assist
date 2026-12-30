@@ -24,6 +24,7 @@ import '../l10n/strings.dart';
 import 'ask_sheet.dart';
 import 'call_context.dart';
 import 'caption_panel.dart';
+import 'fit_text.dart';
 import 'history_screen.dart';
 import 'retention.dart';
 import 'screen_awake.dart';
@@ -713,13 +714,12 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = Strings.of(context), theme = Theme.of(context);
     final peer = call.peers.firstOrNull;
-    final title = switch (call.phase) {
-      CallPhase.reconnecting => strings.reconnecting,
-      CallPhase.talking => peer!.name,
-      _ =>
-        call.isBroadcaster
-            ? strings.waitingForSupporter
-            : (broadcasterName ?? strings.waitingForBroadcaster),
+    // 名前は長ければ省く。状態の知らせは、長い言語でも最後まで読めるようにする
+    final (title, isName) = switch (call.phase) {
+      CallPhase.reconnecting => (strings.reconnecting, false),
+      CallPhase.talking => (peer!.name, true),
+      _ when call.isBroadcaster => (strings.waitingForSupporter, false),
+      _ => (broadcasterName ?? strings.waitingForBroadcaster, broadcasterName != null),
     };
     final (label, active) = switch (call.translation) {
       TranslationStatus.none => (null, false),
@@ -746,11 +746,13 @@ class _Header extends StatelessWidget {
               if (call.isBroadcaster)
                 MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: const _LiveBadge()),
               Expanded(
-                child: Text(
-                  title,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium,
-                ),
+                child: isName
+                    ? Text(
+                        title,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      )
+                    : FitText(title, style: theme.textTheme.titleSmall),
               ),
               if (peer != null && peer.isMuted)
                 Icon(Icons.mic_off, size: 20, semanticLabel: strings.micOff)
@@ -932,11 +934,14 @@ class _LiveBadge extends StatelessWidget {
     constraints: const BoxConstraints(maxWidth: 104),
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(color: liveColor, borderRadius: BorderRadius.circular(6)),
-    child: Text(
-      Strings.of(context).liveNow,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+    // 途中で切ると意味が変わるので、長い言語では縮める
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        Strings.of(context).liveNow,
+        maxLines: 1,
+        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+      ),
     ),
   );
 }
@@ -1207,11 +1212,10 @@ class _RoundButton extends StatelessWidget {
           ),
           MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.5, // 丸いボタンの幅に収める
-            child: Text(
+            child: FitText(
               label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
               style: Theme.of(context).textTheme.labelMedium,
+              textAlign: TextAlign.center,
             ),
           ),
         ],
@@ -1220,7 +1224,6 @@ class _RoundButton extends StatelessWidget {
   );
 }
 
-/// 押している間だけ話すボタン。
 class _TalkButton extends StatelessWidget {
   const _TalkButton({required this.call});
 

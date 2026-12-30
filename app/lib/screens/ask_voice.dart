@@ -10,6 +10,7 @@ import '../core/settings.dart';
 import '../devices/devices.dart';
 import '../l10n/strings.dart';
 import 'answer_card.dart';
+import 'fit_text.dart';
 
 /// 声で質問し、答えを声で聞くための部品。
 class AskVoice {
@@ -225,12 +226,13 @@ class _VoiceBarState extends State<VoiceBar> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : Icon(listening ? Icons.stop : Icons.mic),
-                    label: Text(
+                    label: FitText(
                       listening
                           ? strings.finishSpeaking
                           : widget.asked && widget.answering
                           ? strings.sayAgain
                           : strings.askByVoice,
+                      maxLines: 3,
                     ),
                   ),
                 ),

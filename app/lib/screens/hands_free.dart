@@ -13,6 +13,7 @@ import '../devices/devices.dart';
 import '../l10n/strings.dart';
 import 'answer_card.dart';
 import 'answer_reader.dart';
+import 'fit_text.dart';
 import 'read_aloud_button.dart';
 import 'screen_awake.dart';
 
@@ -409,8 +410,7 @@ class HandsFreeBar extends StatelessWidget {
           HandsFreeStage.opening,
         final stage => stage,
       };
-      final on = stage != HandsFreeStage.off, note = theme.textTheme.bodySmall!;
-      final lines = MediaQuery.orientationOf(context) == Orientation.landscape ? 1 : 2;
+      final on = stage != HandsFreeStage.off;
       final problem = switch (hands.problem) {
         null => null,
         final ApiException error => askErrorMessage(strings, error, alone: true),
@@ -437,19 +437,14 @@ class HandsFreeBar extends StatelessWidget {
                       children: [
                         Semantics(
                           liveRegion: true,
-                          child: Text(
-                            switch (stage) {
-                              HandsFreeStage.off => strings.handsFreeOff,
-                              HandsFreeStage.opening => strings.openingMic,
-                              HandsFreeStage.waiting => strings.handsFreeWaiting,
-                              HandsFreeStage.listening => strings.handsFreeListening,
-                              HandsFreeStage.hearing => strings.handsFreeHearing,
-                              HandsFreeStage.answering => strings.handsFreeAnswering,
-                            },
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium,
-                          ),
+                          child: FitText(switch (stage) {
+                            HandsFreeStage.off => strings.handsFreeOff,
+                            HandsFreeStage.opening => strings.openingMic,
+                            HandsFreeStage.waiting => strings.handsFreeWaiting,
+                            HandsFreeStage.listening => strings.handsFreeListening,
+                            HandsFreeStage.hearing => strings.handsFreeHearing,
+                            HandsFreeStage.answering => strings.handsFreeAnswering,
+                          }, style: theme.textTheme.titleMedium),
                         ),
                         SizedBox(
                           height: 6,
@@ -479,25 +474,56 @@ class HandsFreeBar extends StatelessWidget {
                   ),
                 ],
               ),
-              ConstrainedBox(
-                // 言葉が短くても行を空け、上の映像が動かないようにする
-                constraints: BoxConstraints(
-                  minHeight:
-                      lines * MediaQuery.textScalerOf(context).scale(note.fontSize!) * note.height!,
-                ),
-                child: Text(
-                  problem ??
-                      (hands.ignored == null
-                          ? strings.handsFreeNote
-                          : strings.handsFreeIgnored(hands.ignored!)),
-                  maxLines: problem == null ? lines : 2 * lines,
-                  overflow: TextOverflow.ellipsis,
-                  style: note.copyWith(
-                    color: problem == null ? colors.onSurfaceVariant : colors.error,
-                  ),
-                ),
+              _Note(
+                about: strings.handsFreeNote,
+                problem: problem,
+                ignored: hands.ignored == null ? null : strings.handsFreeIgnored(hands.ignored!),
               ),
             ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// 声だけで使うときの説明か、いまの知らせ。声をサーバーに送ることの説明は、長い言語でも省かない。
+class _Note extends StatelessWidget {
+  const _Note({required this.about, required this.problem, required this.ignored});
+
+  final String about;
+  final String? problem, ignored;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final theme = Theme.of(context), colors = theme.colorScheme;
+      final style = DefaultTextStyle.of(context).style.merge(
+        theme.textTheme.bodySmall!.copyWith(
+          color: problem == null ? colors.onSurfaceVariant : colors.error,
+        ),
+      );
+      final painter = TextPainter(
+        text: TextSpan(text: about, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.localeOf(context),
+      )..layout(maxWidth: box.maxWidth);
+      final height = painter.height, lines = painter.computeLineMetrics().length;
+      painter.dispose();
+      // とても大きな文字では、映像が隠れないように、送って読む
+      final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+      final limit = MediaQuery.sizeOf(context).height / (wide ? 7 : 5);
+      return ConstrainedBox(
+        // 知らせが短くても説明の行を空け、上の映像が動かないようにする
+        constraints: BoxConstraints(minHeight: min(height, limit), maxHeight: limit),
+        child: SingleChildScrollView(
+          child: Text(
+            problem ?? ignored ?? about,
+            // 聞き取った言葉は長くなるので、説明と同じ行の数までにする
+            maxLines: problem == null && ignored != null ? max(lines, 2) : null,
+            overflow: problem == null && ignored != null ? TextOverflow.ellipsis : null,
+            style: style,
           ),
         ),
       );
