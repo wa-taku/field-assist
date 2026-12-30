@@ -19,7 +19,7 @@ sleep 300
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
   local name=$1 test=$2 role=$3 engine=${4:-}
-  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}.again" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold" "${out:?}/quiet" "${out:?}/talk"
+  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold" "${out:?}/quiet" "${out:?}/talk"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
@@ -108,15 +108,10 @@ scenario() {
       picked=$(awk -v back="$back" -v next_="$next" '/マイクの音: / && $1 > back && $1 <= next_ {if (seen && $6 > last) sum += $6 - last; last = $6; seen = 1} END {print sum + 0}' "$out/$name-probe.log")
       echo "${back}に戻った後、相手に届いたiPhoneの声: ${heard}秒（最初は ${first}）、マイクに入った音の大きさ: ${picked}"
       awk -v heard="$heard" 'BEGIN {exit !(heard >= 0.5)}' && continue
-      # シミュレーターは、重いMacで音声装置を開き直すとき、マイクの代わりにスピーカーの装置を開くことがある。
-      # 入れた声（1回で0.15ほど）は入らず、スピーカーから出た訳の声（1回で0.003ほど）だけが、マイクに入る
-      if awk -v picked="$picked" 'BEGIN {exit !(picked > 0.001 && picked < 0.03)}'; then
-        echo "シミュレーターが、マイクの代わりにスピーカーの装置を開いた"
-        touch "$out/$name.again"
-      else
-        echo "戻った後の声が、相手に届いていない"
-        touch "$out/$name.bad"
-      fi
+      # マイクに入れた声は1回で0.15ほど、スピーカーから出た訳の声の回り込みは0.003ほど。
+      # 0.03より小さければ、録音が止まった後に、マイクではない装置から録り直している
+      echo "戻った後の声が、相手に届いていない"
+      touch "$out/$name.bad"
     done < <(awk '/返事が来るようになった/ {back = $1} back && (/返事が来なくなった/ || /押した: 終了/) {print back, $1; back = ""}' "$out/$name-steps.log")
   fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
@@ -126,15 +121,14 @@ scenario() {
   fi
 }
 
-# 通話が始まる前に止まったときと、シミュレーターが装置を取り違えたときだけ、2回までやり直す
+# 通話が始まる前に止まったときだけ、2回までやり直す
 try() {
   local _
   for _ in 1 2 3; do
     scenario "$@"
     if grep -q "TEST EXECUTE SUCCEEDED" "$out/$1-test.log"; then
-      [ -e "$out/$1.bad" ] && failed=1 && return
-      [ -e "$out/$1.again" ] || return
-      continue
+      [ -e "$out/$1.bad" ] && failed=1
+      return
     fi
     grep -q "通話が始まった" "$out/$1-steps.log" && break
   done
