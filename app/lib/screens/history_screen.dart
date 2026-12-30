@@ -109,7 +109,7 @@ class _HistoryScreenState extends State<HistoryScreen> with ReloadWhenOnline {
     final minutes = item.endedAt.difference(item.startedAt).inMinutes;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      title: Text(peerNames(item, widget.settings.userId!)),
+      title: Text(peerNames(item, widget.settings.userId ?? '')),
       subtitle: Text(
         '${dateTimeLabel(context, item.startedAt)} · ${strings.minutesLong(minutes)}\n'
         '${[if (item.retention.recording) strings.recordingLabel, if (item.retention.captions) strings.captionsLabel].join(' · ')}',

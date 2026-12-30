@@ -93,6 +93,10 @@ class FakeServer {
   int recordingDays = 30;
   bool deleted = false;
   List<Map<String, dynamic>> broadcasts = [];
+  List<Map<String, dynamic>> recordings = [
+    {'state': 'processing', 'started_at': '2026-12-01T01:00:00Z', 'seconds': null, 'url': null},
+    {'state': 'failed', 'started_at': '2026-12-01T01:10:00Z', 'seconds': null, 'url': null},
+  ];
   final requests = <String>[];
   String answer = '{"text":"型番は"}\n{"text":"A-1です。"}\n{"done":true}\n';
   Map<String, String> heard = {'text': '型番は？'};
@@ -175,15 +179,7 @@ class FakeServer {
         reply = {
           ...history,
           'report': ?report,
-          'recordings': [
-            {
-              'state': 'processing',
-              'started_at': '2026-12-01T01:00:00Z',
-              'seconds': null,
-              'url': null,
-            },
-            {'state': 'failed', 'started_at': '2026-12-01T01:10:00Z', 'seconds': null, 'url': null},
-          ],
+          'recordings': recordings,
           'captions': [
             for (final (id, speaker, from, to) in [
               ('1', 'me', 'ja', 'en'),
@@ -254,6 +250,14 @@ class FakeEntra extends EntraAuth {
   }
 }
 
+/// 書き込めない保管場所。
+class _FullVault extends TokenVault {
+  const _FullVault(super.prefs);
+
+  @override
+  Future<void> write(Tokens? tokens) async => throw PlatformException(code: 'full');
+}
+
 /// 撮る前の映像を見せられない機器。スマートグラスのように、写真だけを撮る。
 class FakePhoto implements PhotoInput {
   FakePhoto(this.photo);
@@ -264,11 +268,14 @@ class FakePhoto implements PhotoInput {
   bool fails = false;
   Completer<void>? opening;
 
+  /// 決めると、カメラを切り替えられる。終わるまで、切り替えが続く。
+  Completer<void>? switching;
+
   /// 開いたままのカメラの数。
   int get held => done.where((d) => d == 'open').length - done.where((d) => d == 'close').length;
 
   @override
-  bool get canSwitch => false;
+  bool get canSwitch => switching != null;
 
   @override
   Future<Null> open() async {
@@ -278,7 +285,9 @@ class FakePhoto implements PhotoInput {
   }
 
   @override
-  Future<Null> switchCamera() => fail('切り替えられない');
+  Future<Null> switchCamera() async {
+    await switching!.future;
+  }
 
   @override
   Future<ui.Image> take() async {
@@ -756,6 +765,35 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'サインイン'), findsOneWidget);
   });
 
+  test('接続先を替えた後に、前のサーバーの返事が届いても、混ざらない', () async {
+    final late = Completer<void>();
+    final before = FakeServer(serverLanguages: const ['ja', 'en'], recording: false, assist: true);
+    final after = FakeServer(serverLanguages: const ['ja', 'vi']);
+    SharedPreferences.setMockInitialValues({
+      'language': 'ja',
+      'server': 'local',
+      'local_url': 'http://before.test',
+      ...signedInUser,
+    });
+    SharedPreferences.resetStatic();
+    FlutterSecureStorage.setMockInitialValues({
+      'session': jsonEncode(const Tokens(access: 't').toJson()),
+    });
+    final s = await Settings.load(
+      client: MockClient((request) async {
+        if (request.url.host == 'before.test') await late.future;
+        final server = request.url.host == 'before.test' ? before : after;
+        return http.Response.fromStream(await server.client.send(http.Request('GET', request.url)));
+      }),
+    );
+    await s.changeServer();
+    await s.connect(ServerPlace.cloud, 'https://after.test');
+    late.complete();
+    await pumpEventQueue();
+    expect(s.selectableLanguages, ['ja', 'vi']);
+    expect(s.recordingAvailable, isTrue);
+  });
+
   test('以前の版で覚えた接続先を引き継ぐ', () async {
     for (final (url, place) in [
       ('https://api.test', ServerPlace.cloud),
@@ -822,6 +860,30 @@ void main() {
     // 次に開いたときも、新しいトークンから始まる
     final saved = await const FlutterSecureStorage().read(key: 'session');
     expect(jsonDecode(saved!)['access'], 'renewed');
+  });
+
+  test('サインアウトしたら、端末のトークンを消せなくても、次に開いたときに戻らない', () async {
+    final s = await settings();
+    expect(s.signedIn, isTrue);
+    await s.signOut();
+    FlutterSecureStorage.setMockInitialValues({
+      'session': jsonEncode(const Tokens(access: 't').toJson()),
+    });
+    expect((await Settings.load(client: FakeServer().client)).signedIn, isFalse);
+  });
+
+  test('新しいトークンを端末に保存できなくても、使い続けられる', () async {
+    final expiring = Tokens(
+      access: 'old',
+      refresh: 'r',
+      expiresAt: DateTime.now().add(const Duration(minutes: 1)),
+      login: login,
+    );
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final keeper = SessionKeeper(_FullVault(prefs), FakeEntra(null), expiring);
+    expect(await keeper.token(), 'renewed');
+    expect(await keeper.token(), 'renewed');
   });
 
   testWidgets('録画と字幕は、残すかと期間を別々に設定できる', (tester) async {
@@ -999,6 +1061,37 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '削除'));
     await tester.pumpAndSettle();
     expect(find.text('残っている履歴はありません'), findsOneWidget);
+  });
+
+  testWidgets('サインアウトした直後に、閉じる途中の履歴を描き直しても、壊れない', (tester) async {
+    for (final (screen, content) in <(Widget Function(Settings), Type)>[
+      ((s) => HistoryScreen(settings: s), ListTile),
+      ((s) => HistoryDetailScreen(settings: s, id: 'b_1'), CustomScrollView),
+    ]) {
+      final s = await settings();
+      await tester.pumpWidget(app(screen(s)));
+      await tester.pumpAndSettle();
+      expect(find.byType(content), findsWidgets);
+      await s.signOut();
+      await tester.pumpWidget(app(screen(s), language: 'en')); // 開いている画面を、そのまま描き直す
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(content), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('録画の保存先を外したサーバーでも、履歴の字幕は読める', (tester) async {
+    final server = FakeServer()
+      ..recordings = [
+        {'state': 'saved', 'started_at': '2026-12-01T01:00:00Z', 'seconds': 60, 'url': null},
+      ];
+    final s = await settings(server: server);
+    await tester.pumpWidget(app(HistoryDetailScreen(settings: s, id: 'b_1')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('再生できませんでした'), findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('訳2'), 200);
   });
 
   testWidgets('通話のまとめを、自分の言語で、もとの字幕と一緒に読める', (tester) async {
@@ -1517,6 +1610,16 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
+    testWidgets('写真を用意している間に言い直すと、前の質問は送らない', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('これが何かを教えてください'));
+      await tester.pump();
+      await press(tester, '声で聞く');
+      await settle(tester);
+      expect(voice.recording, isTrue);
+      expect(server.requests, isEmpty);
+    });
+
     testWidgets('読み上げを切ると鳴らさず、次からは声を作らない', (tester) async {
       await open(tester);
       await press(tester, '声で聞く');
@@ -1935,6 +2038,68 @@ void main() {
     camera.opening!.complete();
     await tester.pump();
     expect((camera.done.last, camera.held), ('close', 0));
+  });
+
+  testWidgets('カメラを切り替えている間にアプリを離れても、カメラを放し、戻るとまた使える', (tester) async {
+    final camera = FakePhoto((await tester.runAsync(halves))!)..switching = Completer();
+    final voice = FakeVoice();
+    final s = await settings(server: FakeServer(assist: true, voice: true));
+    await s.refreshServerInfo();
+    await tester.pumpWidget(app(askAlone(s, camera, voice)));
+    await tester.pumpAndSettle();
+    expect((camera.held, voice.recording), (1, true));
+
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    const leave = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+    const back = [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed];
+    await tester.tap(find.byTooltip('カメラ切替'));
+    await tester.pump();
+    go(leave);
+    await tester.pump();
+    camera.switching!.complete();
+    await tester.pump();
+    await tester.pump();
+    expect((camera.held, voice.recording), (0, false));
+    go(back);
+    await tester.pumpAndSettle();
+    expect((camera.held, voice.recording), (1, true));
+
+    // 切り替え終わる前に戻っても、また聞く
+    camera.switching = Completer();
+    await tester.tap(find.byTooltip('カメラ切替'));
+    await tester.pump();
+    go(leave);
+    await tester.pump();
+    go(back);
+    await tester.pump();
+    camera.switching!.complete();
+    await tester.pumpAndSettle();
+    expect((camera.held, voice.recording), (1, true));
+  });
+
+  testWidgets('マイクの用意を待つ間にアプリを離れても、戻るとまた使える', (tester) async {
+    final camera = FakePhoto((await tester.runAsync(halves))!);
+    final voice = FakeVoice()..opening = Completer();
+    final s = await settings(server: FakeServer(assist: true, voice: true));
+    await s.refreshServerInfo();
+    await tester.pumpWidget(app(askAlone(s, camera, voice)));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump();
+    }
+    expect((camera.held, voice.recording), (1, false));
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    go(const [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    await tester.pump();
+    go(const [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await tester.pump();
+    voice.opening!.complete();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect((camera.held, voice.recording), (1, true));
+    expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
   testWidgets('AIに聞けるかどうかは、サーバーと会社の設定で決まる', (tester) async {

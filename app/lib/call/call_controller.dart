@@ -367,6 +367,7 @@ class CallController extends ChangeNotifier {
       await devices.speaker.start();
     } on Object catch (error) {
       debugPrint('could not open the devices: $error');
+      if (_disposed) return _closeDevices();
       _setPhase(CallPhase.deviceUnavailable);
       return;
     }

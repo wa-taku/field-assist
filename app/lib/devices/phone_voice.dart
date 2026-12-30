@@ -23,7 +23,7 @@ class PhoneVoiceInput implements VoiceInput {
   Future<void> open(void Function(Uint8List pcm) onSound) async {
     // ブラウザとiPhoneは、マイクを開くときに自分で確認を出す
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      if (!await Permission.microphone.request().isGranted) throw StateError('the mic is denied');
+      if (!await askPermission(Permission.microphone)) throw StateError('the mic is denied');
     }
     await untilPromptCanShow();
     await close();

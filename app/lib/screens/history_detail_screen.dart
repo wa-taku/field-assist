@@ -150,7 +150,7 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> with ReloadWh
   }
 
   Widget _content(HistoryDetail detail) {
-    final strings = Strings.of(context), item = detail.item, me = widget.settings.userId!;
+    final strings = Strings.of(context), item = detail.item, me = widget.settings.userId ?? '';
     final myLanguage =
         item.people.where((p) => p.id == me).firstOrNull?.language ?? widget.settings.language;
     final log = CaptionLog(me: me, language: myLanguage, limit: detail.captions.length + 1);
@@ -163,6 +163,8 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> with ReloadWh
           children: [
             for (final recording in detail.recordings)
               switch (recording.state) {
+                // 録画を使わない設定に変えたサーバーは、保存済みの録画のURLも返さない
+                RecordingState.saved when recording.url == null => _note(strings.playbackFailed),
                 RecordingState.saved => RecordingPlayer(
                   // 保存期間を変えて読み直しても、再生を続ける
                   key: ValueKey(recording.startedAt),

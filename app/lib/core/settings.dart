@@ -220,14 +220,17 @@ class Settings extends ChangeNotifier {
   void cancelConnecting() => _attempts++;
 
   Future<void> refreshServerInfo() async {
+    final url = apiUrl;
     try {
       final info = await api.info();
+      if (apiUrl != url) return; // 待つ間に、接続先を替えた
       _recordingAvailable = info.recordingAvailable;
       _scenes = info.scenes;
       _languages = info.languages;
       notifyListeners();
       if (!signedIn || needsOrganization) return;
       final me = await api.me(); // 会社ごとに、後から変わることがある
+      if (apiUrl != url || userId != me.userId) return;
       if (me.assist != canAskAlone) await _set(() => _prefs.setBool('assist', me.assist));
       if (me.voice != canAskByVoice) await _set(() => _prefs.setBool('assist_voice', me.voice));
     } on ApiException catch (error) {
@@ -283,6 +286,8 @@ class Settings extends ChangeNotifier {
 
   Future<void> signOut() async {
     await _session.set(null);
+    // 端末のトークンを消せなくても、次に開いたときに、サインインしたままにしない
+    await _prefs.remove('user_id');
     _mustSignIn = false;
     link.report(reached: true); // 前の接続先の知らせを、残さない
     notifyListeners();

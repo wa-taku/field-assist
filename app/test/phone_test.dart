@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:remote_assist/devices/phone.dart';
 
 void main() {
@@ -13,9 +16,29 @@ void main() {
   final log = <String>[];
   String? broken;
 
+  const permissions = MethodChannel('flutter.baseflow.com/permissions/methods');
+  const microphone = 7; // 部品の中での、マイクの番号
+  final granted = <int>{};
+  Completer<void>? answering;
+
   setUp(() {
     log.clear();
     broken = null;
+    granted.clear();
+    answering = null;
+    var asking = false;
+    messenger.setMockMethodCallHandler(permissions, (call) async {
+      if (call.method == 'checkPermissionStatus') return granted.contains(call.arguments) ? 1 : 0;
+      // 本物の部品も、確認の窓が出ている間に、また求めると失敗する
+      if (asking) throw PlatformException(code: 'PermissionHandler.PermissionManager');
+      asking = true;
+      await answering?.future;
+      asking = false;
+      final asked = (call.arguments as List<Object?>).cast<int>();
+      log.add('ask');
+      granted.addAll(asked);
+      return {for (final p in asked) p: 1};
+    });
     var count = 0;
     messenger.setMockMethodCallHandler(webrtc, (call) async {
       switch (call.method) {
@@ -40,7 +63,9 @@ void main() {
     });
   });
   tearDown(() {
-    messenger.setMockMethodCallHandler(webrtc, null);
+    messenger
+      ..setMockMethodCallHandler(webrtc, null)
+      ..setMockMethodCallHandler(permissions, null);
     debugDefaultTargetPlatformOverride = null;
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   });
@@ -62,6 +87,32 @@ void main() {
     expect((await camera.switchCamera()).mediaStreamTrack.label, 'back');
     broken = null;
     expect((await camera.switchCamera()).mediaStreamTrack.label, 'front');
+  });
+
+  test('写真のカメラを切り替えている途中で閉じても、開いたままにしない', () async {
+    final photo = PhonePhoto();
+    await photo.open();
+    final switched = photo.switchCamera();
+    final closed = photo.close();
+    await switched;
+    await closed;
+    expect(log.where((l) => l.startsWith('open')), ['open back', 'open front']);
+    expect(log.where((l) => l.startsWith('close')).toSet(), {'close track1', 'close track2'});
+    expect(log.last, 'close track2');
+  });
+
+  test('使用許可は、確認の窓が出ている間にまた求めても、同じ答えを待つ', () async {
+    answering = Completer();
+    final both = Future.wait([
+      askPermission(Permission.microphone),
+      askPermission(Permission.microphone),
+    ]);
+    await pumpEventQueue();
+    answering!.complete();
+    expect(await both, [true, true]);
+    expect(granted, {microphone});
+    expect(await askPermission(Permission.microphone), isTrue);
+    expect(log, ['ask'], reason: '許可済みなら、求めない');
   });
 
   test('iPhoneでは、使用許可の確認の窓が閉じきるのを待つ', () async {
