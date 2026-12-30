@@ -38,7 +38,7 @@
 
 ## データの扱い
 
-[「保存は国内のみ」の方針](architecture-study.md#6-保存は国内のみを守る方法)に合わせています。
+[「保存は国内のみ」の方針](data-handling.md#残りうる場所と対処)に合わせています。
 
 - **送るもの**：字幕の原文と訳文、用語、選んだ場面の説明。**名前、ID、時刻、音声、映像は送りません。** 会話の中で話された名前は、そのまま入ります。
 - **処理の場所**：国外を含むGoogle Cloud（`global`）。通話の音声と同じ会社、同じ契約です。
@@ -54,13 +54,13 @@
 | **Gemini Helium、Google Cloudの `global`** | **採用。** 翻訳と同じ契約、権限、データの扱いで使え、新しい鍵が要らない。大量の処理に向いた軽いモデルで、この用途には足りる見込み |
 | Gemini Neon、Carbon | 高い（入力と出力の単価が2〜2.7倍）。品質が足りないときに `SUMMARY_MODEL` で替える |
 | Googleの東京だけで処理 | 公式の説明では、米国とEUの外で処理の場所を限るには、専用の容量（Single Zone Provisioned Throughput）の購入が要る[^residency]。音声の国外処理は認められているので、いまは見合わない |
-| Azureの東日本のモデル | 新しいモデルも使えるが、処理はアジア太平洋か世界のどこかになる（[詳しい比較](work-assistant.md#画像をどこで処理するか)）。別の権限も要る |
+| Azureの東日本のモデル | 新しいモデルも使えるが、処理はアジア太平洋か世界のどこかになる（[詳しい比較](work-assistant-study.md#1-画像をどこで処理するか)）。別の権限も要る |
 
 **費用の目安**：入力$1.50、出力$7.50（100万トークンあたり）[^price]。30分の通話を入力1万、出力4千トークンと見積もると、1回あたり約$0.05です。翻訳の費用（同じ30分で最大 約$2.2）の2%ほどです。トークンの数は推測です。
 
 ## 本物のGeminiで試す
 
-作り物の会話12個だけを送ります。[試し方の手順書](trial.md#2-本物の翻訳に切り替える)の2章の1（gcloudのログイン）を済ませ、`.env` で `COMPOSE_FILE`、`GOOGLE_CLOUD_PROJECT`、`SUMMARY_ENGINE=gemini` を設定してから、`server` フォルダで実行します。
+作り物の会話12個だけを送ります。[試し方の手順書](trial.md#2-本物の翻訳に切り替える)（gcloudのログインまで）を済ませ、`.env` で `COMPOSE_FILE`、`GOOGLE_CLOUD_PROJECT`、`SUMMARY_ENGINE=gemini` を設定してから、`server` フォルダで実行します。
 
 ```sh
 docker compose build api
@@ -167,7 +167,7 @@ Linuxでは、コンテナから届くように、LLMのサーバーを `0.0.0.0
 
 - 実際の現場の会話での質（聞き取りの誤りが多い字幕など）
 - 本物のGeminiでのまとめの質と、かかる時間、実際の費用
-- Heliumの監視ログの期間。モデルの区分で変わると[説明](architecture-study.md#6-保存は国内のみを守る方法)にあるが、Heliumの区分は確認できなかった
+- Heliumの監視ログの期間。モデルの区分で変わると[説明](data-handling.md#残りうる場所と対処)にあるが、Heliumの区分は確認できなかった
 - 日本語、英語、中国語以外の言語での質（ベトナム語とスペイン語は、作り物の会話を1つずつ試しただけ）
 
 [^residency]: [Data residency (Google Cloud)](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/data-residency)（2026-12-28時点の内容。Heliumが `global` と `us` で使えることは [Get started with Gemini 4](https://docs.cloud.google.com/gemini/platform/models/start/get-started-with-gemini-4) で確認）
