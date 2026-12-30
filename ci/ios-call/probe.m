@@ -265,6 +265,33 @@ static void watchSwitches(void) {
                            }));
 }
 
+/// 音声装置が動き始めたときと、止まったときに、再生とマイクのどちらを使うかを記録する。
+static void watchEngine(void) {
+  Class observer = NSClassFromString(@"livekit_client.LKAudioEngineObserver");
+  if (!observer) return note(@"音声装置を見る部品が見つからない");
+  NSDictionary *steps = @{
+    @"audioDeviceModule:willStartEngine:isPlayoutEnabled:isRecordingEnabled:" : @"動き始める",
+    @"audioDeviceModule:didStopEngine:isPlayoutEnabled:isRecordingEnabled:" : @"止まった",
+    @"audioDeviceModule:didDisableEngine:isPlayoutEnabled:isRecordingEnabled:" : @"使い終えた",
+  };
+  for (NSString *name in steps) {
+    SEL step = NSSelectorFromString(name);
+    Method method = class_getInstanceMethod(observer, step);
+    if (!method) {
+      note([@"見つからない: " stringByAppendingString:name]);
+      continue;
+    }
+    NSString *what = steps[name];
+    NSInteger (*call)(id, SEL, id, id, BOOL, BOOL) = (NSInteger(*)(id, SEL, id, id, BOOL, BOOL))method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^NSInteger(id me, id module, id engine, BOOL plays, BOOL records) {
+                               note([NSString stringWithFormat:@"音声装置 %04lx が%@（再生 %@、マイク %@）",
+                                                               (unsigned long)engine >> 4 & 0xffff, what,
+                                                               plays ? @"あり" : @"なし", records ? @"あり" : @"なし"]);
+                               return call(me, step, module, engine, plays, records);
+                             }));
+  }
+}
+
 /// 通信の部品が数えている、声と映像の届き方と送り方を記録する。
 static void watchNetwork(void) {
   static NSHashTable *connections;
@@ -324,6 +351,7 @@ __attribute__((constructor)) static void start(void) {
     watchVideo();
     watchNetwork();
     watchSwitches();
+    watchEngine();
     watchTouches();
     watchPlayer();
   });

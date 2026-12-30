@@ -1,4 +1,6 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:logging/logging.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/languages.dart';
@@ -13,8 +15,22 @@ import 'screens/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (kDebugMode) _showCallLog();
   final settings = await Settings.load(network: Connectivity().onConnectivityChanged);
   runApp(RemoteAssistApp(settings: settings));
+}
+
+/// 試験用のアプリだけ、LiveKitの部品の記録も出す。
+///
+/// 部品は、声や映像を送り直せなくても、アプリには知らせず、記録に残すだけのことがある。
+void _showCallLog() {
+  final steps = RegExp('publish|reconnect|restart|resum|negotiat|disconnect', caseSensitive: false);
+  Logger.root.level = Level.FINE;
+  Logger.root.onRecord.listen((record) {
+    if (record.level < Level.INFO && !record.message.contains(steps)) return;
+    final words = record.message.replaceAll(RegExp(r'\s+'), ' ');
+    debugPrint('${record.loggerName}: ${words.length > 160 ? words.substring(0, 160) : words}');
+  });
 }
 
 class RemoteAssistApp extends StatelessWidget {

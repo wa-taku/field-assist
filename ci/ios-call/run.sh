@@ -61,7 +61,7 @@ scenario() {
     sed 's/^\([0-9:]*\) /\1 [アプリ] /' "$out/$name-probe.log"
     sed 's/^\([0-9:]*\) /\1 [Mac] /' "$out/$name-host.log"
     # アプリが書き出した言葉（取り込みの失敗の理由など）
-    grep -aE "flutter: |\[CaptureFrame\]" "$out/$name-app.log" | cut -c1-400 | tail -100 |
+    grep -aE "flutter: |\[CaptureFrame\]" "$out/$name-app.log" | cut -c1-400 | tail -400 |
       sed -E 's/^[0-9-]+ ([0-9:]{8})[^ ]* .*(flutter: |\[CaptureFrame\])/\1 [アプリ] \2/' | grep -E "^[0-9:]{8} "
     [ -n "$os" ] && grep -E "^[0-9:]{8}" "$out/$name-os.log" | sed 's/^\([0-9:]*\) /\1 [OS] /'
     grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
