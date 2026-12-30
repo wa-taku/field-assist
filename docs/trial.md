@@ -179,7 +179,7 @@ Rancher Desktopは無料で、会社でも使えます（Apache License 2.0）[^
 
 1. 管理者のPowerShellで `wsl --install` を実行し、再起動します。
 2. [Rancher Desktop](https://github.com/rancher-sandbox/rancher-desktop/releases) の**1.25.0以降**を入れます。それより前の版では、スマートフォンから映像と音声用の通信（UDP）が届きません[^rancher-udp]。
-3. 入れるときは、**「すべてのユーザー」用（per-machine）**を選び、Privileged Serviceも入れます。自分だけに入れると、サーバーにつなげるのがそのPCだけになり、スマートフォンからつながりません[^rancher-install]。
+3. 入れるときは、**「すべてのユーザー」用（per-machine）を選び**、Privileged Serviceも入れます。自分だけに入れると、サーバーにつなげるのがそのPCだけになり、スマートフォンからつながりません[^rancher-install]。
 4. 設定で、Container Engineに `dockerd (moby)` を選び、Kubernetesをオフにします。
 
 ### 知っておくこと
