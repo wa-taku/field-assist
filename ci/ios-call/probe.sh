@@ -4,4 +4,4 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 xcrun --sdk iphonesimulator clang -dynamiclib -fobjc-arc -Wall -target arm64-apple-ios15.0-simulator \
-  -framework Foundation -framework AVFAudio -framework AVFoundation -framework AudioToolbox probe.m -o "$1/probe.dylib"
+  -framework Foundation -framework AVFAudio -framework AVFoundation -framework CoreMedia -framework AudioToolbox probe.m -o "$1/probe.dylib"
