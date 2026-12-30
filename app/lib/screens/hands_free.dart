@@ -409,7 +409,8 @@ class HandsFreeBar extends StatelessWidget {
           HandsFreeStage.opening,
         final stage => stage,
       };
-      final on = stage != HandsFreeStage.off;
+      final on = stage != HandsFreeStage.off, note = theme.textTheme.bodySmall!;
+      final lines = MediaQuery.orientationOf(context) == Orientation.landscape ? 1 : 2;
       final problem = switch (hands.problem) {
         null => null,
         final ApiException error => askErrorMessage(strings, error, alone: true),
@@ -450,17 +451,21 @@ class HandsFreeBar extends StatelessWidget {
                             style: theme.textTheme.titleMedium,
                           ),
                         ),
-                        if (hearing)
-                          ExcludeSemantics(
-                            child: ValueListenableBuilder(
-                              valueListenable: hands.level,
-                              builder: (context, level, _) => LinearProgressIndicator(
-                                value: level,
-                                minHeight: 6,
-                                borderRadius: BorderRadius.circular(3),
-                              ),
-                            ),
-                          ),
+                        SizedBox(
+                          height: 6,
+                          child: hearing
+                              ? ExcludeSemantics(
+                                  child: ValueListenableBuilder(
+                                    valueListenable: hands.level,
+                                    builder: (context, level, _) => LinearProgressIndicator(
+                                      value: level,
+                                      minHeight: 6,
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
                       ],
                     ),
                   ),
@@ -474,15 +479,22 @@ class HandsFreeBar extends StatelessWidget {
                   ),
                 ],
               ),
-              Text(
-                problem ??
-                    (hands.ignored == null
-                        ? strings.handsFreeNote
-                        : strings.handsFreeIgnored(hands.ignored!)),
-                maxLines: problem == null ? 2 : 4,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: problem == null ? colors.onSurfaceVariant : colors.error,
+              ConstrainedBox(
+                // 言葉が短くても行を空け、上の映像が動かないようにする
+                constraints: BoxConstraints(
+                  minHeight:
+                      lines * MediaQuery.textScalerOf(context).scale(note.fontSize!) * note.height!,
+                ),
+                child: Text(
+                  problem ??
+                      (hands.ignored == null
+                          ? strings.handsFreeNote
+                          : strings.handsFreeIgnored(hands.ignored!)),
+                  maxLines: problem == null ? lines : 2 * lines,
+                  overflow: TextOverflow.ellipsis,
+                  style: note.copyWith(
+                    color: problem == null ? colors.onSurfaceVariant : colors.error,
+                  ),
                 ),
               ),
             ],

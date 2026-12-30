@@ -114,7 +114,6 @@ try() {
 
 failed=0
 : >"$out/audio.log"
-say -o "$out/speech.wav" --data-format=LEI16@48000 "Could you translate this sign into Japanese for me?"
 python -u audio.py "$out" usual >>"$out/audio.log" 2>&1 &
 audio=$!
 # 5秒ごとの、CPUの空き。混んでいると、裏のアプリは優先度が低いので動けなくなる

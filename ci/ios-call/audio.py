@@ -6,11 +6,12 @@
   echo   があると、スピーカーの音をマイクに戻す（イヤホンなしで使うときの回り込み）
   other  の中身が変わると、64chを開き直す（周波数を変えた後に使う）
   quiet  があると、声の代わりの音を止める
-  talk   を置くと、speech.wav（人の言葉）を1回だけマイクに入れる
+  talk   を置くと、Macが読み上げた英語を、1回だけマイクに入れる
 """
 
 import faulthandler
 import pathlib
+import subprocess
 import sys
 import time
 import wave
@@ -58,10 +59,13 @@ def strength(x, hz):
 
 
 class Speech:
-    """speech.wavを、頼まれたときだけマイクに入れる。"""
+    """人の言葉を、頼まれたときだけマイクに入れる。"""
 
     def __init__(self):
-        with wave.open(str(folder / "speech.wav")) as f:
+        file = str(folder / "speech.wav")
+        subprocess.run(["say", "-o", file, f"--data-format=LEI16@{RATE}",
+                        "Could you translate this sign into Japanese for me?"], check=True, timeout=60)
+        with wave.open(file) as f:
             assert (f.getframerate(), f.getsampwidth(), f.getnchannels()) == (RATE, 2, 1)
             self.sound = np.frombuffer(f.readframes(f.getnframes()), "<i2") / 32768
         self.at, self.quiet = len(self.sound), False
