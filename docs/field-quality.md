@@ -79,7 +79,7 @@ docker compose run --rm --build --no-deps --volume "$PWD/field:/field" agent pyt
 
 目安は、話し合うためのたたき台です。1条件は44の発言なので、1〜2件の差は偶然でも起こります。差が小さいときは `--rounds` を増やしてください。
 
-用語集ありでも用語の正答が足りなければ、[用語優先モード](architecture-study.md#専門用語への対応)を試します。用語が増えても文の意味が崩れるなら、用語を絞るか、`TRANSLATION_SPLIT=whole` で比べます。
+用語集ありでも用語の正答が足りなければ、[用語優先モード](translation.md#6-専門用語への対応)を試します。用語が増えても文の意味が崩れるなら、用語を絞るか、`TRANSLATION_SPLIT=whole` で比べます。
 
 ## 測った結果
 
