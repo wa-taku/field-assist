@@ -44,7 +44,7 @@ mock_provider "azurerm" {
     defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.Network/networkSecurityGroups/livekit" }
   }
   mock_resource "azurerm_network_interface" {
-    defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.Network/networkInterfaces/livekit" }
+    defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.Network/networkInterfaces/livekit", private_ip_address = "10.20.0.4" }
   }
 }
 
@@ -331,6 +331,7 @@ run "own_livekit_server" {
     recording = { storage_account = "examplerecordings" } # 録画の保存先は、作ると消せない
     livekit_server = {
       dns_label        = "example-livekit"
+      cert_email       = "infra@example.co.jp"
       admin_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDAlmfXMELrm1AYB94exvNTYG+KZUWwqlSqp/mNi8WLhPqtXasea89ILLpUb8g5Wz42mGN1O6DQtAboPogkELzbVWsBHKfiU0yziG6zVVpYD4K/2BsKVFSoeSAtWZ4iOZrvkzrRVGEeZ+vnOL6lx+mdMxaevpCGctPY5V75ecXZKGmEdir51oSTpNWmLw+RO35e55b8BqtApX26UlKoZQetab5WxG5f1yet49vM4CjmYH+pX93Ht9IcP+vXbkqifRgyzB3Ks11rsOaa/acuUd/W1tvP1plqv95KaDv66DnAab43XTnI2G+fr6lI3I9tZ6skjsFKZPd8VIleYl9EZxyn example"
     }
   }
@@ -347,8 +348,10 @@ run "own_livekit_server" {
       for f in jsondecode(trimprefix(base64decode(module.livekit[0].custom_data), "#cloud-config\n")).write_files :
       base64decode(f.content) if f.path == "/opt/livekit/settings"
       ] == [<<-EOT
+      CERT_EMAIL=infra@example.co.jp
       DOMAIN=example-livekit.japaneast.cloudapp.azure.com
       LIVEKIT_API_KEY=assist
+      PRIVATE_IP=10.20.0.4
       PUBLIC_IP=203.0.113.10
       WEBHOOK_URL=https://api.example.japaneast.azurecontainerapps.io/v1/livekit/webhook
       EOT
@@ -363,6 +366,7 @@ run "own_livekit_server_without_livekit_cloud" {
     livekit_cloud = null
     livekit_server = {
       dns_label        = "example-livekit"
+      cert_email       = "infra@example.co.jp"
       admin_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDAlmfXMELrm1AYB94exvNTYG+KZUWwqlSqp/mNi8WLhPqtXasea89ILLpUb8g5Wz42mGN1O6DQtAboPogkELzbVWsBHKfiU0yziG6zVVpYD4K/2BsKVFSoeSAtWZ4iOZrvkzrRVGEeZ+vnOL6lx+mdMxaevpCGctPY5V75ecXZKGmEdir51oSTpNWmLw+RO35e55b8BqtApX26UlKoZQetab5WxG5f1yet49vM4CjmYH+pX93Ht9IcP+vXbkqifRgyzB3Ks11rsOaa/acuUd/W1tvP1plqv95KaDv66DnAab43XTnI2G+fr6lI3I9tZ6skjsFKZPd8VIleYl9EZxyn example"
       domain           = "livekit.example.co.jp"
     }

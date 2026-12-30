@@ -2,6 +2,7 @@ variable "server" {
   type = object({
     dns_label        = string
     admin_public_key = string
+    cert_email       = string
     domain           = optional(string)
     vm_size          = string
   })

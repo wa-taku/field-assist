@@ -9,11 +9,14 @@ x-common: &common
       max-file: "3"
 
 services:
-  caddy: # 証明書を自動で取得し、HTTPS/WSSで受ける
+  caddy: # 証明書を自動で取得し、443番で受けて、通話の開始と中継（TURN）に分ける
     <<: *common
-    image: caddy:2-alpine
+    image: livekit/caddyl4:v2.11.3 # LiveKitが配る、分ける部品（caddy-l4）の入ったCaddy
+    command: run --config /etc/caddy/Caddyfile --adapter caddyfile
     environment:
       DOMAIN: ${DOMAIN}
+      CERT_EMAIL: ${CERT_EMAIL:?.env に CERT_EMAIL を書いてください}
+      XDG_DATA_HOME: /data
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data
@@ -29,6 +32,16 @@ services:
           tcp_port: 7881
           udp_port: 7882
           node_ip: ${PUBLIC_IP}
+          advertise_internal_ip: true # 中継から同じVMのLiveKitへ、外に出ずに届くようにする
+          ips:
+            includes: ["${PRIVATE_IP}/32"] # Dockerの内側のアドレスは使わない
+        turn: # 443番しか通さないネットワークのための中継
+          enabled: true
+          domain: ${DOMAIN}
+          tls_port: 5349 # 外には443番と知らせる。外からの接続はCaddyが受けて渡す
+          external_tls: true
+          proxy_protocol: true # つないだ人のIPアドレスをCaddyから受け取る
+          allow_restricted_peer_cidrs: ["${PRIVATE_IP}/32"] # 社内向けアドレスのうち、このVMにだけ届けてよい
         keys:
           ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
         webhook:

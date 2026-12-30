@@ -48,7 +48,7 @@ resource "azurerm_network_security_group" "main" {
 
 resource "azurerm_network_security_rule" "inbound" {
   for_each = {
-    web       = { priority = 100, protocol = "Tcp", ports = ["80", "443"] } # 80は証明書の取得に使う
+    web       = { priority = 100, protocol = "Tcp", ports = ["80", "443"] } # 443は通話の開始と、中継（TURN）。80は証明書の取得に使う
     media-udp = { priority = 110, protocol = "Udp", ports = ["7882"] }
     media-tcp = { priority = 120, protocol = "Tcp", ports = ["7881"] } # UDPが通らない回線で使う
   }
@@ -91,6 +91,8 @@ locals {
   settings = join("", [for name, value in {
     DOMAIN          = local.host
     PUBLIC_IP       = azurerm_public_ip.main.ip_address
+    PRIVATE_IP      = azurerm_network_interface.main.private_ip_address
+    CERT_EMAIL      = var.server.cert_email
     LIVEKIT_API_KEY = local.api_key
     WEBHOOK_URL     = var.webhook_url
   } : "${name}=${value}\n"])

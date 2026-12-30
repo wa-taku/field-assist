@@ -36,6 +36,7 @@ variable "livekit_server" {
   type = object({
     dns_label        = string           # <この名前>.japaneast.cloudapp.azure.com になる
     admin_public_key = string           # 管理用のSSH公開鍵。SSHのポートは開けない
+    cert_email       = string           # 証明書の登録に使うメールアドレス。認証局（ZeroSSL）に伝わる
     domain           = optional(string) # 自社のホスト名。dns_label の名前にCNAMEで向ける
     vm_size          = optional(string, "Standard_D2s_v5")
   })

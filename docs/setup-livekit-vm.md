@@ -5,15 +5,16 @@
 - **契約も利用料も要りません。** LiveKitのサーバーは、商用でも使えるオープンソースです（[OSSの確認](commercial-use.md)）。かかるのはVMの費用だけです。
 - **アプリは作り直しません。** どのLiveKitにつなぐかは、通話を始めるときにサーバーがアプリへ伝えます。
 - **使える機能は同じです。** 翻訳、字幕、録画、AIに聞く機能は、LiveKitの置き場所に関係なく動きます。
+- **443番しか通さない社内ネットワークからも通話できます。** ほかのポートが使えないときは、映像と音声も443番で中継します（[しくみ](#443番だけで通話できるしくみ)）。
 
-> **始める前に、2つの制限を確かめてください。**
->
-> 1. **443番しか通さない社内ネットワークからは、映像と音声がつながりません。** そのような顧客には、まだ使えません。
-> 2. **VMは1台です。** 故障や再起動の間は、すべての通話が止まります。
->
-> 試験には使えます。商用で使う前に足すものは[7章](#7-商用で使う前に)にあります。
+> **VMは1台です。** 故障や再起動の間は、すべての通話が止まります。試験には使えます。商用で使う前に足すものは[7章](#7-商用で使う前に)にあります。
 
-**確かめたこと**：この手順と同じ設定を1台のLinuxの中で動かし、サーバーをつないで、通話と翻訳のテスト12件に合格しました（2026年12月30日、テスト用の翻訳。録画のテストは除く）。**実際のAzureのVM、本物の証明書、スマートフォンからの接続は、まだ試していません。**
+**確かめたこと**（2026年12月30日。この手順と同じ設定を1台のLinuxの中で動かし、テスト用の翻訳とテスト用の証明書で実施）
+
+- 制限のない回線と、443番（TCP）しか通さないネットワークの両方で、通話と翻訳のテスト12件に合格（録画のテストは除く）
+- 443番しか通さないネットワークの中で、このアプリのブラウザ版どうしが通話でき、映像と訳が出た
+
+**まだ試していないこと**：実際のAzureのVM、本物の証明書、スマートフォンからの接続。
 
 ## 1. どちらの方法で作るか
 
@@ -30,20 +31,24 @@
 
 ## 2. 用意するもの
 
-**ホスト名**：自社のドメインの名前を1つ決めます（例：`livekit.example.co.jp`）。HTTPSの証明書は、この名前で自動で取得し、更新も自動です。Aでは、Azureが付ける名前だけでも動きます。ただし、多くの利用者が同じドメインを使うため、[証明書の発行数の上限に当たって、つながらないことがあります](https://community.letsencrypt.org/t/rate-limit-issue-with-cloudapp-azure-com/217156)。
+**ホスト名**：自社のドメインの名前を1つ決めます（例：`livekit.example.co.jp`）。顧客に通信の許可を頼むのも、この名前です。Aでは、Azureが付ける名前（`〜.japaneast.cloudapp.azure.com`）だけでも作れますが、その名前で証明書を取れるかは確かめていません。
+
+**メールアドレス**：証明書の登録に使います。証明書は、認証局のZeroSSLから自動で取得し、更新も自動です。**このメールアドレスとホスト名は、ZeroSSLに伝わります。** 個人のものではなく、担当の部署のものにしてください。ZeroSSLへの申し込みは要りません。[自動で取得する90日の証明書は、無料です](https://zerossl.com/pricing)。
+
+> **自社のドメインにCAAレコードがあるときは、`sectigo.com` を足します。** 証明書を出してよい認証局を決めるDNSの設定です。あるのに `sectigo.com` が入っていないと、[証明書を取れません](https://help.zerossl.com/hc/en-us/articles/360060119753)。`nslookup -type=CAA example.co.jp` で確かめられます。
 
 **開けるポート**：インターネットからVMへの、次の通信を許可します。Aでは自動で開きます。
 
 | ポート | 用途 |
 |---|---|
-| 443/TCP | 通話の開始（HTTPS/WSS） |
+| 443/TCP | 通話の開始（HTTPS/WSS）と、ほかのポートが通らない回線での、映像と音声の中継 |
 | 80/TCP | 証明書の取得と更新 |
 | 7882/UDP | 映像と音声 |
 | 7881/TCP | UDPが通らない回線での、映像と音声 |
 
-利用者の側のネットワークでも、VMへの443/TCPと、7882/UDPか7881/TCPのどちらかが通る必要があります。
+**利用者の側のネットワークで要るのは、443/TCPだけです。** 通信先を限っている顧客には、APIのホスト名と、このホスト名の2つの許可を頼みます。録画を再生するなら、保存先（`〜.blob.core.windows.net`）も加えます。7882/UDPも通ると、回線が悪いときの映像と音声が途切れにくくなります。
 
-**VMの大きさ**：2コア、メモリ4GB以上、Ubuntu 24.04。手元の測定では1組あたり約0.03〜0.04コアだったので、2コアで30組ほどが目安です。VMでは測っていません。
+**VMの大きさ**：2コア、メモリ4GB以上、Ubuntu 24.04。手元の測定では1組あたり約0.03〜0.04コアだったので、2コアで30組ほどが目安です。両方の端末が443番の中継を使う通話は約0.07コアで、15組ほどに減ります。VMでは測っていません。
 
 **費用**：Aの初めの設定（2コア、メモリ8GB）で、つけたままなら約$96/月です。通信量は別です。サーバーの費用（[最大 約$150/月](setup-terraform.md#費用)）と合わせると、最大で約$250/月になります。
 
@@ -82,6 +87,7 @@
    livekit_server = {
      dns_label        = "example-livekit"
      admin_public_key = "ssh-rsa AAAA..."
+     cert_email       = "infra@example.co.jp"
      domain           = "livekit.example.co.jp"
    }
    ```
@@ -109,20 +115,25 @@ Ubuntu 24.04で、固定のグローバルIPアドレスを持つVMを前提に�
    sudo mkdir -p /opt/livekit && sudo mv compose.yaml Caddyfile /opt/livekit/
    ```
 
-3. **設定を書きます。** 1行目と2行目を自社の値に直してから実行します。秘密の値は、その場で作られます。
+3. **設定を書きます。** 初めの3行を自社の値に直してから実行します。秘密の値は、その場で作られます。
 
    ```sh
    DOMAIN=livekit.example.co.jp
-   PUBLIC_IP=203.0.113.10        # VMのグローバルIPアドレス
+   PUBLIC_IP=203.0.113.10          # VMのグローバルIPアドレス
+   CERT_EMAIL=infra@example.co.jp  # 証明書の登録に使う
    sudo install -m 600 /dev/null /opt/livekit/.env
    sudo tee /opt/livekit/.env >/dev/null <<EOF
    DOMAIN=$DOMAIN
    PUBLIC_IP=$PUBLIC_IP
+   PRIVATE_IP=$(ip route get 1.1.1.1 | sed -n 's/.* src \([^ ]*\).*/\1/p')
+   CERT_EMAIL=$CERT_EMAIL
    LIVEKIT_API_KEY=assist
    LIVEKIT_API_SECRET=$(openssl rand -hex 32)
    WEBHOOK_URL=
    EOF
    ```
+
+   `PRIVATE_IP` には、VMのネットワークカードに付いたIPアドレスが自動で入ります。グローバルIPアドレスが直接付いているVMでは、`PUBLIC_IP` と同じ値になります。
 
    `WEBHOOK_URL` は、サーバーをAzureに置くときだけ入れます。値は `https://（APIのホスト名）/v1/livekit/webhook` です。入退室がすぐに伝わるようになりますが、空でも動きます。後から入れたときは、4をもう一度実行します。
 
@@ -154,15 +165,44 @@ Ubuntu 24.04で、固定のグローバルIPアドレスを持つVMを前提に�
 
 ## 5. 動いているか確かめる
 
-1. **LiveKitの返事を見ます。** `OK` と出れば、証明書も含めて動いています。
+1. **LiveKitの返事と、証明書の元を見ます。** `OK` と、`USERTrust` の入った行が出れば、証明書も含めて動いています。
 
    ```sh
-   curl https://livekit.example.co.jp/
+   curl https://livekit.example.co.jp/; echo
+   openssl s_client -connect livekit.example.co.jp:443 -servername livekit.example.co.jp -showcerts </dev/null 2>/dev/null | grep USERTrust
    ```
 
 2. **2台で通話します。** 1台はモバイル回線にします。映像が映り、話すと訳が返れば、翻訳エージェントもつながっています。
 3. **30分続けて通話します。** 途中で切れないことを確かめます。
-4. **使ってもらう予定の会社のネットワークからも、1回通話します。** 映像と音声がつながらなければ、7882/UDPと7881/TCPの両方が止められています。
+4. **443番だけで通話できることを確かめます。** 映像と音声のポートを一時的に閉じて、2の通話をもう一度行います。**スマートフォンのアプリで行ってください。** 中継の証明書の扱いが、ブラウザとは違うためです。
+
+   Aでは、Cloud Shellで次を実行して閉じます。通話できたら、`Deny` を `Allow` に変えてもう一度実行し、元に戻します。
+
+   ```sh
+   for rule in media-udp media-tcp; do
+     az network nsg rule update --resource-group remote-assist --nsg-name livekit --name $rule --access Deny --output none
+   done
+   ```
+
+   Bでは、2章でポートを開けた場所で、7882/UDPと7881/TCPを閉じ、終わったら開けます。
+5. **使ってもらう予定の会社のネットワークからも、30分通話します。**
+
+### 443番だけで通話できるしくみ
+
+アプリは、7882/UDP、7881/TCP、443番の中継（TURN）のうち、つながったものをこの順に優先して使います。利用者が選ぶ必要はありません。
+
+```mermaid
+flowchart LR
+  A[スマホ・PC] -->|7882/UDP か 7881/TCP| L[LiveKit]
+  A -->|443/TCP| C[Caddy]
+  C -->|通話の開始| L
+  C -->|映像と音声の中継| T[LiveKitの中のTURN]
+  T --> L
+```
+
+- **ホスト名、IPアドレス、証明書は1つずつで足ります。** 443番で受けたCaddyが暗号をほどき、中身を見て、通話の開始と中継に分けます。
+- **証明書は、Let's EncryptではなくZeroSSLのものを使います。** スマートフォンのアプリの通話の部品（WebRTC）は、信頼する認証局の一覧を自分で持っています。[Let's Encryptはその一覧にない](https://github.com/livekit/rust-sdks/issues/1872)ので、中継につながりません。ZeroSSLの証明書は、[元が一覧にあるUSERTrust](https://zerossl.com/p/ssl-in-late-2026)です。`server/livekit/Caddyfile` の認証局は、変えないでください。
+- **つながらないおそれが残るネットワークが2つあります。** HTTPSの中身を検査する会社と、決まったプロキシを通さないと外に出られない会社です。検査の対象から外すか、直接の通信を許可してもらう相談が要ります。
 
 ## 6. 動かし続ける
 
@@ -191,7 +231,7 @@ Ubuntuは、安全のための更新を[自動で入れます](https://documenta
 
 ### LiveKitの版を上げる
 
-`server/livekit/compose.yaml` の `livekit/livekit-server:` の後ろの番号を直します。**続いている通話は途切れます。** 上げる前に、手元で[通話のテスト](../server/tests/test_call.py)を通してください。
+`server/livekit/compose.yaml` の `livekit/livekit-server:` の後ろの番号を直します。HTTPSと443番の振り分けを受け持つ `livekit/caddyl4:` も、同じように上げます。**続いている通話は途切れます。** 上げる前に、手元で[通話のテスト](../server/tests/test_call.py)を通し、上げた後は[443番だけでの通話](#5-動いているか確かめる)をもう一度確かめてください。
 
 - **B**：直したファイルをVMに送って `/opt/livekit/` に置き、`cd /opt/livekit && sudo docker compose up --detach` を実行します。
 - **A**：VMの中の設定は最初に1回だけ書き込まれるので、VMを作り直します。`main` の最新版のZIPをCloud Shellで開き、そのフォルダで実行します。
@@ -206,7 +246,7 @@ Ubuntuは、安全のための更新を[自動で入れます](https://documenta
   terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtual_machine.main'
   ```
 
-  作り直すのがVMの1つだけであることを確かめて、`yes` と答えます。証明書も取り直すので、短い間に何度も作り直さないでください。同じ名前の証明書を取れる回数には、[1週間ごとの上限](https://letsencrypt.org/docs/rate-limits/)があります。
+  作り直すのがVMの1つだけであることを確かめて、`yes` と答えます。証明書も取り直すので、短い間に何度も作り直さないでください。認証局に断られるおそれがあります。
 
 ### うまくいかないとき
 
@@ -215,10 +255,12 @@ Ubuntuは、安全のための更新を[自動で入れます](https://documenta
 | 反映で `DnsRecordInUse` と出る | `dns_label` がほかの人と重なっている。別の名前にし、CNAMEの向き先も直す |
 | 反映で `QuotaExceeded` と出る | 使えるコア数の上限。`az vm list-usage --location japaneast --output table` で確かめ、[引き上げを申請](https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/error-resource-quota)する |
 | 反映で `SkuNotAvailable` と出る | その大きさのVMに空きがない。`livekit_server` に `vm_size = "Standard_D2as_v5"` を加えて、別の種類にする |
-| `curl` で証明書のエラーが出る、つながらない | DNSがVMのIPアドレスを向いているか（`nslookup livekit.example.co.jp`）、80番と443番が開いているか。記録の `caddy` の行に理由が出る |
+| `curl` で証明書のエラーが出る、つながらない | DNSがVMのIPアドレスを向いているか（`nslookup livekit.example.co.jp`）、80番と443番が開いているか、CAAレコードに `sectigo.com` があるか。記録の `caddy` の行に理由が出る |
 | `curl` は `OK` なのに、通話を始められない | サーバーに入れたURL、APIキー、秘密の値がVMと同じか。秘密の値を直した後は、サーバーに伝わるまで30分ほどかかることがある |
-| 通話は始まるが、映像と音声が届かない | 7882/UDPと7881/TCPが、VMの側と利用者の側の両方で開いているか。Bでは、`PUBLIC_IP` がグローバルIPアドレスか |
-| 社内の端末からだけつながらない（社内に置いたVM） | 社内から自社のグローバルIPアドレスに戻る通信を、ルーターが通しているか |
+| 通話は始まるが、映像と音声が届かない | VMの側で、[2章](#2-用意するもの)のポートがすべて開いているか。Bでは、`/opt/livekit/.env` の `PUBLIC_IP` がグローバルIPアドレス、`PRIVATE_IP` がVMのネットワークカードのIPアドレスか |
+| 443番だけのネットワークで、ブラウザはつながるのに、アプリだけがつながらない | 証明書の元が `USERTrust` か（[5章](#5-動いているか確かめる)の1）。記録の `caddy` の行に `unknown certificate authority` と出ていれば、証明書が原因 |
+| 443番だけのネットワークで、ブラウザもつながらない | その会社が、HTTPSの中身を検査しているか、プロキシを必ず通すようにしていないか |
+| 社内の端末からだけつながらない（社内に置いたVM） | 社内のDNSで、ホスト名をVMの社内のIPアドレスに向ける |
 
 アプリの表示ごとの原因は、[うまくいかないとき](troubleshooting.md)にあります。
 
@@ -233,7 +275,6 @@ Ubuntuは、安全のための更新を[自動で入れます](https://documenta
 
 | 足すもの | 理由 |
 |---|---|
-| **443番で映像と音声を中継する部品（TURN）** | 443番しか通さない顧客が使えるようにする |
 | VMの2台目と、台どうしの連絡に使うRedis | 1台が止まっても、自動で通話に戻れるようにする |
 | 監視と通知、夜間と休日の当番 | 止まったことに、利用者より先に気づく |
 
