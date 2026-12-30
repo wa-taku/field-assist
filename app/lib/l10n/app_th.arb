@@ -242,5 +242,16 @@
   "handsFreeIgnored": "ไม่ถือว่าเป็นคำถาม: “{heard}”",
   "handsFreePhotoMissed": "ถ่ายรูปไม่ได้ โปรดถามอีกครั้ง",
   "handsFreeTurnOn": "เปิดไมค์",
-  "handsFreeTurnOff": "ปิดไมค์"
+  "handsFreeTurnOff": "ปิดไมค์",
+  "offline": "คุณออฟไลน์อยู่",
+  "offlineHint": "ตรวจสอบสัญญาณมือถือหรือ Wi-Fi การเชื่อมต่อจะกลับมาเอง",
+  "offlineAskHint": "คำถามจะถูกเก็บไว้ และส่งเมื่อเชื่อมต่อได้แล้ว",
+  "offlineCallHint": "ตอนนี้เสียงและวิดีโอของคุณไปไม่ถึงอีกฝ่าย",
+  "backOnline": "เชื่อมต่อแล้ว",
+  "peerOffline": "อีกฝ่ายออฟไลน์อยู่",
+  "peerOfflineHint": "เขาไม่ได้ยินคุณ กำลังรอให้เขากลับมา",
+  "videoFrozen": "วิดีโอหยุดอยู่",
+  "saidWhileOffline": "พูดขณะที่คุณออฟไลน์",
+  "waitingForLink": "กำลังรอการเชื่อมต่อ",
+  "dontSend": "ไม่ต้องส่ง"
 }

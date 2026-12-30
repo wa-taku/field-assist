@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ni razumljeno kot vprašanje: „{heard}“",
   "handsFreePhotoMissed": "Fotografiranje ni uspelo. Vprašajte znova.",
   "handsFreeTurnOn": "Vklopi mikrofon",
-  "handsFreeTurnOff": "Izklopi mikrofon"
+  "handsFreeTurnOff": "Izklopi mikrofon",
+  "offline": "Niste povezani",
+  "offlineHint": "Preverite mobilni signal ali Wi-Fi. Povezava se bo vrnila sama.",
+  "offlineAskHint": "Vprašanje se shrani in pošlje, ko se povezava vrne.",
+  "offlineCallHint": "Vaš glas in slika zdaj ne prideta do druge osebe.",
+  "backOnline": "Povezava je spet vzpostavljena",
+  "peerOffline": "Druga oseba ni povezana",
+  "peerOfflineHint": "Ne sliši vas. Čakamo, da se vrne.",
+  "videoFrozen": "Video je obstal",
+  "saidWhileOffline": "Povedano, ko niste bili povezani",
+  "waitingForLink": "Čakanje na povezavo",
+  "dontSend": "Ne pošlji"
 }

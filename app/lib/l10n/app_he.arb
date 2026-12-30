@@ -242,5 +242,16 @@
   "handsFreeIgnored": "לא זוהה כשאלה: \"{heard}\"",
   "handsFreePhotoMissed": "הצילום נכשל. אנא שאלו שוב.",
   "handsFreeTurnOn": "הפעלת המיקרופון",
-  "handsFreeTurnOff": "כיבוי המיקרופון"
+  "handsFreeTurnOff": "כיבוי המיקרופון",
+  "offline": "אתם לא מחוברים",
+  "offlineHint": "בדקו את הקליטה הסלולרית או את ה-Wi-Fi. החיבור יחזור מעצמו.",
+  "offlineAskHint": "השאלה נשמרת ותישלח כשהחיבור יחזור.",
+  "offlineCallHint": "הקול והווידאו שלכם לא מגיעים כרגע לצד השני.",
+  "backOnline": "החיבור חזר",
+  "peerOffline": "הצד השני לא מחובר",
+  "peerOfflineHint": "לא שומעים אתכם. ממתינים לחזרת הצד השני.",
+  "videoFrozen": "הווידאו נעצר",
+  "saidWhileOffline": "נאמר בזמן שלא הייתם מחוברים",
+  "waitingForLink": "ממתינים לחיבור",
+  "dontSend": "לא לשלוח"
 }

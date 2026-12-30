@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ez da galderatzat hartu: «{heard}»",
   "handsFreePhotoMissed": "Ezin izan da argazkia atera. Galdetu berriro.",
   "handsFreeTurnOn": "Piztu mikrofonoa",
-  "handsFreeTurnOff": "Itzali mikrofonoa"
+  "handsFreeTurnOff": "Itzali mikrofonoa",
+  "offline": "Konexiorik gabe zaude",
+  "offlineHint": "Egiaztatu mugikorraren seinalea edo Wi-Fia. Konexioa berez itzuliko da.",
+  "offlineAskHint": "Galdera gorde eta konexioa itzultzean bidaliko da.",
+  "offlineCallHint": "Zure ahotsa eta bideoa ez zaizkio orain beste pertsonari iristen.",
+  "backOnline": "Konexioa itzuli da",
+  "peerOffline": "Beste pertsona konexiorik gabe dago",
+  "peerOfflineHint": "Ez zaitu entzuten. Noiz itzuliko zain.",
+  "videoFrozen": "Bideoa geldirik dago",
+  "saidWhileOffline": "Konexiorik gabe zeundela esandakoa",
+  "waitingForLink": "Konexioaren zain",
+  "dontSend": "Ez bidali"
 }

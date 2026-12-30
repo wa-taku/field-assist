@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Հարց չի համարվել՝ «{heard}»",
   "handsFreePhotoMissed": "Չհաջողվեց լուսանկարել։ Խնդրում ենք նորից հարցնել։",
   "handsFreeTurnOn": "Միացնել խոսափողը",
-  "handsFreeTurnOff": "Անջատել խոսափողը"
+  "handsFreeTurnOff": "Անջատել խոսափողը",
+  "offline": "Դուք անցանց եք",
+  "offlineHint": "Ստուգեք բջջային կապը կամ Wi-Fi-ը։ Կապն ինքնաբերաբար կվերականգնվի։",
+  "offlineAskHint": "Հարցը կպահվի և կուղարկվի, երբ կապը վերականգնվի։",
+  "offlineCallHint": "Ձեր ձայնն ու տեսանյութը հիմա չեն հասնում մյուս կողմին։",
+  "backOnline": "Կապը վերականգնվեց",
+  "peerOffline": "Մյուս կողմն անցանց է",
+  "peerOfflineHint": "Նա ձեզ չի լսում։ Սպասում ենք նրա վերադարձին։",
+  "videoFrozen": "Տեսանյութը կանգ է առել",
+  "saidWhileOffline": "Ասվել է, երբ դուք անցանց էիք",
+  "waitingForLink": "Սպասում ենք կապի",
+  "dontSend": "Չուղարկել"
 }

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Nepalaikyta klausimu: „{heard}“",
   "handsFreePhotoMissed": "Nufotografuoti nepavyko. Paklauskite dar kartą.",
   "handsFreeTurnOn": "Įjungti mikrofoną",
-  "handsFreeTurnOff": "Išjungti mikrofoną"
+  "handsFreeTurnOff": "Išjungti mikrofoną",
+  "offline": "Esate neprisijungę",
+  "offlineHint": "Patikrinkite mobilųjį ryšį arba „Wi-Fi“. Ryšys atsikurs savaime.",
+  "offlineAskHint": "Klausimas išsaugomas ir bus išsiųstas, kai ryšys atsikurs.",
+  "offlineCallHint": "Jūsų balsas ir vaizdas dabar nepasiekia kito asmens.",
+  "backOnline": "Ryšys atkurtas",
+  "peerOffline": "Kitas asmuo neprisijungęs",
+  "peerOfflineHint": "Jis jūsų negirdi. Laukiama, kol grįš.",
+  "videoFrozen": "Vaizdas sustojo",
+  "saidWhileOffline": "Pasakyta, kai buvote neprisijungę",
+  "waitingForLink": "Laukiama ryšio",
+  "dontSend": "Nesiųsti"
 }

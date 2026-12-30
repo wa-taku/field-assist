@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Nu a fost considerat o întrebare: „{heard}”",
   "handsFreePhotoMissed": "Fotografia nu a putut fi făcută. Întrebați din nou.",
   "handsFreeTurnOn": "Pornește microfonul",
-  "handsFreeTurnOff": "Oprește microfonul"
+  "handsFreeTurnOff": "Oprește microfonul",
+  "offline": "Sunteți offline",
+  "offlineHint": "Verificați semnalul mobil sau Wi-Fi. Conexiunea revine singură.",
+  "offlineAskHint": "Întrebarea se păstrează și se trimite când revine conexiunea.",
+  "offlineCallHint": "Vocea și imaginea dvs. nu ajung acum la cealaltă persoană.",
+  "backOnline": "Din nou online",
+  "peerOffline": "Cealaltă persoană este offline",
+  "peerOfflineHint": "Nu vă aude. Se așteaptă să revină.",
+  "videoFrozen": "Imaginea s-a oprit",
+  "saidWhileOffline": "Spus cât timp erați offline",
+  "waitingForLink": "Se așteaptă conexiunea",
+  "dontSend": "Nu trimite"
 }

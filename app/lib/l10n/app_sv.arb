@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Uppfattades inte som en fråga: ”{heard}”",
   "handsFreePhotoMissed": "Kunde inte ta ett foto. Fråga igen.",
   "handsFreeTurnOn": "Slå på mikrofonen",
-  "handsFreeTurnOff": "Stäng av mikrofonen"
+  "handsFreeTurnOff": "Stäng av mikrofonen",
+  "offline": "Du är offline",
+  "offlineHint": "Kontrollera mobilsignalen eller Wi-Fi. Anslutningen kommer tillbaka av sig själv.",
+  "offlineAskHint": "Din fråga sparas och skickas när du är online igen.",
+  "offlineCallHint": "Din röst och video når inte den andra personen just nu.",
+  "backOnline": "Online igen",
+  "peerOffline": "Den andra personen är offline",
+  "peerOfflineHint": "Personen hör dig inte. Väntar på att personen kommer tillbaka.",
+  "videoFrozen": "Videon har stannat",
+  "saidWhileOffline": "Sagt medan du var offline",
+  "waitingForLink": "Väntar på anslutning",
+  "dontSend": "Skicka inte"
 }

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ei tulkittu kysymykseksi: ”{heard}”",
   "handsFreePhotoMissed": "Kuvaa ei voitu ottaa. Kysy uudelleen.",
   "handsFreeTurnOn": "Ota mikrofoni käyttöön",
-  "handsFreeTurnOff": "Poista mikrofoni käytöstä"
+  "handsFreeTurnOff": "Poista mikrofoni käytöstä",
+  "offline": "Olet offline-tilassa",
+  "offlineHint": "Tarkista mobiiliverkko tai Wi-Fi. Yhteys palautuu itsestään.",
+  "offlineAskHint": "Kysymys säilytetään ja lähetetään, kun yhteys palautuu.",
+  "offlineCallHint": "Äänesi ja kuvasi eivät nyt välity toiselle osapuolelle.",
+  "backOnline": "Yhteys palautui",
+  "peerOffline": "Toinen osapuoli on offline-tilassa",
+  "peerOfflineHint": "Hän ei kuule sinua. Odotetaan hänen paluutaan.",
+  "videoFrozen": "Video on pysähtynyt",
+  "saidWhileOffline": "Sanottu, kun olit offline-tilassa",
+  "waitingForLink": "Odotetaan yhteyttä",
+  "dontSend": "Älä lähetä"
 }

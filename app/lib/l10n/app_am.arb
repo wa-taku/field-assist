@@ -242,5 +242,16 @@
   "handsFreeIgnored": "እንደ ጥያቄ አልተወሰደም፦ “{heard}”",
   "handsFreePhotoMissed": "ፎቶ ማንሳት አልተቻለም። እባክዎ እንደገና ይጠይቁ።",
   "handsFreeTurnOn": "ማይክሮፎን አብራ",
-  "handsFreeTurnOff": "ማይክሮፎን አጥፋ"
+  "handsFreeTurnOff": "ማይክሮፎን አጥፋ",
+  "offline": "ከመስመር ውጭ ነዎት",
+  "offlineHint": "የሞባይል ሲግናልዎን ወይም Wi-Fi ይፈትሹ። ሲገናኝ በራሱ ይመለሳል።",
+  "offlineAskHint": "ጥያቄዎ ይቀመጣል፣ ሲገናኙ በራሱ ይላካል።",
+  "offlineCallHint": "ድምፅዎ እና ቪዲዮዎ አሁን ለሌላው ሰው እየደረሰ አይደለም።",
+  "backOnline": "እንደገና ተገናኝቷል",
+  "peerOffline": "ሌላው ሰው ከመስመር ውጭ ነው",
+  "peerOfflineHint": "ድምፅዎን አይሰማም። እስኪመለስ በመጠበቅ ላይ።",
+  "videoFrozen": "ቪዲዮው ቆሟል",
+  "saidWhileOffline": "ከመስመር ውጭ ሳሉ የተነገረ",
+  "waitingForLink": "ግንኙነት በመጠበቅ ላይ",
+  "dontSend": "አትላክ"
 }

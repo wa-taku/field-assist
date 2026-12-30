@@ -5,6 +5,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let hold = HoldWatcher()
+  private let alerts = Alerts()
 
   override func application(
     _ application: UIApplication,
@@ -15,9 +16,35 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    FlutterEventChannel(
-      name: "remote_assist/hold", binaryMessenger: engineBridge.applicationRegistrar.messenger()
-    ).setStreamHandler(hold)
+    let messenger = engineBridge.applicationRegistrar.messenger()
+    FlutterEventChannel(name: "remote_assist/hold", binaryMessenger: messenger).setStreamHandler(hold)
+    FlutterMethodChannel(name: "remote_assist/alerts", binaryMessenger: messenger)
+      .setMethodCallHandler { [alerts] call, result in
+        let info = call.arguments as? [String: Any]
+        if let sound = info?["sound"] as? FlutterStandardTypedData {
+          alerts.play(sound.data, lost: info?["lost"] as? Bool ?? true)
+        }
+        result(nil)
+      }
+  }
+}
+
+/// 通信が切れたことと、戻ったことを、音と振動で知らせる。
+///
+/// 通話の音声の設定は変えない。変えると、通話の音が止まることがある。
+final class Alerts {
+  private var player: AVAudioPlayer?
+
+  func play(_ sound: Data, lost: Bool) {
+    do {
+      // マイクを使っている間も、振動させる
+      try AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+      player = try AVAudioPlayer(data: sound)
+      player?.play()
+    } catch {
+      NSLog("could not play the alert: \(error)")
+    }
+    UINotificationFeedbackGenerator().notificationOccurred(lost ? .warning : .success)
   }
 }
 

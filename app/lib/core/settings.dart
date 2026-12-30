@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
 import 'languages.dart';
+import 'server_link.dart';
 import 'session.dart';
 
 /// サーバーを動かしている場所。URLは場所ごとに覚えるので、入れ直さずに切り替えられる。
@@ -33,6 +34,7 @@ class Settings extends ChangeNotifier {
     TokenVault? vault,
     EntraAuth auth = const EntraAuth(),
     http.Client? client,
+    Stream<Object?>? network,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final storage = vault ?? TokenVault(prefs);
@@ -50,6 +52,7 @@ class Settings extends ChangeNotifier {
       auth,
       client ?? http.Client(),
     );
+    if (network != null) settings.link.watch(network);
     if (settings.signedIn) unawaited(settings.refreshServerInfo());
     return settings;
   }
@@ -64,6 +67,26 @@ class Settings extends ChangeNotifier {
   int _attempts = 0;
   List<Scene> _scenes = const [];
   Set<String>? _languages;
+
+  /// いまの接続先に届くか。
+  late final link = ServerLink(_reach)..addListener(_onLink);
+  bool _wasOffline = false;
+
+  Future<bool> _reach() async {
+    if (!signedIn) return true; // サインインの画面は、自分で失敗を知らせる
+    try {
+      await ApiClient(baseUrl: apiUrl, client: _http).info();
+    } on ApiException catch (error) {
+      return error.code != 'offline';
+    }
+    return true;
+  }
+
+  /// 圏外で起動したときに分からなかった、場面や録画の可否などを取り直す。
+  void _onLink() {
+    if (_wasOffline && !link.offline) unawaited(refreshServerInfo());
+    _wasOffline = link.offline;
+  }
 
   /// いまの接続先。
   ServerPlace get server =>
@@ -158,6 +181,7 @@ class Settings extends ChangeNotifier {
       _mustSignIn = true;
       notifyListeners();
     },
+    onReach: link.report,
     client: _http,
   );
 
@@ -259,6 +283,7 @@ class Settings extends ChangeNotifier {
   Future<void> signOut() async {
     await _session.set(null);
     _mustSignIn = false;
+    link.report(reached: true); // 前の接続先の知らせを、残さない
     notifyListeners();
   }
 

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Nie as ’n vraag beskou nie: “{heard}”",
   "handsFreePhotoMissed": "Kon nie ’n foto neem nie. Vra asseblief weer.",
   "handsFreeTurnOn": "Skakel mikrofoon aan",
-  "handsFreeTurnOff": "Skakel mikrofoon af"
+  "handsFreeTurnOff": "Skakel mikrofoon af",
+  "offline": "Jy is vanlyn",
+  "offlineHint": "Kyk na jou selfoonsein of Wi-Fi. Die app koppel vanself weer.",
+  "offlineAskHint": "Jou vraag word gehou en gestuur sodra jy weer aanlyn is.",
+  "offlineCallHint": "Jou stem en video bereik nie nou die ander persoon nie.",
+  "backOnline": "Weer aanlyn",
+  "peerOffline": "Die ander persoon is vanlyn",
+  "peerOfflineHint": "Hulle kan jou nie hoor nie. Wag dat hulle terugkom.",
+  "videoFrozen": "Die video het gevries",
+  "saidWhileOffline": "Gesê terwyl jy vanlyn was",
+  "waitingForLink": "Wag vir ’n verbinding",
+  "dontSend": "Moenie stuur nie"
 }

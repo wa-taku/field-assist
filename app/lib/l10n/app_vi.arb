@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Không được coi là câu hỏi: “{heard}”",
   "handsFreePhotoMissed": "Không chụp được ảnh. Hãy hỏi lại.",
   "handsFreeTurnOn": "Bật micro",
-  "handsFreeTurnOff": "Tắt micro"
+  "handsFreeTurnOff": "Tắt micro",
+  "offline": "Bạn đang ngoại tuyến",
+  "offlineHint": "Hãy kiểm tra sóng di động hoặc Wi-Fi. Kết nối sẽ tự khôi phục.",
+  "offlineAskHint": "Câu hỏi được giữ lại và gửi đi khi có kết nối.",
+  "offlineCallHint": "Hiện giọng nói và video của bạn không đến được người kia.",
+  "backOnline": "Đã có kết nối lại",
+  "peerOffline": "Người kia đang ngoại tuyến",
+  "peerOfflineHint": "Người kia không nghe thấy bạn. Đang chờ họ quay lại.",
+  "videoFrozen": "Video đang bị dừng",
+  "saidWhileOffline": "Nói khi bạn ngoại tuyến",
+  "waitingForLink": "Đang chờ kết nối",
+  "dontSend": "Không gửi"
 }

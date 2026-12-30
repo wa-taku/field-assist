@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Nebralo sa to ako otázka: „{heard}“",
   "handsFreePhotoMissed": "Fotku sa nepodarilo urobiť. Opýtajte sa prosím znova.",
   "handsFreeTurnOn": "Zapnúť mikrofón",
-  "handsFreeTurnOff": "Vypnúť mikrofón"
+  "handsFreeTurnOff": "Vypnúť mikrofón",
+  "offline": "Ste offline",
+  "offlineHint": "Skontrolujte mobilný signál alebo Wi-Fi. Spojenie sa obnoví samo.",
+  "offlineAskHint": "Otázku uchováme a odošleme, keď sa spojenie obnoví.",
+  "offlineCallHint": "Váš hlas a obraz sa teraz k druhej osobe nedostanú.",
+  "backOnline": "Spojenie obnovené",
+  "peerOffline": "Druhá osoba je offline",
+  "peerOfflineHint": "Nepočuje vás. Čaká sa, kým sa vráti.",
+  "videoFrozen": "Video sa zastavilo",
+  "saidWhileOffline": "Povedané, keď ste boli offline",
+  "waitingForLink": "Čaká sa na pripojenie",
+  "dontSend": "Neodosielať"
 }

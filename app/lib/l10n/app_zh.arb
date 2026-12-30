@@ -270,5 +270,16 @@
   "handsFreeIgnored": "判断为不是提问：“{heard}”",
   "handsFreePhotoMissed": "未能拍照。请再说一次。",
   "handsFreeTurnOn": "打开麦克风",
-  "handsFreeTurnOff": "关闭麦克风"
+  "handsFreeTurnOff": "关闭麦克风",
+  "offline": "您已离线",
+  "offlineHint": "请检查移动信号或 Wi-Fi。恢复后会自动重新连接。",
+  "offlineAskHint": "问题会先保留，恢复连接后自动发送。",
+  "offlineCallHint": "您现在的声音和画面传不到对方。",
+  "backOnline": "已恢复连接",
+  "peerOffline": "对方已离线",
+  "peerOfflineHint": "对方听不到您的声音。正在等待对方恢复。",
+  "videoFrozen": "画面已停止",
+  "saidWhileOffline": "离线期间的发言",
+  "waitingForLink": "正在等待连接",
+  "dontSend": "不发送"
 }

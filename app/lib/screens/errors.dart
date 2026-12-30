@@ -35,7 +35,15 @@ class ErrorBanner extends StatelessWidget {
   final ApiException error;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings.link,
+    // 圏外なら、画面の上の帯が知らせている
+    builder: (context, _) => error.code == 'offline' && settings.link.offline
+        ? const SizedBox.shrink()
+        : _banner(context),
+  );
+
+  Widget _banner(BuildContext context) {
     final strings = Strings.of(context), colors = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ikke oppfattet som et spørsmål: «{heard}»",
   "handsFreePhotoMissed": "Kunne ikke ta bilde. Spør på nytt.",
   "handsFreeTurnOn": "Slå på mikrofonen",
-  "handsFreeTurnOff": "Slå av mikrofonen"
+  "handsFreeTurnOff": "Slå av mikrofonen",
+  "offline": "Du er frakoblet",
+  "offlineHint": "Sjekk mobildekningen eller Wi-Fi. Forbindelsen kommer tilbake av seg selv.",
+  "offlineAskHint": "Spørsmålet beholdes og sendes når du er tilkoblet igjen.",
+  "offlineCallHint": "Stemmen og videoen din når ikke fram til den andre nå.",
+  "backOnline": "Tilkoblet igjen",
+  "peerOffline": "Den andre er frakoblet",
+  "peerOfflineHint": "Den andre hører deg ikke. Venter på at vedkommende kommer tilbake.",
+  "videoFrozen": "Videoen har stoppet",
+  "saidWhileOffline": "Sagt mens du var frakoblet",
+  "waitingForLink": "Venter på forbindelse",
+  "dontSend": "Ikke send"
 }

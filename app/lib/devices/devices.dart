@@ -1,6 +1,6 @@
 /// 映像と音声の入り口・出口、文字の表示先。
 ///
-/// 通話の処理はこの4つの部品だけを使い、相手がスマートフォン本体かスマートグラスかを知らない。
+/// 通話の処理はここにある部品だけを使い、相手がスマートフォン本体かスマートグラスかを知らない。
 /// 外部機器に対応するときは、機器ごとの実装を追加して [CallDevices] に渡す。
 library;
 
@@ -122,16 +122,27 @@ abstract interface class CaptionDisplay {
   Future<void> show(List<String> lines);
 }
 
+/// 画面を見ていなくても、通信の切れ目に気づけるようにする合図。
+abstract interface class Alerts {
+  /// 通信が切れて、声が届かない。
+  void lost();
+
+  /// 通信が戻った。
+  void back();
+}
+
 class CallDevices {
   const CallDevices({
     required this.camera,
     required this.microphone,
     required this.speaker,
+    required this.alerts,
     this.displays = const [],
   });
 
   final VideoInput camera;
   final AudioInput microphone;
   final AudioOutput speaker;
+  final Alerts alerts;
   final List<CaptionDisplay> displays;
 }

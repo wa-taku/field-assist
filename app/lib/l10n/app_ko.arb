@@ -242,5 +242,16 @@
   "handsFreeIgnored": "질문이 아니라고 판단했습니다: “{heard}”",
   "handsFreePhotoMissed": "사진을 찍지 못했습니다. 다시 물어봐 주세요.",
   "handsFreeTurnOn": "마이크 켜기",
-  "handsFreeTurnOff": "마이크 끄기"
+  "handsFreeTurnOff": "마이크 끄기",
+  "offline": "오프라인 상태입니다",
+  "offlineHint": "휴대전화 신호나 Wi-Fi를 확인해 주세요. 연결되면 자동으로 돌아갑니다.",
+  "offlineAskHint": "질문은 보관했다가 연결되면 자동으로 보냅니다.",
+  "offlineCallHint": "지금 음성과 영상이 상대방에게 전달되지 않습니다.",
+  "backOnline": "다시 연결되었습니다",
+  "peerOffline": "상대방이 오프라인입니다",
+  "peerOfflineHint": "음성이 전달되지 않습니다. 상대방이 돌아오기를 기다리고 있습니다.",
+  "videoFrozen": "영상이 멈췄습니다",
+  "saidWhileOffline": "오프라인 동안의 발언",
+  "waitingForLink": "연결을 기다리고 있습니다",
+  "dontSend": "보내지 않기"
 }

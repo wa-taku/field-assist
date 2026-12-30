@@ -242,5 +242,16 @@
   "handsFreeIgnored": "اسے سوال نہیں سمجھا گیا: “{heard}”",
   "handsFreePhotoMissed": "تصویر نہیں لی جا سکی۔ دوبارہ پوچھیں۔",
   "handsFreeTurnOn": "مائیک آن کریں",
-  "handsFreeTurnOff": "مائیک بند کریں"
+  "handsFreeTurnOff": "مائیک بند کریں",
+  "offline": "آپ آف لائن ہیں",
+  "offlineHint": "موبائل سگنل یا Wi-Fi دیکھیں۔ کنکشن خود واپس آ جائے گا۔",
+  "offlineAskHint": "آپ کا سوال رکھا جائے گا اور کنکشن آنے پر بھیج دیا جائے گا۔",
+  "offlineCallHint": "آپ کی آواز اور ویڈیو ابھی دوسرے شخص تک نہیں پہنچ رہی۔",
+  "backOnline": "دوبارہ آن لائن",
+  "peerOffline": "دوسرا شخص آف لائن ہے",
+  "peerOfflineHint": "وہ آپ کو سن نہیں سکتے۔ ان کی واپسی کا انتظار ہے۔",
+  "videoFrozen": "ویڈیو رک گئی ہے",
+  "saidWhileOffline": "آپ کے آف لائن ہونے کے دوران کہا گیا",
+  "waitingForLink": "کنکشن کا انتظار ہے",
+  "dontSend": "نہ بھیجیں"
 }

@@ -18,9 +18,10 @@ import 'package:remote_assist/call/still.dart';
 import 'package:remote_assist/core/api_client.dart';
 import 'package:remote_assist/core/languages.dart';
 import 'package:remote_assist/core/session.dart';
+import 'package:remote_assist/core/server_link.dart';
 import 'package:remote_assist/core/settings.dart';
 import 'package:remote_assist/devices/devices.dart'
-    show PhotoInput, VoiceInput, VoiceOutput, voiceRate;
+    show Alerts, PhotoInput, VoiceInput, VoiceOutput, voiceRate;
 import 'package:remote_assist/l10n/delegates.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/main.dart';
@@ -38,6 +39,7 @@ import 'package:remote_assist/screens/history_screen.dart';
 import 'package:remote_assist/screens/home_screen.dart';
 import 'package:remote_assist/screens/join_organization_screen.dart';
 import 'package:remote_assist/screens/language_picker.dart';
+import 'package:remote_assist/screens/link_frame.dart';
 import 'package:remote_assist/screens/retention.dart';
 import 'package:remote_assist/screens/settings_screen.dart';
 import 'package:remote_assist/screens/sign_in_screen.dart';
@@ -349,6 +351,17 @@ class _FakeOutput implements VoiceOutput {
   Future<void> stop() async => voice.end();
 }
 
+/// 鳴らした合図。
+class FakeAlerts implements Alerts {
+  final rung = <String>[];
+
+  @override
+  void lost() => rung.add('切れた');
+
+  @override
+  void back() => rung.add('戻った');
+}
+
 const login = EntraLogin(discoveryUrl: 'https://login.test', clientId: 'app', scopes: ['openid']);
 
 Future<Settings> settings({
@@ -379,6 +392,9 @@ Widget app(Widget home, {String language = 'ja', double textScale = 1}) => Mater
   home: home,
 );
 
+/// 本物のアプリと同じく、画面の上に、通信の知らせを出す。
+Widget framed(Settings settings, Widget home) => app(LinkFrame(link: settings.link, child: home));
+
 /// 左半分が赤、右半分が青の映像。
 Future<ui.Image> halves() {
   final recorder = ui.PictureRecorder();
@@ -389,7 +405,7 @@ Future<ui.Image> halves() {
 }
 
 /// 画像の変換は、テストの時計では進まない。
-AskAloneScreen askAlone(Settings settings, PhotoInput camera, [FakeVoice? voice]) {
+AskAloneScreen askAlone(Settings settings, PhotoInput camera, [FakeVoice? voice, Alerts? alerts]) {
   voice ??= FakeVoice();
   return AskAloneScreen(
     key: UniqueKey(),
@@ -397,6 +413,7 @@ AskAloneScreen askAlone(Settings settings, PhotoInput camera, [FakeVoice? voice]
     camera: camera,
     voiceInput: voice.input,
     voiceOutput: voice.output,
+    alerts: alerts ?? FakeAlerts(),
     loadVoiceModel: () async =>
         (samples) => samples.last > .1 ? 1.0 : 0.0,
   );
@@ -432,7 +449,7 @@ void main() {
   final failures = <(String, Future<http.Response> Function(), String)>[
     ('サーバーの不具合', () async => http.Response('Internal Server Error', 500), 'うまくいきませんでした'),
     ('混雑', () async => http.Response('{"detail":"server_unavailable"}', 503), 'うまくいきませんでした'),
-    ('圏外', () async => throw http.ClientException('offline'), 'サーバーに接続できません'),
+    ('圏外', () async => throw http.ClientException('offline'), 'オフラインです'),
     ('形の違う返事', () async => http.Response('{"items":[{}]}', 200), 'うまくいきませんでした'),
     ('無線LANのログイン画面', () async => http.Response('<html></html>', 200), 'サーバーのURLを確認'),
     ('サインインの期限切れ', () async => http.Response('{"detail":"sign_in_required"}', 401), 'もう一度サインイン'),
@@ -442,7 +459,8 @@ void main() {
       final server = FakeServer()
         ..broadcasts = [live]
         ..broken = reply;
-      await tester.pumpWidget(app(BroadcastListScreen(settings: await settings(server: server))));
+      final s = await settings(server: server);
+      await tester.pumpWidget(framed(s, BroadcastListScreen(settings: s)));
       await tester.pump();
       expect(find.textContaining(message), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -457,15 +475,23 @@ void main() {
       expect(find.textContaining(message), findsOneWidget);
       expect(find.text('田中 太郎'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
+      s.link.dispose();
     });
 
     testWidgets('履歴: $nameのときは知らせ、引っ張ると読み直せる', (tester) async {
       final server = FakeServer()..broken = reply;
       final s = await settings(server: server);
-      await tester.pumpWidget(app(HistoryScreen(settings: s)));
+      await tester.pumpWidget(framed(s, HistoryScreen(settings: s)));
       await tester.pump();
       expect(find.textContaining(message), findsOneWidget);
       server.broken = null;
+      if (name == '圏外') {
+        await tester.pump(const Duration(seconds: 3)); // 何もしなくても、つながると読み直す
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Alexandra Thompson'), findsOneWidget);
+        s.link.dispose();
+        return;
+      }
       await tester.fling(find.textContaining(message), const Offset(0, 400), 1000);
       await tester.pumpAndSettle();
       expect(find.textContaining('Alexandra Thompson'), findsOneWidget);
@@ -1076,6 +1102,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
+            link: ServerLink(() async => true),
             language: 'ja',
             capture: () async => still.clone(),
             ask: (image, question) {
@@ -1165,6 +1192,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
+            link: ServerLink(() async => true),
             language: 'ja',
             capture: () async => tries++ == 0 ? throw StateError('no video') : still.clone(),
             ask: (_, _) => fail('送る画像がない'),
@@ -1192,6 +1220,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
+            link: ServerLink(() async => true),
             language: 'ja',
             capture: () async => still.clone(),
             ask: (_, _) => const Stream.empty(),
@@ -1359,6 +1388,7 @@ void main() {
       final answers = <StreamController<AnswerPart>>[];
       final voice = FakeVoice();
       final sheet = AskSheet(
+        link: ServerLink(() async => true),
         language: 'ja',
         capture: () async => still.clone(),
         ask: (_, _) => (answers..add(StreamController())).last.stream,
@@ -1854,6 +1884,7 @@ void main() {
         for (final screen in [
           Scaffold(
             body: AskSheet(
+              link: ServerLink(() async => true),
               language: 'ja',
               capture: () async => still.clone(),
               ask: (_, _) => const Stream.empty(),
@@ -1861,6 +1892,7 @@ void main() {
           ),
           Scaffold(
             body: AskSheet(
+              link: ServerLink(() async => true),
               key: const Key('failed'),
               language: 'ja',
               capture: () async => throw StateError('no video'),
@@ -1879,6 +1911,7 @@ void main() {
             ),
           Scaffold(
             body: AskSheet(
+              link: ServerLink(() async => true),
               key: const Key('alone'),
               language: 'ja',
               capture: () async => still.clone(),
@@ -1888,6 +1921,7 @@ void main() {
           ),
           Scaffold(
             body: AskSheet(
+              link: ServerLink(() async => true),
               key: const Key('voice'),
               language: 'ja',
               capture: () async => still.clone(),

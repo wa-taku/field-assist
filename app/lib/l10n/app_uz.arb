@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Savol deb hisoblanmadi: “{heard}”",
   "handsFreePhotoMissed": "Suratga olib bo‘lmadi. Qayta so‘rang.",
   "handsFreeTurnOn": "Mikrofonni yoqish",
-  "handsFreeTurnOff": "Mikrofonni o‘chirish"
+  "handsFreeTurnOff": "Mikrofonni o‘chirish",
+  "offline": "Siz oflaynsiz",
+  "offlineHint": "Mobil aloqa yoki Wi-Fi’ni tekshiring. Aloqa o‘zi tiklanadi.",
+  "offlineAskHint": "Savolingiz saqlanadi va aloqa tiklanganda yuboriladi.",
+  "offlineCallHint": "Ovozingiz va videongiz hozir suhbatdoshga yetib bormayapti.",
+  "backOnline": "Aloqa tiklandi",
+  "peerOffline": "Suhbatdosh oflayn",
+  "peerOfflineHint": "U sizni eshitmayapti. Qaytishi kutilmoqda.",
+  "videoFrozen": "Video to‘xtab qoldi",
+  "saidWhileOffline": "Siz oflayn bo‘lganingizda aytilgan",
+  "waitingForLink": "Aloqa kutilmoqda",
+  "dontSend": "Yuborilmasin"
 }

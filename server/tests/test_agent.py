@@ -618,6 +618,48 @@ async def test_nothing_is_sent_while_disconnected(monkeypatch):
     assert s.state == "on"
 
 
+async def test_captions_missed_while_offline_are_sent_again(monkeypatch):
+    """通信が切れていた人には、その間の相手の発言を文字で渡す。ほかの人が入る前の会話は渡さない。"""
+    def caption(name, speaker, language, translation, missed=False):
+        return Caption(name, speaker, "en", language, source="…", translation=translation,
+                       missed=missed)
+    s = Studio(monkeypatch)
+    sent = []
+
+    async def publish_data(payload, *, reliable, topic, destination_identities=None):
+        assert reliable and topic == ("missed_caption" if destination_identities else "caption")
+        if destination_identities:
+            sent.append((json.loads(payload)["id"], destination_identities))
+
+    async def ask(who):
+        sent.clear()
+        return await s.talk._send_missed(SimpleNamespace(caller_identity=who, payload=""))
+    s.room.local_participant.publish_data = publish_data
+    monkeypatch.setattr(interpreter, "RECENT_CAPTION_SECONDS", 0.2)
+    s.enter("ken", "en", "k")
+    s.talk.start()
+    await s.after("participant_connected")
+    s.talk._send_caption(caption("a", "ken", "ja", "入る前"))
+    s.enter("worker", "ja", "w")
+    await s.after("participant_connected")
+    unfinished = caption("b", "ken", "ja", "")
+    s.talk._send_caption(unfinished)
+    s.talk._send_caption(caption("c", "ken", "ja", "", missed=True))
+    s.talk._send_caption(caption("d", "worker", "en", "mine"))
+    s.talk._send_caption(caption("e", "ken", "zh", "其他语言"))
+    assert await ask("worker") == "1"
+    assert sent == [("c", ["worker"])]
+    unfinished.translation = "右の弁を閉めてください。"
+    s.talk._send_caption(unfinished)
+    assert await ask("worker") == "2"
+    assert [i for i, _ in sent] == ["b", "c"]  # 話した順
+    assert await ask("ken") == "1"
+    assert await ask("stranger") == "0"
+    await asyncio.sleep(0.25)
+    assert await ask("worker") == "0"  # 古いものは送らない
+    await s.talk.aclose()
+
+
 async def test_translation_waits_until_the_voice_arrives(monkeypatch):
     """声が届く前に始めると、アプリが原音を止めるので、その間の発言がどちらでも伝わらない。"""
     s = Studio(monkeypatch)

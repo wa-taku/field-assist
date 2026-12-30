@@ -8,11 +8,17 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private val hold by lazy { HoldWatcher(applicationContext) }
     private val camera by lazy { CameraWatcher(applicationContext) }
+    private val alerts by lazy { Alerts(applicationContext) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "remote_assist/hold").setStreamHandler(hold)
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, "remote_assist/camera").setStreamHandler(camera)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remote_assist/alerts")
+            .setMethodCallHandler { call, result ->
+                alerts.play(lost = call.argument<Boolean>("lost") == true)
+                result.success(null)
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "remote_assist/call")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

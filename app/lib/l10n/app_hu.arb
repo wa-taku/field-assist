@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Nem tekintettük kérdésnek: „{heard}”",
   "handsFreePhotoMissed": "Nem sikerült fotót készíteni. Kérdezzen újra.",
   "handsFreeTurnOn": "Mikrofon bekapcsolása",
-  "handsFreeTurnOff": "Mikrofon kikapcsolása"
+  "handsFreeTurnOff": "Mikrofon kikapcsolása",
+  "offline": "Nincs kapcsolat",
+  "offlineHint": "Ellenőrizze a mobiljelet vagy a Wi-Fi-t. A kapcsolat magától helyreáll.",
+  "offlineAskHint": "A kérdést megőrizzük, és elküldjük, amint van kapcsolat.",
+  "offlineCallHint": "A hangja és a képe most nem jut el a másik félhez.",
+  "backOnline": "Helyreállt a kapcsolat",
+  "peerOffline": "A másik félnek nincs kapcsolata",
+  "peerOfflineHint": "Nem hallja Önt. Várjuk, hogy visszatérjen.",
+  "videoFrozen": "A videó megállt",
+  "saidWhileOffline": "Akkor hangzott el, amikor nem volt kapcsolata",
+  "waitingForLink": "Várakozás a kapcsolatra",
+  "dontSend": "Ne küldje el"
 }

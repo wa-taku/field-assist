@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Haikuchukuliwa kama swali: “{heard}”",
   "handsFreePhotoMissed": "Imeshindwa kupiga picha. Tafadhali uliza tena.",
   "handsFreeTurnOn": "Washa maikrofoni",
-  "handsFreeTurnOff": "Zima maikrofoni"
+  "handsFreeTurnOff": "Zima maikrofoni",
+  "offline": "Huna mtandao",
+  "offlineHint": "Angalia mtandao wa simu au Wi-Fi. Muunganisho utarudi wenyewe.",
+  "offlineAskHint": "Swali lako linahifadhiwa na litatumwa mtandao ukirudi.",
+  "offlineCallHint": "Sauti na video yako haimfikii mwenzako sasa.",
+  "backOnline": "Mtandao umerudi",
+  "peerOffline": "Mwenzako hana mtandao",
+  "peerOfflineHint": "Hakusikii. Tunasubiri arudi.",
+  "videoFrozen": "Video imesimama",
+  "saidWhileOffline": "Yaliyosemwa ulipokuwa huna mtandao",
+  "waitingForLink": "Inasubiri muunganisho",
+  "dontSend": "Usitume"
 }

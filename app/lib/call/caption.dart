@@ -71,14 +71,22 @@ class CaptionLog {
   final int limit;
   final Map<String, Caption> _items = {};
 
+  /// 通信が切れていた間に話され、後から届いたもの。
+  final Set<String> _late = {};
+
   List<Caption> get items => List.unmodifiable(_items.values);
 
+  bool isLate(Caption caption) => _late.contains(caption.id);
+
   /// 字幕を取り込む。表示に関係しないものなら、falseを返す。
-  bool add(Caption caption) {
+  ///
+  /// [late] は、通信が切れていた人に送り直されたもの。すでに見たものも混じっている。
+  bool add(Caption caption, {bool late = false}) {
     // 相手の発言は、自分の言語への訳だけを出す。自分の発言は、相手に届いた訳を出す
     if (caption.speaker != me && caption.language != language) return false;
+    if (late && !_items.containsKey(caption.id)) _late.add(caption.id);
     _items[caption.id] = caption;
-    if (_items.length > limit) _items.remove(_items.keys.first);
+    if (_items.length > limit) _late.remove(_items.remove(_items.keys.first)!.id);
     return true;
   }
 }

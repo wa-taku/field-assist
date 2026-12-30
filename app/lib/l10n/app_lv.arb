@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Netika uzskatīts par jautājumu: “{heard}”",
   "handsFreePhotoMissed": "Nofotografēt neizdevās. Pajautājiet vēlreiz.",
   "handsFreeTurnOn": "Ieslēgt mikrofonu",
-  "handsFreeTurnOff": "Izslēgt mikrofonu"
+  "handsFreeTurnOff": "Izslēgt mikrofonu",
+  "offline": "Jūs esat bezsaistē",
+  "offlineHint": "Pārbaudiet mobilo signālu vai Wi-Fi. Savienojums atjaunosies pats.",
+  "offlineAskHint": "Jautājums tiek saglabāts un tiks nosūtīts, kad savienojums atjaunosies.",
+  "offlineCallHint": "Jūsu balss un video pašlaik nesasniedz otru personu.",
+  "backOnline": "Savienojums atjaunots",
+  "peerOffline": "Otra persona ir bezsaistē",
+  "peerOfflineHint": "Viņš jūs nedzird. Gaidām atgriešanos.",
+  "videoFrozen": "Video ir apstājies",
+  "saidWhileOffline": "Teikts, kamēr bijāt bezsaistē",
+  "waitingForLink": "Gaida savienojumu",
+  "dontSend": "Nesūtīt"
 }

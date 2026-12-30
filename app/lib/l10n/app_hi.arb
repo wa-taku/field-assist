@@ -242,5 +242,16 @@
   "handsFreeIgnored": "इसे सवाल नहीं माना गया: “{heard}”",
   "handsFreePhotoMissed": "फ़ोटो नहीं ली जा सकी। फिर से पूछें।",
   "handsFreeTurnOn": "माइक चालू करें",
-  "handsFreeTurnOff": "माइक बंद करें"
+  "handsFreeTurnOff": "माइक बंद करें",
+  "offline": "आप ऑफ़लाइन हैं",
+  "offlineHint": "मोबाइल सिग्नल या Wi-Fi जाँचें। कनेक्शन अपने-आप लौट आएगा।",
+  "offlineAskHint": "आपका सवाल रखा जाएगा और कनेक्शन लौटने पर भेजा जाएगा।",
+  "offlineCallHint": "आपकी आवाज़ और वीडियो अभी दूसरे व्यक्ति तक नहीं पहुँच रहे।",
+  "backOnline": "फिर से ऑनलाइन",
+  "peerOffline": "दूसरा व्यक्ति ऑफ़लाइन है",
+  "peerOfflineHint": "वे आपको सुन नहीं सकते। उनके लौटने का इंतज़ार है।",
+  "videoFrozen": "वीडियो रुक गया है",
+  "saidWhileOffline": "आपके ऑफ़लाइन रहते कहा गया",
+  "waitingForLink": "कनेक्शन का इंतज़ार है",
+  "dontSend": "न भेजें"
 }

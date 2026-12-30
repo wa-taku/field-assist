@@ -242,5 +242,16 @@
   "handsFreeIgnored": "ບໍ່ຖືວ່າເປັນຄຳຖາມ: “{heard}”",
   "handsFreePhotoMissed": "ຖ່າຍຮູບບໍ່ໄດ້. ກະລຸນາຖາມອີກຄັ້ງ.",
   "handsFreeTurnOn": "ເປີດໄມ",
-  "handsFreeTurnOff": "ປິດໄມ"
+  "handsFreeTurnOff": "ປິດໄມ",
+  "offline": "ທ່ານອອບລາຍຢູ່",
+  "offlineHint": "ກວດເບິ່ງສັນຍານມືຖື ຫຼື Wi-Fi. ການເຊື່ອມຕໍ່ຈະກັບມາເອງ.",
+  "offlineAskHint": "ຄຳຖາມຈະຖືກເກັບໄວ້ ແລະສົ່ງເມື່ອເຊື່ອມຕໍ່ໄດ້ແລ້ວ.",
+  "offlineCallHint": "ຕອນນີ້ສຽງ ແລະວິດີໂອຂອງທ່ານໄປບໍ່ຮອດອີກຝ່າຍ.",
+  "backOnline": "ເຊື່ອມຕໍ່ແລ້ວ",
+  "peerOffline": "ອີກຝ່າຍອອບລາຍຢູ່",
+  "peerOfflineHint": "ເຂົາບໍ່ໄດ້ຍິນທ່ານ. ກຳລັງລໍຖ້າໃຫ້ເຂົາກັບມາ.",
+  "videoFrozen": "ວິດີໂອຢຸດຢູ່",
+  "saidWhileOffline": "ເວົ້າໃນຂະນະທີ່ທ່ານອອບລາຍ",
+  "waitingForLink": "ກຳລັງລໍຖ້າການເຊື່ອມຕໍ່",
+  "dontSend": "ບໍ່ຕ້ອງສົ່ງ"
 }

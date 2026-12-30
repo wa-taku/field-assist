@@ -242,5 +242,16 @@
   "handsFreeIgnored": "پرسش به حساب نیامد: «{heard}»",
   "handsFreePhotoMissed": "عکس گرفته نشد. لطفاً دوباره بپرسید.",
   "handsFreeTurnOn": "روشن کردن میکروفون",
-  "handsFreeTurnOff": "خاموش کردن میکروفون"
+  "handsFreeTurnOff": "خاموش کردن میکروفون",
+  "offline": "آفلاین هستید",
+  "offlineHint": "سیگنال موبایل یا Wi-Fi را بررسی کنید. اتصال خودبه‌خود برمی‌گردد.",
+  "offlineAskHint": "پرسش شما نگه داشته و پس از وصل شدن فرستاده می‌شود.",
+  "offlineCallHint": "صدا و تصویر شما اکنون به طرف مقابل نمی‌رسد.",
+  "backOnline": "دوباره وصل شدید",
+  "peerOffline": "طرف مقابل آفلاین است",
+  "peerOfflineHint": "صدای شما را نمی‌شنود. در انتظار بازگشت او.",
+  "videoFrozen": "تصویر متوقف شده است",
+  "saidWhileOffline": "گفته‌شده هنگام آفلاین بودن شما",
+  "waitingForLink": "در انتظار اتصال",
+  "dontSend": "نفرست"
 }

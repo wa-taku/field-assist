@@ -14,11 +14,13 @@ import '../call/audio_policy.dart';
 import '../call/call_controller.dart';
 import '../core/api_client.dart';
 import '../core/languages.dart';
+import '../core/server_link.dart';
 import '../core/settings.dart';
 import '../devices/background.dart';
 import '../devices/devices.dart';
 import '../devices/hold.dart';
 import '../devices/phone.dart';
+import '../devices/phone_alerts.dart';
 import '../devices/preview_display.dart';
 import '../l10n/strings.dart';
 import 'ask_sheet.dart';
@@ -27,6 +29,8 @@ import 'caption_panel.dart';
 import 'errors.dart';
 import 'fit_text.dart';
 import 'history_screen.dart';
+import 'link_frame.dart';
+import 'notice_bar.dart';
 import 'retention.dart';
 import 'screen_awake.dart';
 import 'theme.dart';
@@ -46,11 +50,12 @@ class CallScreen extends StatefulWidget {
   State<CallScreen> createState() => _CallScreenState();
 }
 
-class _CallScreenState extends State<CallScreen> {
+class _CallScreenState extends State<CallScreen> with ReloadWhenOnline {
   late final _preview = widget.settings.showCompactPreview ? PreviewDisplay() : null;
   late CallController _call = _newCall();
   CallController _newCall() => CallController(
     api: widget.settings.api,
+    link: link,
     me: widget.settings.userId!,
     language: widget.settings.language,
     // 外部機器に対応するときは、ここで使う部品を選ぶ
@@ -58,14 +63,25 @@ class _CallScreenState extends State<CallScreen> {
       camera: PhoneCamera(),
       microphone: PhoneMicrophone(),
       speaker: PhoneSpeaker(),
+      alerts: _alerts,
       displays: [?_preview],
     ),
     pushToTalk: widget.settings.pushToTalk,
     holdMicWhilePlaying: widget.settings.holdMicWhilePlaying,
     broadcastId: widget.broadcast?.id,
   )..addListener(_onCallChanged);
+  final _alerts = PhoneAlerts();
   bool _denied = false;
   ModalRoute<void>? _askRoute;
+
+  @override
+  ServerLink get link => widget.settings.link;
+
+  /// 圏外のために通話が終わった後、つながるようになったことを知らせる。
+  @override
+  void reload() {
+    if (_call.endReason == EndReason.connectionLost) _alerts.back();
+  }
 
   final _background = BackgroundCall();
   late final StreamSubscription<bool> _holds;
@@ -98,15 +114,24 @@ class _CallScreenState extends State<CallScreen> {
     unawaited(_background.stop());
     _lifecycle.dispose();
     unawaited(_holds.cancel());
+    link.use = LinkUse.none;
     _call.dispose();
     _preview?.dispose();
     super.dispose();
   }
 
   void _onCallChanged() {
+    link.use = _inCall ? LinkUse.calling : LinkUse.none;
     _closeAskWhenEnded();
     _keepInBackground();
   }
+
+  bool get _inCall =>
+      !_denied &&
+      switch (_call.phase) {
+        CallPhase.waiting || CallPhase.talking || CallPhase.reconnecting => true,
+        _ => false,
+      };
 
   /// つながらなかった通話を、同じ画面でやり直す。配信する側は、始める前の確認に戻る。
   Future<void> _again() async {
@@ -188,7 +213,12 @@ class _CallScreenState extends State<CallScreen> {
         _askRoute = ModalRoute.of(context);
         return FractionallySizedBox(
           heightFactor: 0.95,
-          child: AskSheet(capture: _call.captureVideo, ask: _call.ask, language: _call.language),
+          child: AskSheet(
+            link: link,
+            capture: _call.captureVideo,
+            ask: _call.ask,
+            language: _call.language,
+          ),
         );
       },
     ).whenComplete(() => _askRoute = null),
@@ -209,16 +239,11 @@ class _CallScreenState extends State<CallScreen> {
     // 映像が見やすいよう、通話中はいつも暗い配色にする
     data: appTheme(Brightness.dark),
     child: ListenableBuilder(
-      listenable: Listenable.merge([_call, widget.settings]),
+      listenable: Listenable.merge([_call, widget.settings, link]),
       builder: (context, _) {
         final phase = _call.phase;
-        final inCall =
-            !_denied &&
-            (phase == CallPhase.waiting ||
-                phase == CallPhase.talking ||
-                phase == CallPhase.reconnecting);
         return PopScope(
-          canPop: !inCall,
+          canPop: !_inCall,
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop) unawaited(_confirmHangUp());
           },
@@ -267,6 +292,7 @@ class _CallScreenState extends State<CallScreen> {
     final reason = _call.endReason!;
     return CallEnded(
       reason: reason,
+      captions: _call.captions.items.isEmpty ? null : CaptionPanel(call: _call),
       inHistory: _call.isInHistory,
       onRetry: _again,
       onHistory: () => Navigator.of(context).pushReplacement(
@@ -352,6 +378,7 @@ class CallEnded extends StatelessWidget {
   const CallEnded({
     super.key,
     required this.reason,
+    this.captions,
     required this.inHistory,
     required this.onRetry,
     required this.onHistory,
@@ -359,6 +386,9 @@ class CallEnded extends StatelessWidget {
   });
 
   final EndReason reason;
+
+  /// それまでの字幕。自分で終えていないときは、聞きかけの話を読み返せるように出す。
+  final Widget? captions;
 
   /// 録画か字幕を、履歴で見られる。
   final bool inHistory;
@@ -379,9 +409,13 @@ class CallEnded extends StatelessWidget {
       EndReason.signInRequired => (strings.endedSignIn, null, false),
       EndReason.recordingUnavailable => (strings.endedNoStorage, null, true),
     };
+    final captions = reason == EndReason.hungUp || reason == EndReason.signInRequired
+        ? null
+        : this.captions;
     return _Message(
       title: title,
       body: hint ?? (inHistory ? strings.endedKept : null),
+      below: captions,
       actions: [
         if (canRetry) ...[
           FilledButton(onPressed: onRetry, child: Text(strings.retry)),
@@ -396,32 +430,64 @@ class CallEnded extends StatelessWidget {
 }
 
 class _Message extends StatelessWidget {
-  const _Message({required this.title, this.body, this.actions = const [], this.busy = false});
+  const _Message({
+    required this.title,
+    this.body,
+    this.actions = const [],
+    this.busy = false,
+    this.below,
+  });
 
   final String title;
   final String? body;
   final List<Widget> actions;
   final bool busy;
 
+  /// 知らせの下か、横長の画面では右に置くもの。
+  final Widget? below;
+
   @override
-  Widget build(BuildContext context) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(32),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 16,
-          children: [
-            if (busy) const Center(child: CircularProgressIndicator()),
-            Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge),
-            if (body != null) Text(body!, textAlign: TextAlign.center),
-            ...actions,
-          ],
+  Widget build(BuildContext context) {
+    final below = this.below;
+    final message = Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(below == null ? 32 : 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [
+              if (busy) const Center(child: CircularProgressIndicator()),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              if (body != null) Text(body!, textAlign: TextAlign.center),
+              ...actions,
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+    if (below == null) return message;
+    return LayoutBuilder(
+      builder: (context, screen) => Flex(
+        direction: screen.maxWidth > screen.maxHeight ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: message),
+          Expanded(
+            child: ColoredBox(
+              color: Theme.of(context).colorScheme.surfaceContainerLow,
+              child: below,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Video extends StatelessWidget {
@@ -587,6 +653,7 @@ class _CallBodyState extends State<CallBody> {
               if (mounted && shape != _shape) setState(() => _shape = shape);
             },
           ),
+          if (call.isVideoFrozen && call.remoteVideo != null) const _VideoFrozen(),
           if (preview != null)
             PositionedDirectional(end: 12, top: 12, child: _CompactPreview(display: preview)),
           if (call.wasAsked)
@@ -594,10 +661,11 @@ class _CallBodyState extends State<CallBody> {
         ],
       );
       final short = constraints.maxHeight < 400;
+      final hasCaptions = call.captions.items.isNotEmpty;
       // 話せないことは、文字が大きくて場所が足りないときも、必ず見えるようにする
-      final hold = call.isOnHold || call.isPeerOnHold ? HoldNotice(call: call) : null;
+      final notice = callNotice(context, call);
       Widget panel({double? videoHeight}) => CustomMultiChildLayout(
-        delegate: _CallLayout(videoHeight, onHold: hold != null),
+        delegate: _CallLayout(videoHeight, cannotTalk: notice != null),
         children: [
           LayoutId(
             id: _Part.top,
@@ -605,7 +673,7 @@ class _CallBodyState extends State<CallBody> {
               primary: false,
               child: Column(
                 children: [
-                  if (videoHeight != null) ?hold,
+                  if (videoHeight != null) ?notice,
                   _Header(call: call, broadcasterName: broadcasterName, short: short),
                 ],
               ),
@@ -614,7 +682,7 @@ class _CallBodyState extends State<CallBody> {
           if (videoHeight != null) LayoutId(id: _Part.video, child: video),
           LayoutId(
             id: _Part.captions,
-            child: call.phase == CallPhase.waiting
+            child: call.phase == CallPhase.waiting && !(call.isPeerLost && hasCaptions)
                 ? _Waiting(isBroadcaster: call.isBroadcaster)
                 : CaptionPanel(call: call),
           ),
@@ -636,10 +704,10 @@ class _CallBodyState extends State<CallBody> {
           Expanded(
             child: Column(
               children: [
-                if (hold != null)
+                if (notice != null)
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: constraints.maxHeight * 0.5),
-                    child: SingleChildScrollView(primary: false, child: hold),
+                    child: SingleChildScrollView(primary: false, child: notice),
                   ),
                 Expanded(child: video),
               ],
@@ -658,7 +726,7 @@ enum _Part { top, video, captions, controls }
 ///
 /// 狭い画面や大きな文字でも、ボタンは必ず見えるようにし、残りをほかで分ける。
 class _CallLayout extends MultiChildLayoutDelegate {
-  _CallLayout(this.videoHeight, {required this.onHold});
+  _CallLayout(this.videoHeight, {required this.cannotTalk});
 
   /// 新しい訳が、映像に押されて隠れないようにする高さ。映像を左に置くときは、訳の2行分だけ。
   static const _captionsHeight = 170.0, _twoLines = 96.0;
@@ -666,8 +734,8 @@ class _CallLayout extends MultiChildLayoutDelegate {
   /// 映像に使いたい高さ。横長の画面では、映像を左に置くのでnull。
   final double? videoHeight;
 
-  /// どちらかが保留中か。映像も会話も止まっているので、上の知らせに場所を多く渡す。
-  final bool onHold;
+  /// 保留や圏外のために話せないか。映像も会話も止まっているので、上の知らせに場所を多く渡す。
+  final bool cannotTalk;
 
   @override
   void performLayout(Size size) {
@@ -688,7 +756,9 @@ class _CallLayout extends MultiChildLayoutDelegate {
     final rest = size.height - place(_Part.controls, 0, most: size.height * 0.7);
     positionChild(_Part.controls, Offset(0, rest));
     final wanted = videoHeight;
-    final most = wanted == null ? max(rest * 0.4, rest - _twoLines) : rest * (onHold ? 0.6 : 0.5);
+    final most = wanted == null
+        ? max(rest * 0.4, rest - _twoLines)
+        : rest * (cannotTalk ? 0.6 : 0.5);
     var y = place(_Part.top, 0, most: most);
     if (wanted != null) {
       final left = rest - y;
@@ -698,7 +768,8 @@ class _CallLayout extends MultiChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_CallLayout old) => old.videoHeight != videoHeight || old.onHold != onHold;
+  bool shouldRelayout(_CallLayout old) =>
+      old.videoHeight != videoHeight || old.cannotTalk != cannotTalk;
 }
 
 class _Header extends StatelessWidget {
@@ -816,53 +887,61 @@ class _PictureSent extends StatelessWidget {
   );
 }
 
-/// 自分か相手が電話などに出ていて、話せないことの知らせ。
-class HoldNotice extends StatelessWidget {
-  const HoldNotice({super.key, required this.call});
-
-  final CallController call;
+/// 止まった映像を、いまの様子だと思わせないための知らせ。
+class _VideoFrozen extends StatelessWidget {
+  const _VideoFrozen();
 
   @override
-  Widget build(BuildContext context) {
-    final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
-    final (title, hints) = call.isOnHold
-        ? (strings.onHold, [strings.onHoldHint])
-        : (
-            strings.peerOnHold,
-            // 配信する側がiPhoneだと、電話の間にアプリが止められ、しばらくすると配信が終わる
-            [strings.peerOnHoldHint, if (!call.isBroadcaster) strings.holdMayEnd],
-          );
-    return Semantics(
-      container: true,
-      liveRegion: true,
-      child: Container(
-        width: double.infinity,
-        color: scheme.tertiary,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          spacing: 12,
-          children: [
-            Icon(Icons.phone_paused, color: scheme.onTertiary),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.titleSmall?.copyWith(color: scheme.onTertiary),
-                  ),
-                  Text(
-                    hints.join('\n'),
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onTertiary),
-                  ),
-                ],
-              ),
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ColoredBox(
+      color: Colors.black54,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              Strings.of(context).videoFrozen,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Colors.white),
             ),
-          ],
+          ),
         ),
       ),
-    );
+    ),
+  );
+}
+
+/// 話しても相手に届かないことの知らせ。届くならnull。
+///
+/// 自分の通信が切れると、ほかのことは分からない。いちばん先に知らせる。
+NoticeBar? callNotice(BuildContext context, CallController call) {
+  final strings = Strings.of(context), scheme = Theme.of(context).colorScheme;
+  NoticeBar held(String title, List<String> hints) => NoticeBar(
+    icon: Icons.phone_paused,
+    title: title,
+    hint: hints.join('\n'),
+    background: scheme.tertiary,
+    foreground: scheme.onTertiary,
+  );
+  if (call.isCutOff) {
+    // サーバーには届くのに、通話だけが切れているときは、圏外とは書かない
+    return call.link.offline
+        ? NoticeBar.offline(title: strings.offline, hint: strings.offlineCallHint)
+        : NoticeBar.offline(icon: Icons.sync_problem, title: strings.offlineCallHint);
   }
+  if (call.isOnHold) return held(strings.onHold, [strings.onHoldHint]);
+  if (call.isPeerOnHold) {
+    // 配信する側がiPhoneだと、電話の間にアプリが止められ、しばらくすると配信が終わる
+    return held(strings.peerOnHold, [
+      strings.peerOnHoldHint,
+      if (!call.isBroadcaster) strings.holdMayEnd,
+    ]);
+  }
+  if (call.isPeerLost) {
+    return NoticeBar.offline(title: strings.peerOffline, hint: strings.peerOfflineHint);
+  }
+  return null;
 }
 
 /// 録画と字幕の保存の状態。残さない配信では何も出さない。
@@ -1072,8 +1151,7 @@ class _Controls extends StatelessWidget {
         children: [
           // 訳されない間は、話すと訳されるとは書かない。マイクを切っていることは、いつも知らせる
           if ((translation == TranslationStatus.on || mic == MicState.muted) &&
-              !call.isOnHold &&
-              !call.isPeerOnHold &&
+              callNotice(context, call) == null &&
               (!short || !call.pushToTalk || call.shouldSpeakAgain))
             MicStatus(mic: mic, heard: call.isHeard, again: call.shouldSpeakAgain),
           if (call.pushToTalk) _TalkButton(call: call),

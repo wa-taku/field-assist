@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Yɛamfa anyɛ asɛmmisa: “{heard}”",
   "handsFreePhotoMissed": "Yɛantumi antwa mfoni. Yɛsrɛ wo, san bisa.",
   "handsFreeTurnOn": "Sɔ maekrofon",
-  "handsFreeTurnOff": "Dum maekrofon"
+  "handsFreeTurnOff": "Dum maekrofon",
+  "offline": "Wonni intanɛt so",
+  "offlineHint": "Hwɛ wo telefon network anaa Wi-Fi. Ɛbɛsan aka bom ankasa.",
+  "offlineAskHint": "Yɛbɛkora w’asɛmmisa no na yɛde akɔ bere a wobɛsan aka bom.",
+  "offlineCallHint": "Wo nne ne wo video nnuru nea ɔka ho no nkyɛn seesei.",
+  "backOnline": "Woasan aka bom",
+  "peerOffline": "Nea ɔka ho no nni intanɛt so",
+  "peerOfflineHint": "Ɔnte wo nne. Yɛretwɛn sɛ ɔbɛsan aba.",
+  "videoFrozen": "Video no agyina",
+  "saidWhileOffline": "Nea wɔkae bere a na wonni intanɛt so",
+  "waitingForLink": "Yɛretwɛn sɛ ɛbɛka bom",
+  "dontSend": "Mfa nkɔ"
 }

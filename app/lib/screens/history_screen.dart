@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api_client.dart';
+import '../core/server_link.dart';
 import '../core/settings.dart';
 import '../l10n/delegates.dart';
 import '../l10n/strings.dart';
 import 'errors.dart';
 import 'history_detail_screen.dart';
+import 'link_frame.dart';
 import 'open_screen.dart';
 
 String dateTimeLabel(BuildContext context, DateTime time) {
@@ -26,9 +28,17 @@ class HistoryScreen extends StatefulWidget {
   State<HistoryScreen> createState() => _HistoryScreenState();
 }
 
-class _HistoryScreenState extends State<HistoryScreen> {
+class _HistoryScreenState extends State<HistoryScreen> with ReloadWhenOnline {
   List<HistoryItem>? _items;
   ApiException? _error;
+
+  @override
+  ServerLink get link => widget.settings.link;
+
+  @override
+  void reload() {
+    if (_error != null) _load();
+  }
 
   @override
   void initState() {

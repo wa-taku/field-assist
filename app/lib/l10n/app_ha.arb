@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ba a ɗauke shi a matsayin tambaya ba: “{heard}”",
   "handsFreePhotoMissed": "An kasa ɗaukar hoto. Don Allah ka sake tambaya.",
   "handsFreeTurnOn": "Kunna makirufo",
-  "handsFreeTurnOff": "Kashe makirufo"
+  "handsFreeTurnOff": "Kashe makirufo",
+  "offline": "Ba ka kan layi",
+  "offlineHint": "Duba siginar waya ko Wi-Fi. Haɗin zai dawo da kansa.",
+  "offlineAskHint": "Za a ajiye tambayarka a aika da ita idan haɗi ya dawo.",
+  "offlineCallHint": "Muryarka da bidiyonka ba sa isa ga ɗayan yanzu.",
+  "backOnline": "An sake haɗawa",
+  "peerOffline": "Ɗayan ba ya kan layi",
+  "peerOfflineHint": "Ba ya jin ka. Ana jiran dawowarsa.",
+  "videoFrozen": "Bidiyon ya tsaya",
+  "saidWhileOffline": "An faɗa lokacin da ba ka kan layi",
+  "waitingForLink": "Ana jiran haɗi",
+  "dontSend": "Kada a aika"
 }

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "لم يُعتبر سؤالًا: «{heard}»",
   "handsFreePhotoMissed": "تعذر التقاط صورة. يُرجى السؤال مرة أخرى.",
   "handsFreeTurnOn": "تشغيل الميكروفون",
-  "handsFreeTurnOff": "إيقاف الميكروفون"
+  "handsFreeTurnOff": "إيقاف الميكروفون",
+  "offline": "أنت غير متصل",
+  "offlineHint": "تحقق من إشارة الهاتف أو Wi-Fi. سيعود الاتصال تلقائيًا.",
+  "offlineAskHint": "سيُحفظ سؤالك ويُرسل تلقائيًا عند عودة الاتصال.",
+  "offlineCallHint": "صوتك وصورتك لا يصلان إلى الطرف الآخر الآن.",
+  "backOnline": "عاد الاتصال",
+  "peerOffline": "الطرف الآخر غير متصل",
+  "peerOfflineHint": "لا يمكنه سماعك. في انتظار عودته.",
+  "videoFrozen": "توقفت صورة الفيديو",
+  "saidWhileOffline": "قيل أثناء انقطاع اتصالك",
+  "waitingForLink": "في انتظار الاتصال",
+  "dontSend": "عدم الإرسال"
 }

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ikke opfattet som et spørgsmål: “{heard}”",
   "handsFreePhotoMissed": "Kunne ikke tage et foto. Spørg igen.",
   "handsFreeTurnOn": "Slå mikrofonen til",
-  "handsFreeTurnOff": "Slå mikrofonen fra"
+  "handsFreeTurnOff": "Slå mikrofonen fra",
+  "offline": "Du er offline",
+  "offlineHint": "Tjek mobilsignalet eller Wi-Fi. Appen forbinder selv igen.",
+  "offlineAskHint": "Dit spørgsmål gemmes og sendes, når du er online igen.",
+  "offlineCallHint": "Din stemme og video når ikke frem til den anden lige nu.",
+  "backOnline": "Online igen",
+  "peerOffline": "Den anden person er offline",
+  "peerOfflineHint": "De kan ikke høre dig. Venter på, at de kommer tilbage.",
+  "videoFrozen": "Videoen står stille",
+  "saidWhileOffline": "Sagt, mens du var offline",
+  "waitingForLink": "Venter på forbindelse",
+  "dontSend": "Send ikke"
 }

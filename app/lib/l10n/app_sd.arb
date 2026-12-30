@@ -242,5 +242,16 @@
   "handsFreeIgnored": "سوال نه سمجهيو ويو: ”{heard}“",
   "handsFreePhotoMissed": "فوٽو نه نڪتو. مهرباني ڪري ٻيهر پڇو.",
   "handsFreeTurnOn": "مائيڪروفون چالو ڪريو",
-  "handsFreeTurnOff": "مائيڪروفون بند ڪريو"
+  "handsFreeTurnOff": "مائيڪروفون بند ڪريو",
+  "offline": "توهان آف لائين آهيو",
+  "offlineHint": "موبائل سگنل يا Wi-Fi جاچيو. ڪنيڪشن پاڻمرادو موٽي ايندو.",
+  "offlineAskHint": "توهان جو سوال رکيو ويندو ۽ ڪنيڪشن موٽڻ تي موڪليو ويندو.",
+  "offlineCallHint": "توهان جو آواز ۽ وڊيو هن وقت ٻئي ماڻهو تائين نه پهچي رهيا آهن.",
+  "backOnline": "ٻيهر آن لائين",
+  "peerOffline": "ٻيو ماڻهو آف لائين آهي",
+  "peerOfflineHint": "هو توهان کي ٻڌي نٿو سگهي. سندس موٽڻ جو انتظار آهي.",
+  "videoFrozen": "وڊيو بيهي وئي آهي",
+  "saidWhileOffline": "توهان جي آف لائين هئڻ دوران چيو ويو",
+  "waitingForLink": "ڪنيڪشن جو انتظار آهي",
+  "dontSend": "نه موڪليو"
 }

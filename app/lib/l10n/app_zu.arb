@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Akuthathwanga njengombuzo: “{heard}”",
   "handsFreePhotoMissed": "Yehlulekile ukuthatha isithombe. Sicela ubuze futhi.",
   "handsFreeTurnOn": "Vula imakrofoni",
-  "handsFreeTurnOff": "Vala imakrofoni"
+  "handsFreeTurnOff": "Vala imakrofoni",
+  "offline": "Awuxhunyiwe",
+  "offlineHint": "Hlola isiginali yeselula noma i-Wi-Fi. Uxhumo luzozibuyela ngokwalo.",
+  "offlineAskHint": "Umbuzo wakho uyagcinwa bese uthunyelwa lapho uxhumo selubuyile.",
+  "offlineCallHint": "Izwi nevidiyo yakho akufinyeleli komunye umuntu manje.",
+  "backOnline": "Uxhumekile futhi",
+  "peerOffline": "Omunye umuntu akaxhunyiwe",
+  "peerOfflineHint": "Akakuzwa. Kulindwe ukuthi abuye.",
+  "videoFrozen": "Ividiyo imile",
+  "saidWhileOffline": "Kushiwo ngenkathi ungaxhunyiwe",
+  "waitingForLink": "Kulindwe uxhumo",
+  "dontSend": "Ungathumeli"
 }

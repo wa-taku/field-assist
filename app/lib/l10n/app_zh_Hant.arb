@@ -242,5 +242,16 @@
   "handsFreeIgnored": "判斷這不是提問：「{heard}」",
   "handsFreePhotoMissed": "無法拍照。請再問一次。",
   "handsFreeTurnOn": "開啟麥克風",
-  "handsFreeTurnOff": "關閉麥克風"
+  "handsFreeTurnOff": "關閉麥克風",
+  "offline": "您已離線",
+  "offlineHint": "請確認行動網路訊號或 Wi-Fi。恢復後會自動重新連線。",
+  "offlineAskHint": "問題會先保留，恢復連線後自動傳送。",
+  "offlineCallHint": "您現在的聲音和畫面傳不到對方。",
+  "backOnline": "已恢復連線",
+  "peerOffline": "對方已離線",
+  "peerOfflineHint": "對方聽不到您的聲音。正在等待對方恢復。",
+  "videoFrozen": "畫面已停止",
+  "saidWhileOffline": "離線期間的發言",
+  "waitingForLink": "正在等待連線",
+  "dontSend": "不傳送"
 }

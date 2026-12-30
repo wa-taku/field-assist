@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Tidak dianggap sebagai pertanyaan: “{heard}”",
   "handsFreePhotoMissed": "Foto tidak bisa diambil. Silakan tanya lagi.",
   "handsFreeTurnOn": "Nyalakan mikrofon",
-  "handsFreeTurnOff": "Matikan mikrofon"
+  "handsFreeTurnOff": "Matikan mikrofon",
+  "offline": "Anda sedang offline",
+  "offlineHint": "Periksa sinyal seluler atau Wi-Fi. Koneksi akan pulih sendiri.",
+  "offlineAskHint": "Pertanyaan disimpan dan dikirim saat koneksi pulih.",
+  "offlineCallHint": "Suara dan video Anda sedang tidak sampai ke lawan bicara.",
+  "backOnline": "Kembali online",
+  "peerOffline": "Lawan bicara sedang offline",
+  "peerOfflineHint": "Ia tidak bisa mendengar Anda. Menunggu ia kembali.",
+  "videoFrozen": "Video terhenti",
+  "saidWhileOffline": "Diucapkan saat Anda offline",
+  "waitingForLink": "Menunggu koneksi",
+  "dontSend": "Jangan kirim"
 }

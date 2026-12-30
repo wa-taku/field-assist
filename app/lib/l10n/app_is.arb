@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ekki túlkað sem spurning: „{heard}“",
   "handsFreePhotoMissed": "Ekki tókst að taka mynd. Spurðu aftur.",
   "handsFreeTurnOn": "Kveikja á hljóðnema",
-  "handsFreeTurnOff": "Slökkva á hljóðnema"
+  "handsFreeTurnOff": "Slökkva á hljóðnema",
+  "offline": "Þú ert án nettengingar",
+  "offlineHint": "Athugaðu farsímasambandið eða Wi-Fi. Tengingin kemur sjálfkrafa aftur.",
+  "offlineAskHint": "Spurningin er geymd og send þegar tengingin kemur aftur.",
+  "offlineCallHint": "Röddin þín og myndin berast ekki til hins aðilans núna.",
+  "backOnline": "Tenging komin aftur",
+  "peerOffline": "Hinn aðilinn er án nettengingar",
+  "peerOfflineHint": "Hann heyrir ekki í þér. Beðið eftir að hann komi aftur.",
+  "videoFrozen": "Myndbandið er stopp",
+  "saidWhileOffline": "Sagt á meðan þú varst án tengingar",
+  "waitingForLink": "Beðið eftir tengingu",
+  "dontSend": "Ekki senda"
 }

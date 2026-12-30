@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Soru olarak algılanmadı: “{heard}”",
   "handsFreePhotoMissed": "Fotoğraf çekilemedi. Lütfen yeniden sorun.",
   "handsFreeTurnOn": "Mikrofonu aç",
-  "handsFreeTurnOff": "Mikrofonu kapat"
+  "handsFreeTurnOff": "Mikrofonu kapat",
+  "offline": "Çevrimdışısınız",
+  "offlineHint": "Mobil sinyali veya Wi-Fi’yi kontrol edin. Bağlantı kendiliğinden geri gelir.",
+  "offlineAskHint": "Sorunuz saklanır ve bağlantı gelince gönderilir.",
+  "offlineCallHint": "Sesiniz ve görüntünüz şu anda karşı tarafa ulaşmıyor.",
+  "backOnline": "Yeniden çevrimiçi",
+  "peerOffline": "Karşı taraf çevrimdışı",
+  "peerOfflineHint": "Sizi duyamıyor. Dönmesi bekleniyor.",
+  "videoFrozen": "Görüntü dondu",
+  "saidWhileOffline": "Siz çevrimdışıyken söylendi",
+  "waitingForLink": "Bağlantı bekleniyor",
+  "dontSend": "Gönderme"
 }

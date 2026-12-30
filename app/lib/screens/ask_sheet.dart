@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/still.dart';
 import '../core/api_client.dart';
+import '../core/server_link.dart';
 import '../l10n/strings.dart';
 import 'answer_card.dart';
 import 'answer_reader.dart';
 import 'ask_voice.dart';
+import 'notice_bar.dart';
 import 'read_aloud_button.dart';
 import 'theme.dart';
 
@@ -21,12 +23,16 @@ const _coarse = 960;
 class AskSheet extends StatefulWidget {
   const AskSheet({
     super.key,
+    required this.link,
     required this.capture,
     required this.ask,
     required this.language,
     this.alone = false,
     this.voice,
   });
+
+  /// 圏外の間は、質問を預かり、つながったら送る。
+  final ServerLink link;
 
   /// 質問する1枚を取り込む。nullなら取りやめで、いまの1枚を残す。
   final Future<ui.Image?> Function() capture;
@@ -61,6 +67,9 @@ class _AskSheetState extends State<AskSheet> {
   String _answer = '';
   String? _error;
   bool _busy = false;
+
+  /// 質問を預かって、つながるのを待っている。
+  bool _waiting = false;
   StreamSubscription<AnswerPart>? _answers;
 
   /// 声で質問している途中。
@@ -126,7 +135,7 @@ class _AskSheetState extends State<AskSheet> {
     _reader?.stop();
     if (!_busy) return;
     setState(() {
-      _busy = false;
+      _busy = _waiting = false;
       _asked = _answer = '';
     });
   }
@@ -159,8 +168,8 @@ class _AskSheetState extends State<AskSheet> {
     }
     if (!mounted) return;
     setState(() => _sent = image);
-    _answers = widget
-        .ask(image, text)
+    _answers = widget.link
+        .keep(() => widget.ask(image, text), onWait: _onWait)
         .listen(
           (part) {
             if (part.sound case final sound?) {
@@ -175,12 +184,20 @@ class _AskSheetState extends State<AskSheet> {
         );
   }
 
+  void _onWait(bool waiting) => setState(() {
+    _waiting = waiting;
+    if (!waiting) return;
+    // 途中まで届いた答えは、つながった後に、初めから届き直す
+    _answer = '';
+    _reader?.clear();
+  });
+
   void _fail(Object error) {
     if (!mounted) return;
     final strings = Strings.of(context);
     _reader?.stop();
     setState(() {
-      _busy = false;
+      _busy = _waiting = false;
       _error = askErrorMessage(strings, error, alone: widget.alone);
     });
   }
@@ -192,6 +209,14 @@ class _AskSheetState extends State<AskSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         children: [
+          // 通話中は、この画面が通話の知らせを隠している
+          if (!widget.alone)
+            ListenableBuilder(
+              listenable: widget.link,
+              builder: (context, _) => widget.link.offline
+                  ? NoticeBar.offline(title: strings.offline, hint: strings.offlineAskHint)
+                  : const SizedBox.shrink(),
+            ),
           Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
             child: Row(
@@ -314,6 +339,7 @@ class _AskSheetState extends State<AskSheet> {
             busy: _busy,
             error: _error,
             reader: _reader,
+            onDrop: _waiting ? _stopAnswer : null,
           ),
           const SizedBox(height: 16),
         ],

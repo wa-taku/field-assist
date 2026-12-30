@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:remote_assist/call/call_controller.dart';
 import 'package:remote_assist/core/api_client.dart';
+import 'package:remote_assist/core/server_link.dart';
 import 'package:remote_assist/devices/devices.dart';
 
 void main() {
@@ -16,12 +17,14 @@ void main() {
   CallController calling(MockClient client, {String? broadcastId, _Microphone? microphone}) =>
       CallController(
         api: ApiClient(baseUrl: 'http://localhost', client: client),
+        link: ServerLink(() async => true),
         me: 'me',
         language: 'ja',
         devices: CallDevices(
           camera: _Camera(),
           microphone: microphone ?? _Microphone(),
           speaker: _Speaker(),
+          alerts: _Alerts(),
         ),
         pushToTalk: false,
         holdMicWhilePlaying: true,
@@ -122,4 +125,12 @@ class _Speaker extends Fake implements AudioOutput {
 
   @override
   Future<void> dispose() async {}
+}
+
+class _Alerts implements Alerts {
+  @override
+  void lost() {}
+
+  @override
+  void back() {}
 }

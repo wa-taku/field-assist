@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/api_client.dart';
 import '../core/languages.dart';
+import '../core/server_link.dart';
 import '../core/settings.dart';
 import '../l10n/strings.dart';
 import 'call_screen.dart';
 import 'errors.dart';
+import 'link_frame.dart';
 import 'open_screen.dart';
 import 'theme.dart';
 
@@ -21,13 +23,21 @@ class BroadcastListScreen extends StatefulWidget {
   State<BroadcastListScreen> createState() => _BroadcastListScreenState();
 }
 
-class _BroadcastListScreenState extends State<BroadcastListScreen> {
+class _BroadcastListScreenState extends State<BroadcastListScreen> with ReloadWhenOnline {
   static const _interval = Duration(seconds: 3);
 
   List<Broadcast>? _items;
   ApiException? _error;
   Timer? _timer;
   bool _inCall = false;
+
+  @override
+  ServerLink get link => widget.settings.link;
+
+  @override
+  void reload() {
+    if (!_inCall) unawaited(_load());
+  }
 
   @override
   void initState() {
@@ -54,6 +64,7 @@ class _BroadcastListScreenState extends State<BroadcastListScreen> {
       if (!mounted) return;
       setState(() => _error = error);
     }
+    _timer?.cancel();
     if (!_inCall) _timer = Timer(_interval, _load);
   }
 
@@ -92,6 +103,7 @@ class _BroadcastListScreenState extends State<BroadcastListScreen> {
                                   itemBuilder: (_, i) => _Item(
                                     broadcast: items[i],
                                     language: widget.settings.language,
+                                    offline: link.offline,
                                     onOpen: () => _open(items[i]),
                                   ),
                                 ),
@@ -127,12 +139,20 @@ class _Empty extends StatelessWidget {
 }
 
 class _Item extends StatelessWidget {
-  const _Item({required this.broadcast, required this.language, required this.onOpen});
+  const _Item({
+    required this.broadcast,
+    required this.language,
+    required this.offline,
+    required this.onOpen,
+  });
 
   final Broadcast broadcast;
 
   /// 自分の話す言語。
   final String language;
+
+  /// 圏外なので、いまは入れない。つながると、一覧も新しくなる。
+  final bool offline;
   final VoidCallback onOpen;
 
   @override
@@ -147,7 +167,7 @@ class _Item extends StatelessWidget {
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
-        enabled: open,
+        enabled: open && !offline,
         onTap: onOpen,
         contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         title: Text(
@@ -179,7 +199,7 @@ class _Item extends StatelessWidget {
               ? strings.translationFull
               : strings.busy,
           style: theme.textTheme.labelLarge?.copyWith(
-            color: open ? liveColorOn(theme.brightness) : theme.disabledColor,
+            color: open && !offline ? liveColorOn(theme.brightness) : theme.disabledColor,
             fontWeight: FontWeight.w700,
           ),
         ),

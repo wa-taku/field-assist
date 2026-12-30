@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Não foi considerado uma pergunta: “{heard}”",
   "handsFreePhotoMissed": "Não foi possível tirar a foto. Pergunte de novo.",
   "handsFreeTurnOn": "Ligar o microfone",
-  "handsFreeTurnOff": "Desligar o microfone"
+  "handsFreeTurnOff": "Desligar o microfone",
+  "offline": "Você está offline",
+  "offlineHint": "Verifique o sinal do celular ou o Wi-Fi. A conexão volta sozinha.",
+  "offlineAskHint": "Sua pergunta é guardada e enviada quando a conexão voltar.",
+  "offlineCallHint": "Sua voz e seu vídeo não estão chegando à outra pessoa.",
+  "backOnline": "Conexão restabelecida",
+  "peerOffline": "A outra pessoa está offline",
+  "peerOfflineHint": "Ela não consegue ouvir você. Aguardando que ela volte.",
+  "videoFrozen": "O vídeo está parado",
+  "saidWhileOffline": "Dito enquanto você estava offline",
+  "waitingForLink": "Aguardando conexão",
+  "dontSend": "Não enviar"
 }

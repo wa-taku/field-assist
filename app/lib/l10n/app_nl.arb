@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Niet gezien als vraag: “{heard}”",
   "handsFreePhotoMissed": "Kon geen foto maken. Stel de vraag opnieuw.",
   "handsFreeTurnOn": "Microfoon aanzetten",
-  "handsFreeTurnOff": "Microfoon uitzetten"
+  "handsFreeTurnOff": "Microfoon uitzetten",
+  "offline": "U bent offline",
+  "offlineHint": "Controleer uw mobiele bereik of wifi. De verbinding herstelt vanzelf.",
+  "offlineAskHint": "Uw vraag wordt bewaard en verstuurd zodra u weer online bent.",
+  "offlineCallHint": "Uw stem en beeld komen nu niet aan bij de ander.",
+  "backOnline": "Weer online",
+  "peerOffline": "De ander is offline",
+  "peerOfflineHint": "De ander hoort u niet. Wachten tot die terug is.",
+  "videoFrozen": "Het beeld staat stil",
+  "saidWhileOffline": "Gezegd terwijl u offline was",
+  "waitingForLink": "Wachten op verbinding",
+  "dontSend": "Niet versturen"
 }

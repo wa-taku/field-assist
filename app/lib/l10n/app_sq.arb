@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Nuk u mor si pyetje: “{heard}”",
   "handsFreePhotoMissed": "Fotoja nuk u bë dot. Ju lutemi pyesni përsëri.",
   "handsFreeTurnOn": "Ndiz mikrofonin",
-  "handsFreeTurnOff": "Fik mikrofonin"
+  "handsFreeTurnOff": "Fik mikrofonin",
+  "offline": "Jeni jashtë linje",
+  "offlineHint": "Kontrolloni sinjalin celular ose Wi-Fi-n. Lidhja kthehet vetë.",
+  "offlineAskHint": "Pyetja ruhet dhe dërgohet kur të kthehet lidhja.",
+  "offlineCallHint": "Zëri dhe videoja juaj nuk po arrijnë te personi tjetër tani.",
+  "backOnline": "Lidhja u rikthye",
+  "peerOffline": "Personi tjetër është jashtë linje",
+  "peerOfflineHint": "Nuk ju dëgjon. Po pritet të kthehet.",
+  "videoFrozen": "Videoja ka ngecur",
+  "saidWhileOffline": "Thënë kur ishit jashtë linje",
+  "waitingForLink": "Po pritet lidhja",
+  "dontSend": "Mos e dërgo"
 }

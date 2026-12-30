@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Hindi itinuring na tanong: “{heard}”",
   "handsFreePhotoMissed": "Hindi nakakuha ng litrato. Magtanong ulit.",
   "handsFreeTurnOn": "Buksan ang mikropono",
-  "handsFreeTurnOff": "Patayin ang mikropono"
+  "handsFreeTurnOff": "Patayin ang mikropono",
+  "offline": "Offline ka",
+  "offlineHint": "Tingnan ang signal ng mobile o Wi-Fi. Kusang babalik ang koneksiyon.",
+  "offlineAskHint": "Itatabi ang tanong mo at ipapadala kapag may koneksiyon na ulit.",
+  "offlineCallHint": "Hindi umaabot sa kausap mo ang boses at video mo ngayon.",
+  "backOnline": "May koneksiyon na ulit",
+  "peerOffline": "Offline ang kausap mo",
+  "peerOfflineHint": "Hindi ka niya naririnig. Hinihintay siyang bumalik.",
+  "videoFrozen": "Huminto ang video",
+  "saidWhileOffline": "Sinabi habang offline ka",
+  "waitingForLink": "Naghihintay ng koneksiyon",
+  "dontSend": "Huwag ipadala"
 }

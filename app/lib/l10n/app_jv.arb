@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ora dianggep pitakonan: “{heard}”",
   "handsFreePhotoMissed": "Ora bisa njupuk foto. Mangga takon maneh.",
   "handsFreeTurnOn": "Uripake mikropon",
-  "handsFreeTurnOff": "Pateni mikropon"
+  "handsFreeTurnOff": "Pateni mikropon",
+  "offline": "Panjenengan lagi offline",
+  "offlineHint": "Priksa sinyal seluler utawa Wi-Fi. Sambungan bakal bali dhewe.",
+  "offlineAskHint": "Pitakonan disimpen lan dikirim yen wis nyambung maneh.",
+  "offlineCallHint": "Swara lan video panjenengan saiki ora tekan wong liyane.",
+  "backOnline": "Wis nyambung maneh",
+  "peerOffline": "Wong liyane lagi offline",
+  "peerOfflineHint": "Dheweke ora krungu panjenengan. Ngenteni dheweke bali.",
+  "videoFrozen": "Videone mandheg",
+  "saidWhileOffline": "Diomongake nalika panjenengan offline",
+  "waitingForLink": "Ngenteni sambungan",
+  "dontSend": "Aja dikirim"
 }

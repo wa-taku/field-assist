@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Асуулт биш гэж үзлээ: “{heard}”",
   "handsFreePhotoMissed": "Зураг авч чадсангүй. Дахин асууна уу.",
   "handsFreeTurnOn": "Микрофоныг асаах",
-  "handsFreeTurnOff": "Микрофоныг унтраах"
+  "handsFreeTurnOff": "Микрофоныг унтраах",
+  "offline": "Та офлайн байна",
+  "offlineHint": "Гар утасны сүлжээ эсвэл Wi-Fi-г шалгана уу. Холболт өөрөө сэргэнэ.",
+  "offlineAskHint": "Асуултыг хадгалж, холболт сэргэхэд илгээнэ.",
+  "offlineCallHint": "Таны дуу, дүрс одоо нөгөө хүнд хүрэхгүй байна.",
+  "backOnline": "Холболт сэргэлээ",
+  "peerOffline": "Нөгөө хүн офлайн байна",
+  "peerOfflineHint": "Тэр таныг сонсохгүй байна. Эргэж ирэхийг хүлээж байна.",
+  "videoFrozen": "Дүрс зогссон",
+  "saidWhileOffline": "Таныг офлайн байхад хэлсэн үг",
+  "waitingForLink": "Холболт хүлээж байна",
+  "dontSend": "Илгээхгүй"
 }

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "No s’ha considerat una pregunta: «{heard}»",
   "handsFreePhotoMissed": "No s’ha pogut fer la foto. Torneu a preguntar.",
   "handsFreeTurnOn": "Activa el micròfon",
-  "handsFreeTurnOff": "Apaga el micròfon"
+  "handsFreeTurnOff": "Apaga el micròfon",
+  "offline": "Esteu sense connexió",
+  "offlineHint": "Comproveu el senyal mòbil o el Wi-Fi. La connexió torna sola.",
+  "offlineAskHint": "La pregunta es guarda i s’envia quan torni la connexió.",
+  "offlineCallHint": "Ara la vostra veu i el vídeo no arriben a l’altra persona.",
+  "backOnline": "Connexió recuperada",
+  "peerOffline": "L’altra persona està sense connexió",
+  "peerOfflineHint": "No us sent. S’espera que torni.",
+  "videoFrozen": "El vídeo s’ha aturat",
+  "saidWhileOffline": "Dit mentre estàveu sense connexió",
+  "waitingForLink": "S’espera la connexió",
+  "dontSend": "No l’enviïs"
 }

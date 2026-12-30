@@ -47,6 +47,7 @@ class CaptionPanel extends StatelessWidget {
             child: CaptionTile(
               caption: caption,
               mine: mine,
+              late: call.captions.isLate(caption),
               compact: constraints.maxHeight < 200,
               speakerName: !mine && others.length > 1 ? call.nameOf(caption.speaker) : null,
             ),
@@ -62,12 +63,16 @@ class CaptionTile extends StatelessWidget {
     super.key,
     required this.caption,
     required this.mine,
+    this.late = false,
     this.compact = false,
     this.speakerName,
   });
 
   final Caption caption;
   final bool mine;
+
+  /// 自分の通信が切れていた間の発言。
+  final bool late;
 
   /// 場所が狭いとき。下から見えるので、自分が読む文を最後に置き、読まない言語の文は1行にする。
   final bool compact;
@@ -147,9 +152,12 @@ class CaptionTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
-          if (mine || speakerName != null)
+          if (mine || speakerName != null || late)
             Text(
-              mine ? strings.you : speakerName!,
+              [
+                if (mine) strings.you else ?speakerName,
+                if (late) strings.saidWhileOffline,
+              ].join(' · '),
               style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           if (compact) ...[

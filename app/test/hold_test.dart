@@ -5,6 +5,7 @@ import 'package:livekit_client/livekit_client.dart' show LocalVideoTrack;
 import 'package:material_ui/material_ui.dart';
 import 'package:remote_assist/call/call_controller.dart';
 import 'package:remote_assist/core/api_client.dart';
+import 'package:remote_assist/core/server_link.dart';
 import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/devices/hold.dart';
 import 'package:remote_assist/l10n/strings.dart';
@@ -43,9 +44,15 @@ void main() {
 
   CallController call({String? broadcastId}) => CallController(
     api: ApiClient(baseUrl: 'http://localhost'),
+    link: ServerLink(() async => true),
     me: 'me',
     language: 'ja',
-    devices: CallDevices(camera: _NoDevice(), microphone: _NoDevice(), speaker: _NoSpeaker()),
+    devices: CallDevices(
+      camera: _NoDevice(),
+      microphone: _NoDevice(),
+      speaker: _NoSpeaker(),
+      alerts: _Alerts(),
+    ),
     pushToTalk: false,
     holdMicWhilePlaying: true,
     broadcastId: broadcastId,
@@ -61,7 +68,7 @@ void main() {
         home: Scaffold(
           body: ListenableBuilder(
             listenable: worker,
-            builder: (_, _) => worker.isOnHold ? HoldNotice(call: worker) : const Text('通話中'),
+            builder: (context, _) => callNotice(context, worker) ?? const Text('通話中'),
           ),
         ),
       ),
@@ -78,23 +85,6 @@ void main() {
     expect(find.text('通話中'), findsOneWidget);
     // 知らせ続けるタイマーが残っていると、ここで失敗する
     worker.dispose();
-  });
-
-  testWidgets('相手が保留中のとき、見る側にだけ、配信が終わるかもしれないと伝える', (tester) async {
-    for (final (broadcastId, warns) in [('b1', true), (null, false)]) {
-      final controller = call(broadcastId: broadcastId);
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('ja'),
-          localizationsDelegates: Strings.localizationsDelegates,
-          supportedLocales: Strings.supportedLocales,
-          home: Scaffold(body: HoldNotice(call: controller)),
-        ),
-      );
-      expect(find.text('相手は保留中です'), findsOneWidget);
-      expect(find.textContaining('長引くと'), warns ? findsOneWidget : findsNothing);
-      controller.dispose();
-    }
   });
 }
 
@@ -127,4 +117,12 @@ class _NoSpeaker implements AudioOutput {
 
   @override
   Future<void> dispose() async {}
+}
+
+class _Alerts implements Alerts {
+  @override
+  void lost() {}
+
+  @override
+  void back() {}
 }

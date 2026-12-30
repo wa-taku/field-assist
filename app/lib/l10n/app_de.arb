@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Nicht als Frage gewertet: „{heard}“",
   "handsFreePhotoMissed": "Das Foto konnte nicht aufgenommen werden. Bitte fragen Sie noch einmal.",
   "handsFreeTurnOn": "Mikrofon einschalten",
-  "handsFreeTurnOff": "Mikrofon ausschalten"
+  "handsFreeTurnOff": "Mikrofon ausschalten",
+  "offline": "Sie sind offline",
+  "offlineHint": "Prüfen Sie Mobilfunk oder WLAN. Die App verbindet sich von selbst wieder.",
+  "offlineAskHint": "Ihre Frage wird aufbewahrt und gesendet, sobald Sie wieder online sind.",
+  "offlineCallHint": "Ihre Stimme und Ihr Bild kommen gerade nicht bei der anderen Person an.",
+  "backOnline": "Wieder online",
+  "peerOffline": "Die andere Person ist offline",
+  "peerOfflineHint": "Sie hört Sie nicht. Warten, bis sie zurück ist.",
+  "videoFrozen": "Das Video steht still",
+  "saidWhileOffline": "Gesagt, während Sie offline waren",
+  "waitingForLink": "Warten auf Verbindung",
+  "dontSend": "Nicht senden"
 }

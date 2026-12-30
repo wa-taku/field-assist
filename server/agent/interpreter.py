@@ -25,6 +25,7 @@ log = logging.getLogger("interpreter")
 RETRY_SECONDS = (2, 5, 10, 30)
 MISSED_CHECK_SECONDS = 1
 OVERLAP_MARGIN = 0.5
+RECENT_CAPTION_SECONDS = 90  # 切れていた人に送り直す字幕。サーバーが席を空けるまでの60秒より長くする
 VOICE_TOPIC = "voice"  # 翻訳音声の再生の開始と終了を知らせる
 
 
@@ -83,6 +84,8 @@ class Interpreter:
         self._tasks: set[asyncio.Task] = set()
         self._session_count = 0
         self._closing = False
+        self._arrived: dict[str, float] = {}  # 参加者が、最初に入った時刻
+        self._recent: dict[str, tuple[float, captions.Caption]] = {}  # 最近の字幕と、話し始めの時刻
 
     # ---- 外から呼ぶもの ----
 
@@ -94,6 +97,7 @@ class Interpreter:
                       "participant_attributes_changed", "reconnected"):
             self._room.on(event, lambda *_: self._changed.set())
         self._room.local_participant.register_rpc_method("set_translation", self._set_translation)
+        self._room.local_participant.register_rpc_method("missed_captions", self._send_missed)
         self._changed.set()
         self._spawn(self._run())
         self._spawn(keep_subscribed(self._room, _is_microphone))
@@ -186,8 +190,34 @@ class Interpreter:
         self._changed.set()
         return data.payload
 
+    async def _send_missed(self, data: rtc.RpcInvocationData) -> str:
+        """通信が切れていた人が戻ったときに、その間の字幕を送り直す。声は送らない。
+
+        自分が入る前の会話は、渡さない。
+        """
+        me = data.caller_identity
+        language = next((p.language for p in self._people() if p.identity == me), None)
+        arrived = self._arrived.get(me)
+        if language is None or arrived is None:
+            return "0"
+        missed = [c for at, c in self._latest() if at >= arrived and me != c.speaker
+                  and c.language == language and (c.translation or c.missed)]
+        for caption in missed:
+            await self._room.local_participant.publish_data(
+                captions.encode(caption), reliable=True, topic=captions.MISSED_TOPIC,
+                destination_identities=[me])
+        return str(len(missed))
+
+    def _latest(self) -> list[tuple[float, captions.Caption]]:
+        """最近の字幕を、話した順に返す。古いものは忘れる。"""
+        oldest = asyncio.get_running_loop().time() - RECENT_CAPTION_SECONDS
+        self._recent = {i: r for i, r in self._recent.items() if r[0] >= oldest}
+        return list(self._recent.values())
+
     async def _reconcile(self) -> None:
         people = self._people()
+        for person in people:
+            self._arrived.setdefault(person.identity, asyncio.get_running_loop().time())
         # 切ったことを知らない人が入ったら、訳のない通話にならないように戻す
         if any(p.identity not in self._off_for for p in people):
             self._enabled = True
@@ -315,6 +345,9 @@ class Interpreter:
     def _send_caption(self, caption: captions.Caption) -> None:
         if self._archive:
             self._archive.add(caption)
+        self._latest()
+        at, _ = self._recent.get(caption.id, (asyncio.get_running_loop().time(), None))
+        self._recent[caption.id] = (at, caption)
         self._send(captions.TOPIC, captions.encode(caption))
 
     def _send_voice(self, pair: Pair, playing: bool) -> None:

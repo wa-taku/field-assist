@@ -2,12 +2,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/caption.dart';
 import '../core/api_client.dart';
+import '../core/server_link.dart';
 import '../core/settings.dart';
 import '../l10n/delegates.dart';
 import '../l10n/strings.dart';
 import 'caption_panel.dart';
 import 'errors.dart';
 import 'history_screen.dart';
+import 'link_frame.dart';
 import 'recording_player.dart';
 import 'report_card.dart';
 import 'retention.dart';
@@ -23,10 +25,18 @@ class HistoryDetailScreen extends StatefulWidget {
   State<HistoryDetailScreen> createState() => _HistoryDetailScreenState();
 }
 
-class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
+class _HistoryDetailScreenState extends State<HistoryDetailScreen> with ReloadWhenOnline {
   late final ApiClient _api = widget.settings.api;
   HistoryDetail? _detail;
   ApiException? _error;
+
+  @override
+  ServerLink get link => widget.settings.link;
+
+  @override
+  void reload() {
+    if (_error != null) _load();
+  }
 
   @override
   void initState() {
@@ -37,7 +47,11 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
   Future<void> _load() async {
     try {
       final detail = await _api.historyDetail(widget.id);
-      if (mounted) setState(() => _detail = detail);
+      if (!mounted) return;
+      setState(() {
+        _detail = detail;
+        _error = null;
+      });
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error);
     }

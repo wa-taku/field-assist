@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:remote_assist/call/call_controller.dart';
 import 'package:remote_assist/core/api_client.dart';
+import 'package:remote_assist/core/server_link.dart';
 import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/devices/phone.dart';
 
@@ -18,9 +19,15 @@ void main() {
     camera = _Camera();
     call = CallController(
       api: ApiClient(baseUrl: 'http://localhost'),
+      link: ServerLink(() async => true),
       me: 'me',
       language: 'ja',
-      devices: CallDevices(camera: camera, microphone: _Microphone(), speaker: _Speaker()),
+      devices: CallDevices(
+        camera: camera,
+        microphone: _Microphone(),
+        speaker: _Speaker(),
+        alerts: _Alerts(),
+      ),
       pushToTalk: false,
       holdMicWhilePlaying: true,
     );
@@ -188,4 +195,12 @@ class _Speaker implements AudioOutput {
 
   @override
   Future<void> dispose() async {}
+}
+
+class _Alerts implements Alerts {
+  @override
+  void lost() {}
+
+  @override
+  void back() {}
 }

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Ntibyafashwe nk’ikibazo: “{heard}”",
   "handsFreePhotoMissed": "Gufata ifoto byanze. Ongera ubaze.",
   "handsFreeTurnOn": "Fungura mikoro",
-  "handsFreeTurnOff": "Funga mikoro"
+  "handsFreeTurnOff": "Funga mikoro",
+  "offline": "Nta murandasi ufite",
+  "offlineHint": "Reba umuyoboro wa telefoni cyangwa Wi-Fi. Bizasubiraho ubwabyo.",
+  "offlineAskHint": "Ikibazo cyawe kirabikwa, kikoherezwa murandasi igarutse.",
+  "offlineCallHint": "Ijwi na videwo byawe ntibigera kuri mugenzi wawe ubu.",
+  "backOnline": "Murandasi yagarutse",
+  "peerOffline": "Mugenzi wawe nta murandasi afite",
+  "peerOfflineHint": "Ntakumva. Turategereje ko agaruka.",
+  "videoFrozen": "Videwo yahagaze",
+  "saidWhileOffline": "Byavuzwe igihe nta murandasi wari ufite",
+  "waitingForLink": "Hategerejwe murandasi",
+  "dontSend": "Ntiwohereze"
 }

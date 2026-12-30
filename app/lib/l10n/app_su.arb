@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Teu dianggap patarosan: “{heard}”",
   "handsFreePhotoMissed": "Teu bisa nyandak poto. Mangga naros deui.",
   "handsFreeTurnOn": "Hurungkeun mikropon",
-  "handsFreeTurnOff": "Pareuman mikropon"
+  "handsFreeTurnOff": "Pareuman mikropon",
+  "offline": "Anjeun keur offline",
+  "offlineHint": "Pariksa sinyal sélulér atawa Wi-Fi. Sambungan bakal balik sorangan.",
+  "offlineAskHint": "Patarosan disimpen sarta dikirim upami tos nyambung deui.",
+  "offlineCallHint": "Sora sareng vidéo anjeun ayeuna teu nepi ka jalma séjén.",
+  "backOnline": "Tos nyambung deui",
+  "peerOffline": "Jalma séjén keur offline",
+  "peerOfflineHint": "Anjeunna teu ngadangu. Ngantosan anjeunna balik.",
+  "videoFrozen": "Vidéona eureun",
+  "saidWhileOffline": "Diucapkeun nalika anjeun offline",
+  "waitingForLink": "Ngantosan sambungan",
+  "dontSend": "Ulah dikirim"
 }

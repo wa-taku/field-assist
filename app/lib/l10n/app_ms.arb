@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Tidak dianggap sebagai soalan: “{heard}”",
   "handsFreePhotoMissed": "Tidak dapat mengambil foto. Sila tanya semula.",
   "handsFreeTurnOn": "Hidupkan mikrofon",
-  "handsFreeTurnOff": "Matikan mikrofon"
+  "handsFreeTurnOff": "Matikan mikrofon",
+  "offline": "Anda di luar talian",
+  "offlineHint": "Semak isyarat mudah alih atau Wi-Fi. Sambungan akan pulih sendiri.",
+  "offlineAskHint": "Soalan anda disimpan dan dihantar apabila sambungan pulih.",
+  "offlineCallHint": "Suara dan video anda tidak sampai kepada pihak satu lagi sekarang.",
+  "backOnline": "Sambungan pulih",
+  "peerOffline": "Pihak satu lagi di luar talian",
+  "peerOfflineHint": "Dia tidak dapat mendengar anda. Menunggu dia kembali.",
+  "videoFrozen": "Video terhenti",
+  "saidWhileOffline": "Dituturkan semasa anda di luar talian",
+  "waitingForLink": "Menunggu sambungan",
+  "dontSend": "Jangan hantar"
 }

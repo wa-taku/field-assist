@@ -7,12 +7,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:remote_assist/call/audio_policy.dart';
 import 'package:remote_assist/call/call_controller.dart';
 import 'package:remote_assist/call/caption.dart';
-import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/core/languages.dart';
+import 'package:remote_assist/core/server_link.dart';
+import 'package:remote_assist/devices/devices.dart';
 import 'package:remote_assist/l10n/delegates.dart';
 import 'package:remote_assist/l10n/strings.dart';
 import 'package:remote_assist/screens/call_screen.dart';
 import 'package:remote_assist/screens/caption_panel.dart';
+import 'package:remote_assist/screens/notice_bar.dart';
 import 'package:remote_assist/screens/theme.dart';
 
 /// 通話画面が、どの状態でも、狭い画面や大きな文字ではみ出さないことを確かめる。
@@ -27,6 +29,16 @@ void main() {
     '押して話す': () => _Call(pushToTalk: true, mic: MicState.waitingForPress),
     'もう一度話す': () => _Call(isBroadcaster: false, shouldSpeakAgain: true),
     'つなぎ直している': () => _Call(phase: CallPhase.reconnecting),
+    '圏外': () => _Call(phase: CallPhase.reconnecting, offline: true),
+    '見る側が圏外': () => _Call(isBroadcaster: false, phase: CallPhase.reconnecting, offline: true),
+    '相手が圏外': () => _Call(isPeerLost: true),
+    '相手が圏外のまま抜けた': () => _Call(
+      isBroadcaster: false,
+      phase: CallPhase.waiting,
+      talking: false,
+      isPeerLost: true,
+      translation: TranslationStatus.none,
+    ),
     'AIに画像を送った': () => _Call(wasAsked: true),
   };
   for (final language in const ['ja', 'en', 'zh', 'fil', 'my', 'ar']) {
@@ -74,12 +86,13 @@ void main() {
             failed.add('$name: ${'$error'.split('\n').first}');
           }
           // 録画していることと、話せないことは、どの大きさでも隠れない
+          final cannotTalk = call.isOnHold || call.isPeerOnHold || call.isCutOff || call.isPeerLost;
           final record = lookupStrings(screenLocale(language)).recordingOn;
           for (final (what, finder) in [
             // テストの字は実際より幅が広く、大きな文字で保留の知らせも出ると、ここでは隠れる
-            if (call.talking && scale < (call.isPeerOnHold ? 1.3 : 2))
+            if (call.talking && scale < (cannotTalk ? 1.3 : 2))
               ('録画中', find.textContaining(record)),
-            if (call.isOnHold || call.isPeerOnHold) ('保留中', find.byType(HoldNotice)),
+            if (cannotTalk) ('話せないこと', find.byType(NoticeBar)),
           ]) {
             if (!finder
                 .hitTestable(at: Alignment(languages[language]!.rtl ? 0.9 : -0.9, -0.5))
@@ -102,6 +115,23 @@ void main() {
       });
     }
   }
+
+  testWidgets('相手が保留中のとき、見る側にだけ、配信が終わるかもしれないと伝える', (tester) async {
+    for (final isBroadcaster in [true, false]) {
+      final call = _Call(isBroadcaster: isBroadcaster, isPeerOnHold: true);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('ja'),
+          localizationsDelegates: Strings.localizationsDelegates,
+          supportedLocales: Strings.supportedLocales,
+          home: Scaffold(body: Builder(builder: (context) => callNotice(context, call)!)),
+        ),
+      );
+      expect(find.text('相手は保留中です'), findsOneWidget);
+      expect(find.textContaining('長引くと'), isBroadcaster ? findsNothing : findsOneWidget);
+      call.dispose();
+    }
+  });
 
   testWidgets('支援者が替わったら、誰の発言かを添える', (tester) async {
     final call = _Call();
@@ -205,6 +235,8 @@ class _Call extends ChangeNotifier implements CallController {
     this.isBroadcaster = true,
     this.isOnHold = false,
     this.isPeerOnHold = false,
+    this.isPeerLost = false,
+    this.offline = false,
     this.pushToTalk = false,
     this.mic = MicState.open,
     this.shouldSpeakAgain = false,
@@ -222,6 +254,15 @@ class _Call extends ChangeNotifier implements CallController {
   @override
   final bool isPeerOnHold;
   @override
+  final bool isPeerLost;
+  final bool offline;
+  @override
+  late final link = _Link(offline);
+  @override
+  bool get isCutOff => phase == CallPhase.reconnecting;
+  @override
+  bool get isVideoFrozen => false;
+  @override
   final bool pushToTalk;
   @override
   final MicState mic;
@@ -231,7 +272,12 @@ class _Call extends ChangeNotifier implements CallController {
   final bool wasAsked;
 
   @override
-  final CallDevices devices = CallDevices(camera: _Camera(), microphone: _Fake(), speaker: _Fake());
+  final CallDevices devices = CallDevices(
+    camera: _Camera(),
+    microphone: _Fake(),
+    speaker: _Fake(),
+    alerts: _Fake(),
+  );
 
   @override
   String get me => 'me';
@@ -321,4 +367,11 @@ class _Camera extends Fake implements VideoInput {
   Future<LocalVideoTrack> open() => throw UnimplementedError();
 }
 
-class _Fake extends Fake implements AudioInput, AudioOutput {}
+class _Fake extends Fake implements AudioInput, AudioOutput, Alerts {}
+
+class _Link extends Fake implements ServerLink {
+  _Link(this.offline);
+
+  @override
+  final bool offline;
+}

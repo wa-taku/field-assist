@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Pas considéré comme une question : « {heard} »",
   "handsFreePhotoMissed": "La photo n’a pas pu être prise. Reposez votre question.",
   "handsFreeTurnOn": "Activer le micro",
-  "handsFreeTurnOff": "Couper le micro"
+  "handsFreeTurnOff": "Couper le micro",
+  "offline": "Vous êtes hors ligne",
+  "offlineHint": "Vérifiez le réseau mobile ou le Wi-Fi. La connexion reviendra d’elle-même.",
+  "offlineAskHint": "Votre question est gardée et envoyée dès le retour de la connexion.",
+  "offlineCallHint": "Votre voix et votre vidéo n’arrivent pas à l’autre personne.",
+  "backOnline": "Connexion rétablie",
+  "peerOffline": "L’autre personne est hors ligne",
+  "peerOfflineHint": "Elle ne vous entend pas. En attente de son retour.",
+  "videoFrozen": "La vidéo est figée",
+  "saidWhileOffline": "Dit pendant que vous étiez hors ligne",
+  "waitingForLink": "En attente de connexion",
+  "dontSend": "Ne pas envoyer"
 }

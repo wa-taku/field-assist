@@ -340,8 +340,13 @@ class HistoryDetail {
 }
 
 class ApiClient {
-  ApiClient({required this.baseUrl, this.token, this.onSignInRequired, http.Client? client})
-    : _http = client ?? http.Client();
+  ApiClient({
+    required this.baseUrl,
+    this.token,
+    this.onSignInRequired,
+    this.onReach,
+    http.Client? client,
+  }) : _http = client ?? http.Client();
 
   /// 答えの続きを待つ時間。手元のPCで動かすAIは、答え始めるまでに数分かかることがある。
   static const _answerPatience = Duration(seconds: 320);
@@ -353,6 +358,9 @@ class ApiClient {
 
   /// サインインの期限が切れていて、やり直すまで何もできない。
   final void Function()? onSignInRequired;
+
+  /// サーバーから返事が来たか、来なかったかを、送るたびに伝える。
+  final void Function({required bool reached})? onReach;
   final http.Client _http;
 
   Future<ServerInfo> info() async {
@@ -586,9 +594,9 @@ class ApiClient {
     } on TimeoutException {
       throw const ApiException('assist_timeout');
     } on Exception {
-      throw const ApiException('offline');
+      throw _unreached();
     }
-    throw const ApiException('offline'); // 答えの途中で切れた
+    throw _unreached(); // 答えの途中で切れた
   }
 
   /// 返事に中身がないもの。
@@ -623,13 +631,18 @@ class ApiClient {
   }
 
   /// 返事の残り。始まった後に通信が固まることもあるので、ここでも待つ時間を決める。
-  static Future<String> _textOf(http.StreamedResponse response) async {
+  Future<String> _textOf(http.StreamedResponse response) async {
     try {
       final bytes = await response.stream.toBytes().timeout(const Duration(seconds: 15));
       return utf8.decode(bytes, allowMalformed: true);
     } on Exception {
-      throw const ApiException('offline');
+      throw _unreached();
     }
+  }
+
+  ApiException _unreached() {
+    onReach?.call(reached: false);
+    return const ApiException('offline');
   }
 
   Future<ApiException> _refusal(http.StreamedResponse response) async {
@@ -668,13 +681,15 @@ class ApiClient {
         request.headers['content-type'] = 'application/json';
         request.body = jsonEncode(body);
       }
-      return await _http.send(request).timeout(patience);
+      final response = await _http.send(request).timeout(patience);
+      onReach?.call(reached: true);
+      return response;
     } on FormatException {
       throw const ApiException('invalid_url');
     } on ArgumentError {
       throw const ApiException('invalid_url');
     } on Exception {
-      throw const ApiException('offline'); // 時間切れ、切断、証明書の誤りなど
+      throw _unreached(); // 時間切れ、切断、証明書の誤りなど
     }
   }
 

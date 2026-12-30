@@ -39,6 +39,7 @@ class AnswerCard extends StatelessWidget {
     required this.busy,
     required this.error,
     required this.reader,
+    this.onDrop,
   });
 
   final String asked;
@@ -55,6 +56,9 @@ class AnswerCard extends StatelessWidget {
 
   /// 読み上げ。nullなら、声を使わない。
   final AnswerReader? reader;
+
+  /// 圏外なので、質問を預かって、つながるのを待っている。押すと、送らずに捨てる。
+  final VoidCallback? onDrop;
 
   @override
   Widget build(BuildContext context) {
@@ -125,6 +129,8 @@ class AnswerCard extends StatelessWidget {
                 textDirection: textDirection(language),
                 style: theme.textTheme.bodyLarge?.copyWith(locale: textLocale(language)),
               )
+            else if (onDrop case final onDrop?)
+              WaitingForLink(onDrop: onDrop)
             else if (busy)
               Text(strings.aiThinking),
             if (reader?.failed ?? false) Text(strings.readingFailed, style: quiet),
@@ -135,6 +141,35 @@ class AnswerCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 質問を預かって、つながるのを待っていること。
+class WaitingForLink extends StatelessWidget {
+  const WaitingForLink({super.key, required this.onDrop});
+
+  final VoidCallback onDrop;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Row(
+            spacing: 8,
+            children: [
+              const Icon(Icons.schedule_send_outlined, size: 20),
+              Expanded(child: Text(strings.waitingForLink)),
+            ],
+          ),
+        ),
+        OutlinedButton(onPressed: onDrop, child: Text(strings.dontSend)),
+      ],
     );
   }
 }

@@ -242,5 +242,16 @@
   "handsFreeIgnored": "Seda ei peetud küsimuseks: „{heard}“",
   "handsFreePhotoMissed": "Pildistamine ebaõnnestus. Palun küsige uuesti.",
   "handsFreeTurnOn": "Lülita mikrofon sisse",
-  "handsFreeTurnOff": "Lülita mikrofon välja"
+  "handsFreeTurnOff": "Lülita mikrofon välja",
+  "offline": "Olete võrguühenduseta",
+  "offlineHint": "Kontrollige mobiilsidet või Wi-Fit. Ühendus taastub ise.",
+  "offlineAskHint": "Küsimus hoitakse alles ja saadetakse, kui ühendus taastub.",
+  "offlineCallHint": "Teie hääl ja video ei jõua praegu teise inimeseni.",
+  "backOnline": "Ühendus on taastunud",
+  "peerOffline": "Teine inimene on võrguühenduseta",
+  "peerOfflineHint": "Ta ei kuule teid. Oodatakse tema naasmist.",
+  "videoFrozen": "Video on seiskunud",
+  "saidWhileOffline": "Öeldud ajal, kui olite võrguühenduseta",
+  "waitingForLink": "Ühenduse ootamine",
+  "dontSend": "Ära saada"
 }
