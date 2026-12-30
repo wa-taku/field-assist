@@ -145,13 +145,16 @@ static void interrupt(BOOL begin) {
 
 static void describe(NSString *when) {
   AVAudioSession *session = AVAudioSession.sharedInstance;
-  NSMutableArray *outputs = [NSMutableArray array];
+  NSMutableArray *inputs = [NSMutableArray array], *outputs = [NSMutableArray array];
+  for (AVAudioSessionPortDescription *port in session.currentRoute.inputs) {
+    [inputs addObject:[NSString stringWithFormat:@"%@（%@）", port.portName, port.portType]];
+  }
   for (AVAudioSessionPortDescription *port in session.currentRoute.outputs) {
     [outputs addObject:[NSString stringWithFormat:@"%@（%@）", port.portName, port.portType]];
   }
-  note([NSString stringWithFormat:@"%@: 種類 %@ モード %@ 指定 0x%lx %.0fHz 出力先 %@", when, session.category,
+  note([NSString stringWithFormat:@"%@: 種類 %@ モード %@ 指定 0x%lx %.0fHz 入力 %@ 出力先 %@", when, session.category,
                                   session.mode, (unsigned long)session.categoryOptions, session.sampleRate,
-                                  [outputs componentsJoinedByString:@" "]]);
+                                  [inputs componentsJoinedByString:@" "], [outputs componentsJoinedByString:@" "]]);
 }
 
 /// 答えの読み上げ（AVPlayer）が、本当に進んでいるか。この部品の音は、GitHubのMacではスピーカーの記録に残らない。
@@ -246,7 +249,69 @@ static void watchTouches(void) {
                            }));
 }
 
-/// 通信の部品が数えている、映像の届き方と送り方を記録する。
+/// 声と映像の入り切りを記録する。アプリは、訳を再生している間、マイクの音を無音にする。
+static void watchSwitches(void) {
+  SEL turn = NSSelectorFromString(@"setIsEnabled:");
+  Method method = class_getInstanceMethod(NSClassFromString(@"RTCMediaStreamTrack"), turn);
+  if (!method) return note(@"入り切りの部品が見つからない");
+  void (*set)(id, SEL, BOOL) = (void (*)(id, SEL, BOOL))method_getImplementation(method);
+  method_setImplementation(method, imp_implementationWithBlock(^(id track, BOOL on) {
+                             BOOL before = [[track valueForKey:@"isEnabled"] boolValue];
+                             set(track, turn, on);
+                             if (before == on) return;
+                             NSString *name = [track valueForKey:@"trackId"];
+                             note([NSString stringWithFormat:@"%@ %@ を%@", [track valueForKey:@"kind"],
+                                                             [name substringToIndex:MIN(8, name.length)], on ? @"入れた" : @"切った"]);
+                           }));
+}
+
+/// 音声装置が動き始めたときと、止まったときに、再生とマイクのどちらを使うかを記録する。
+static void watchEngine(void) {
+  Class observer = NSClassFromString(@"livekit_client.LKAudioEngineObserver");
+  if (!observer) return note(@"音声装置を見る部品が見つからない");
+  NSDictionary *steps = @{
+    @"audioDeviceModule:willStartEngine:isPlayoutEnabled:isRecordingEnabled:" : @"動き始める",
+    @"audioDeviceModule:didStopEngine:isPlayoutEnabled:isRecordingEnabled:" : @"止まった",
+    @"audioDeviceModule:didDisableEngine:isPlayoutEnabled:isRecordingEnabled:" : @"使い終えた",
+  };
+  for (NSString *name in steps) {
+    SEL step = NSSelectorFromString(name);
+    Method method = class_getInstanceMethod(observer, step);
+    if (!method) {
+      note([@"見つからない: " stringByAppendingString:name]);
+      continue;
+    }
+    NSString *what = steps[name];
+    NSInteger (*call)(id, SEL, id, id, BOOL, BOOL) = (NSInteger(*)(id, SEL, id, id, BOOL, BOOL))method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^NSInteger(id me, id module, id engine, BOOL plays, BOOL records) {
+                               note([NSString stringWithFormat:@"音声装置 %04lx が%@（再生 %@、マイク %@）",
+                                                               (unsigned long)engine >> 4 & 0xffff, what,
+                                                               plays ? @"あり" : @"なし", records ? @"あり" : @"なし"]);
+                               return call(me, step, module, engine, plays, records);
+                             }));
+  }
+}
+
+/// 画面の処理が8秒返事をしなければ記録する。host.py がこの言葉を見て、何を待っているかを調べる。
+/// 裏で止められている間は、この見張りも止まるので、固まったとは数えない。
+static void watchMain(void) {
+  static dispatch_source_t timer;
+  static _Atomic int unanswered;
+  timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, 0);
+  dispatch_source_set_event_handler(timer, ^{
+    const int missed = atomic_fetch_add(&unanswered, 1);
+    if (missed == 4) note(@"画面の処理が、返事をしない");
+    if (missed) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      const int waited = atomic_exchange(&unanswered, 0);
+      if (waited > 4) note([NSString stringWithFormat:@"画面の処理が、約%d秒ぶりに返事をした", waited * 2]);
+    });
+  });
+  dispatch_resume(timer);
+}
+
+/// 通信の部品が数えている、声と映像の届き方と送り方を記録する。
 static void watchNetwork(void) {
   static NSHashTable *connections;
   connections = [NSHashTable weakObjectsHashTable];
@@ -260,8 +325,10 @@ static void watchNetwork(void) {
                            }));
   static dispatch_source_t timer;
   timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
-  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC, 0);
+  dispatch_source_set_timer(timer, DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC, 0);
+  static int ticks;
   dispatch_source_set_event_handler(timer, ^{
+    const BOOL video = ticks++ % 2 == 0;  // 映像は4秒ごとに記録する
     NSArray *all;
     @synchronized(connections) { all = connections.allObjects; }
     for (id connection in all) {
@@ -269,7 +336,14 @@ static void watchNetwork(void) {
         for (id one in [[report valueForKey:@"statistics"] allValues]) {
           NSDictionary *v = [one valueForKey:@"values"];
           NSString *type = [one valueForKey:@"type"];
-          if (![v[@"kind"] isEqual:@"video"]) continue;
+          if ([type isEqual:@"media-source"] && [v[@"kind"] isEqual:@"audio"]) {
+            note([NSString stringWithFormat:@"マイクの音: 合計 %.1f秒 大きさの合計 %.4f いま %.3f", [v[@"totalSamplesDuration"] doubleValue],
+                                            [v[@"totalAudioEnergy"] doubleValue], [v[@"audioLevel"] doubleValue]]);
+          }
+          if ([type isEqual:@"outbound-rtp"] && [v[@"kind"] isEqual:@"audio"]) {
+            note([NSString stringWithFormat:@"声の送信: %@個 %@バイト", v[@"packetsSent"], v[@"bytesSent"]]);
+          }
+          if (!video || ![v[@"kind"] isEqual:@"video"]) continue;
           if ([type isEqual:@"inbound-rtp"]) {
             note([NSString stringWithFormat:@"映像の受信: %@x%@ 届いた %@枚 戻した %@枚（鍵 %@） 捨てた %@枚 | %@個 失った %@個 誤り訂正 %@個 | 再送の依頼 %@ 鍵の依頼 %@ 戻す時間 %.1f秒 待ち %.1f秒",
                                             v[@"frameWidth"], v[@"frameHeight"], v[@"framesReceived"], v[@"framesDecoded"], v[@"keyFramesDecoded"],
@@ -295,6 +369,9 @@ __attribute__((constructor)) static void start(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     watchVideo();
     watchNetwork();
+    watchMain();
+    watchSwitches();
+    watchEngine();
     watchTouches();
     watchPlayer();
   });

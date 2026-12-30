@@ -2,6 +2,7 @@
 
 import asyncio
 import base64
+import contextlib
 import dataclasses
 import hashlib
 import json
@@ -9,6 +10,7 @@ import os
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import aiohttp
 import httpx
 import jwt
 import psycopg
@@ -26,7 +28,7 @@ from api.limits import FailureLimit
 from api.livekit_gateway import LiveKitGateway
 from api.main import create_app, sweep
 from api.storage import Storage
-from api.store import Store
+from api.store import Store, open_pool
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="TEST_DATABASE_URL がありません")
@@ -230,6 +232,147 @@ async def test_sign_in_is_required(world):
     assert r.status_code == 401
     r = await world.client.post("/v1/sessions", json={"access_code": "open-sesame", "name": "  "})
     assert r.status_code == 422
+
+
+BROKEN = ("\x00", "a\x00b", "\ud800", "\u200b", "é", [], {}, 10**30, float("nan"), float("inf"), -1)
+
+
+async def test_broken_input_is_refused_without_a_server_error(world):
+    """どの項目に何が入っていても、断るか、受け付けるかのどちらかにする（500にしない）。"""
+    worker = await world.user("作業者")
+    broadcast = await worker.broadcast(keep_captions=True)
+    photo = base64.b64encode(b"\xff\xd8\xff").decode()
+    caption = {"id": "c1", "speaker": "u", "source_language": "ja", "language": "en", "source": "s",
+               "translation": "t", "terms": [{"source": "s", "target": "t"}], "spoken_at": 1.0}
+    agent = authorization("s" * 32, broadcast, "captions")
+    recorder = authorization("s" * 32, "recorder", "recorder")
+
+    async def send(method, path, body, headers=worker.headers):
+        r = await world.client.request(method, path, content=json.dumps(body).encode(),
+                                       headers=headers | {"content-type": "application/json"})
+        assert r.status_code < 500, (path, body)
+        return r
+
+    for method, path, body in (
+            ("POST", "/v1/sessions", {"access_code": "open-sesame", "name": "名"}),
+            ("POST", "/v1/broadcasts", {"language": "ja", "portrait": True, "recording_days": 1,
+                                        "scene": "construction", "topic": "点検"}),
+            ("POST", f"/v1/broadcasts/{broadcast}/join", {"language": "en"}),
+            ("PATCH", f"/v1/history/{broadcast}", {"captions_days": 1}),
+            ("POST", f"/v1/broadcasts/{broadcast}/questions", {"image": photo, "question": "何？"})):
+        for name in body:
+            for value in BROKEN:
+                if (name, value) != ("access_code", "é"):
+                    await send(method, path, body | {name: value})
+    for name in caption:
+        for value in BROKEN:
+            await send("POST", f"/v1/internal/broadcasts/{broadcast}/captions",
+                       [caption | {name: value}], agent)
+    for name in ("seconds", "bytes"):
+        for value in BROKEN:
+            await send("POST", "/v1/internal/recordings/rec_x",
+                       {"state": "recording", "seconds": 1, "bytes": 1} | {name: value}, recorder)
+    for id in ("%00", "a%00b", "%ED%A0%80", "x" * 3000, "..%2F.."):
+        for method, path in (("POST", "/v1/broadcasts/{}/end"), ("POST", "/v1/broadcasts/{}/leave"),
+                             ("GET", "/v1/history/{}"), ("DELETE", "/v1/history/{}")):
+            r = await world.client.request(method, path.format(id), headers=worker.headers)
+            assert r.status_code in (404, 422), (path, id)
+
+    r = await send("POST", "/v1/broadcasts", {"language": "秘密の言葉"})
+    assert r.json() == {"detail": "invalid_request", "errors": [
+        {"where": ["body", "language"], "type": "literal_error"}]}  # 送られた値は返さない
+
+
+async def test_characters_that_cannot_be_shown_or_stored_are_removed(world):
+    async def signed_in(name):
+        r = await world.client.post("/v1/sessions", json={"access_code": "open-sesame", "name": name})
+        return r.json()["name"] if r.status_code == 200 else r.status_code
+
+    assert await signed_in(" 田中\x00\n太郎 ") == "田中太郎"
+    assert await signed_in("\u202e者業作") == "者業作"  # 周りの文字まで逆さに出さない
+    assert await signed_in("👩\u200d🏭 Ana") == "👩\u200d🏭 Ana"
+    assert await signed_in("می\u200cخواهم") == "می\u200cخواهم"  # ペルシャ語のつづりに要る
+    for blank in ("", " ", "\x00", "\u200b\u200d", "\u202e"):
+        assert await signed_in(blank) == 422
+
+    worker = await world.user("作業者")
+    broadcast = await worker.broadcast(keep_captions=True, topic="配電盤\x00の点検\n2階")
+    r = await world.client.get(f"/v1/internal/broadcasts/{broadcast}/context",
+                               headers=authorization("s" * 32, broadcast, "context"))
+    assert r.json()["topic"] == "配電盤の点検\n2階"
+    caption = {"id": "c1", "speaker": worker.id, "source_language": "ja", "language": "en",
+               "source": "開け\x00て", "translation": "Open\x00",
+               "terms": [{"source": "弁\x00", "target": "valve"}], "spoken_at": 1.0}
+    r = await world.client.post(f"/v1/internal/broadcasts/{broadcast}/captions", json=[caption],
+                                headers=authorization("s" * 32, broadcast, "captions"))
+    assert r.status_code == 204
+    await worker.request("POST", f"/v1/broadcasts/{broadcast}/end")
+    [saved] = (await worker.request("GET", f"/v1/history/{broadcast}")).json()["captions"]
+    assert (saved["source"], saved["translation"], saved["terms"]) == (
+        "開けて", "Open", [{"source": "弁", "target": "valve"}])
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), aiohttp.ClientConnectionError(),
+                                   lkapi.TwirpError("unavailable", "", status=503)])
+async def test_livekit_outage_is_told_apart_from_our_own_failures(world, monkeypatch, error):
+    async def fail(room):
+        raise error
+
+    worker, supporter = await world.user("作業者"), await world.user("支援者")
+    monkeypatch.setattr(world.livekit, "create_room", fail)
+    r = await worker.post("/v1/broadcasts", language="ja")
+    assert (r.status_code, r.json()) == (503, {"detail": "server_unavailable"})
+    monkeypatch.undo()
+
+    broadcast = await worker.broadcast()  # 始められなかった配信は残らず、やり直せる
+    assert [b["id"] for b in await supporter.list()] == [broadcast]
+    monkeypatch.setattr(world.livekit, "delete_room", fail)
+    r = await worker.request("POST", f"/v1/broadcasts/{broadcast}/end")
+    assert r.status_code == 204  # 配信は終わっている。ルームは、後で見回りが閉じる
+    assert await supporter.list() == []
+    monkeypatch.undo()
+    assert broadcast in world.livekit.present
+    await world.sweep()
+    assert broadcast not in world.livekit.present
+
+
+async def test_database_outage_ends_soon_after_the_database_returns(world):
+    """止まっていた時間に応じて延びる、つなぎ直しの待ち時間を引きずらない。"""
+    worker = await world.user("作業者")
+    seen = []
+
+    async def relay(reader, writer):
+        if broken:
+            return writer.transport.abort()
+        seen.append(writer)
+        there, back = await asyncio.open_connection(url.hostname, url.port or 5432)
+
+        async def copy(source, target):
+            with contextlib.suppress(OSError):
+                while data := await source.read(65536):
+                    target.write(data)
+            target.close()
+        await asyncio.gather(copy(reader, back), copy(there, writer))
+
+    broken, url = False, urlsplit(DATABASE_URL)
+    async with await asyncio.start_server(relay, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        address = url._replace(netloc=url.netloc.rpartition("@")[0] + f"@127.0.0.1:{port}").geturl()
+        pool = await open_pool(address)
+        world.app.state.store = Store(CONFIG, pool)
+        assert await worker.list() == []
+        broken = True
+        for writer in seen:
+            writer.transport.abort()
+        r = await worker.request("GET", "/v1/broadcasts")
+        assert (r.status_code, r.json()) == (503, {"detail": "server_unavailable"})
+        assert (await world.client.get("/healthz")).status_code == 200
+        await asyncio.sleep(4)
+        broken = False
+        async with asyncio.timeout(4):
+            while (await worker.request("GET", "/v1/broadcasts")).status_code != 200:
+                await asyncio.sleep(0.1)
+        await pool.close()
 
 
 async def test_wrong_codes_are_refused_for_a_while(world):
@@ -800,7 +943,9 @@ async def test_captions_are_updated_and_shown_to_participants(world):
 async def test_translator_learns_what_the_call_is_about(world):
     info = (await world.client.get("/v1/info")).json()
     scene = info["scenes"][0]
-    assert set(scene) == {"id", "names"} and set(scene["names"]) == {"ja", "en", "zh"}
+    # 選べるどの言語の画面にも、場面の名前がある（画面の言語では、pt-BRをptと呼ぶ）
+    assert set(scene) == {"id", "names"}
+    assert set(scene["names"]) == {code.replace("pt-BR", "pt") for code in info["languages"]}
     assert {"ja", "en", "zh", "zh-Hant", "th", "vi", "pt-BR"} <= set(info["languages"])
 
     async def context(broadcast, room=None, aud="context"):

@@ -10,9 +10,11 @@ import '../core/api_client.dart';
 import '../core/settings.dart';
 import '../core/speech_detector.dart';
 import '../devices/devices.dart';
+import '../devices/tones.dart';
 import '../l10n/strings.dart';
 import 'answer_card.dart';
 import 'answer_reader.dart';
+import 'fit_text.dart';
 import 'read_aloud_button.dart';
 import 'screen_awake.dart';
 
@@ -41,6 +43,7 @@ class HandsFree extends ChangeNotifier {
   HandsFree({
     required this._input,
     required VoiceOutput output,
+    required this._alerts,
     required this._settings,
     required this._loadVoiceModel,
     required this._send,
@@ -51,6 +54,7 @@ class HandsFree extends ChangeNotifier {
   }
 
   final VoiceInput _input;
+  final Alerts _alerts;
   final Settings _settings;
 
   /// 音に声が入っているかを見分けるモデル。
@@ -77,7 +81,14 @@ class HandsFree extends ChangeNotifier {
 
   /// 1つの声への対応が終わるまで、true。その間に届いた次の声は [_next] に取っておく。
   bool _busy = false, _begun = false;
-  Uint8List? _next;
+  _Said? _next;
+
+  /// 質問を預かって、つながるのを待っている。
+  bool _waitingForLink = false, _toldWaiting = false;
+
+  /// その間に話された、次の声。圏外では周りの話し声かを見分けられないので、いくつか取っておく。
+  final _kept = <_Said>[];
+  static const _keepMost = 3;
   bool _micOpen = false, _disposed = false;
 
   /// マイクを開くか放すたびに変わる。
@@ -102,6 +113,7 @@ class HandsFree extends ChangeNotifier {
   Uint8List? get picture => _picture;
   Object? get error => _error;
   bool get answering => _busy && _begun;
+  bool get waitingForLink => _waitingForLink;
 
   /// 聞き始める。[shoot] は、いま写っているものを撮る。
   Future<void> open(Future<ui.Image> Function() shoot) async {
@@ -120,12 +132,32 @@ class HandsFree extends ChangeNotifier {
     _stage = HandsFreeStage.off;
     unawaited(_parts?.cancel());
     if (_received case final received? when !received.isCompleted) received.complete();
-    _busy = _begun = false;
-    _next = null;
+    _busy = _begun = _waitingForLink = false;
+    _forget();
     reader.stop();
     unawaited(_closeMic());
     unawaited(keepScreenOn(false));
     _go(HandsFreeStage.off, problem);
+  }
+
+  /// 預かっている質問を、送らずに捨てる。聞くのは続ける。
+  void dropKept() {
+    if (!_waitingForLink) return;
+    _turn++;
+    unawaited(_parts?.cancel());
+    if (_received case final received? when !received.isCompleted) received.complete();
+    if (_begun) _asked = '';
+    _busy = _begun = _waitingForLink = false;
+    _forget();
+    _resume();
+  }
+
+  void _forget() {
+    for (final said in [?_next, ..._kept]) {
+      said.drop();
+    }
+    _next = null;
+    _kept.clear();
   }
 
   void _go(HandsFreeStage stage, [Object? problem]) {
@@ -182,17 +214,28 @@ class HandsFree extends ChangeNotifier {
   void _onEnd(Uint8List? sound) {
     if (sound == null) {
       if (!_busy) _go(HandsFreeStage.waiting);
-    } else if (_busy) {
-      _next = sound;
     } else {
-      unawaited(_handle(sound));
+      // 待つ間に、向きが変わることがある。話し終わったときに見ていたものを撮っておく
+      final said = _Said(sound, _capture());
+      if (!_busy) {
+        unawaited(_handle(said));
+      } else if (_waitingForLink) {
+        if (_kept.length == _keepMost) _kept.removeAt(0).drop();
+        _kept.add(said);
+      } else {
+        _next?.drop();
+        _next = said;
+      }
     }
   }
 
   /// 読み上げと対応が終わったら、また聞く。
   void _resume() {
     if (_stage == HandsFreeStage.off) return;
-    if (!_micOpen) {
+    if (_kept.isNotEmpty) {
+      unawaited(_handle(_kept.removeAt(0)));
+    } else if (!_micOpen) {
+      _next?.drop();
       _next = null;
       unawaited(_listen());
     } else if (_next case final next?) {
@@ -220,17 +263,15 @@ class HandsFree extends ChangeNotifier {
 
   // ---- 質問と答え ----
 
-  Future<void> _handle(Uint8List sound) async {
-    final turn = _turn;
+  Future<void> _handle(_Said said) async {
+    final turn = _turn, sound = said.sound, photo = said.photo;
     _busy = true;
-    _begun = false;
+    _begun = _toldWaiting = false;
     _ignored = null;
     _go(HandsFreeStage.hearing);
-    // 判断を待つ間に、向きが変わることがある。話し終わったときに見ていたものを撮っておく
-    final photo = _capture();
     var heard = '', needsPhoto = false, ignored = false;
     try {
-      await _receive(_send(sound, List.of(_before)), (part) {
+      await _receive(() => _send(sound, List.of(_before)), (part) {
         heard = part.heard ?? heard;
         needsPhoto |= part.needsPhoto;
         ignored |= part.ignored;
@@ -252,14 +293,19 @@ class HandsFree extends ChangeNotifier {
         _problem = error; // 前の答えは残す
       }
     } finally {
-      unawaited(photo.then((photo) => photo?.dispose()));
+      said.drop();
     }
     _busy = false;
     if (!reader.reading) _resume();
   }
 
   /// 続けて聞いても、同じ理由で断られるもの。
-  static const _hopeless = {'assist_limit', 'assist_unavailable', 'voice_language'};
+  static const _hopeless = {
+    'assist_limit',
+    'assist_unavailable',
+    'voice_language',
+    'sign_in_required',
+  };
 
   Future<ui.Image?> _capture() async {
     try {
@@ -282,7 +328,7 @@ class HandsFree extends ChangeNotifier {
     if (_settings.readAloud) {
       _output.play(shutterSound).ignore(); // 画面を見ていなくても、撮ったことが分かるように
     }
-    await _receive(_ask(image, question, List.of(_before)), _add);
+    await _receive(() => _ask(image, question, List.of(_before)), _add);
   }
 
   /// 前の答えを消して、新しい質問を見せる。
@@ -308,16 +354,34 @@ class HandsFree extends ChangeNotifier {
     _before.add((question: _asked, answer: _answer.substring(0, min(_answer.length, 2000))));
   }
 
-  /// 届いた分から [use] に渡し、最後まで届くか、やめるまで待つ。
-  Future<void> _receive(Stream<AnswerPart> parts, void Function(AnswerPart part) use) {
+  /// 届いた分から [use] に渡し、最後まで届くか、やめるまで待つ。圏外なら、つながってから送る。
+  Future<void> _receive(Stream<AnswerPart> Function() send, void Function(AnswerPart part) use) {
     final received = _received = Completer<void>();
-    _parts = parts.listen(
-      use,
-      onError: (Object error) => received.isCompleted ? null : received.completeError(error),
-      onDone: () => received.isCompleted ? null : received.complete(),
-      cancelOnError: true,
-    );
+    _parts = _settings.link
+        .keep(send, onWait: _onWait)
+        .listen(
+          use,
+          onError: (Object error) => received.isCompleted ? null : received.completeError(error),
+          onDone: () => received.isCompleted ? null : received.complete(),
+          cancelOnError: true,
+        );
     return received.future;
+  }
+
+  void _onWait(bool waiting) {
+    _waitingForLink = waiting;
+    if (waiting) {
+      if (!_toldWaiting) _alerts.lost(); // 画面を見ていなくても、預かったことが分かるように
+      _toldWaiting = true;
+      _answer = ''; // 途中まで届いた答えは、初めから届き直す
+      reader.clear();
+      if (_next case final next?) _kept.add(next); // 先に話したものから答える
+      _next = null;
+      if (!_micOpen) return unawaited(_listen());
+    } else {
+      _stage = _begun ? HandsFreeStage.answering : HandsFreeStage.hearing;
+    }
+    notifyListeners();
   }
 
   @override
@@ -328,6 +392,16 @@ class HandsFree extends ChangeNotifier {
     level.dispose();
     super.dispose();
   }
+}
+
+/// 話し終わった声と、そのとき見ていたもの。
+class _Said {
+  _Said(this.sound, this.photo);
+
+  final Uint8List sound;
+  final Future<ui.Image?> photo;
+
+  void drop() => unawaited(photo.then((photo) => photo?.dispose()));
 }
 
 /// マイクを放してから鳴らす。
@@ -353,37 +427,7 @@ class _QuietOutput implements VoiceOutput {
 }
 
 /// 写真を撮ったことを知らせる、短い音（WAV）。
-final Uint8List shutterSound = () {
-  const rate = 24000, count = rate * 160 ~/ 1000;
-  final data = ByteData(44 + count * 2);
-  void text(int at, String value) {
-    for (var i = 0; i < 4; i++) {
-      data.setUint8(at + i, value.codeUnitAt(i));
-    }
-  }
-
-  text(0, 'RIFF');
-  data.setUint32(4, 36 + count * 2, Endian.little);
-  text(8, 'WAVE');
-  text(12, 'fmt ');
-  data
-    ..setUint32(16, 16, Endian.little)
-    ..setUint16(20, 1, Endian.little)
-    ..setUint16(22, 1, Endian.little)
-    ..setUint32(24, rate, Endian.little)
-    ..setUint32(28, rate * 2, Endian.little)
-    ..setUint16(32, 2, Endian.little)
-    ..setUint16(34, 16, Endian.little);
-  text(36, 'data');
-  data.setUint32(40, count * 2, Endian.little);
-  for (var i = 0; i < count; i++) {
-    // 高さの違う短い音を2つ続ける
-    final second = i >= count ~/ 2, at = i % (count ~/ 2) / rate;
-    final wave = sin(2 * pi * (second ? 1320 : 990) * at) * exp(-at * 40);
-    data.setInt16(44 + i * 2, (wave * 9000).round(), Endian.little);
-  }
-  return data.buffer.asUint8List();
-}();
+final Uint8List shutterSound = tones([990, 1320]);
 
 /// 声だけで使うときの、いまの様子と、マイクの入り切り。
 class HandsFreeBar extends StatelessWidget {
@@ -409,18 +453,20 @@ class HandsFreeBar extends StatelessWidget {
           HandsFreeStage.opening,
         final stage => stage,
       };
-      final on = stage != HandsFreeStage.off, note = theme.textTheme.bodySmall!;
-      final lines = MediaQuery.orientationOf(context) == Orientation.landscape ? 1 : 2;
+      final on = stage != HandsFreeStage.off;
       final problem = switch (hands.problem) {
         null => null,
         final ApiException error => askErrorMessage(strings, error, alone: true),
         _ => strings.micUnavailable,
       };
-      final hearing = stage == HandsFreeStage.waiting || stage == HandsFreeStage.listening;
+      final hearing =
+          stage == HandsFreeStage.waiting ||
+          stage == HandsFreeStage.listening ||
+          hands.waitingForLink;
       return Material(
         color: colors.surfaceContainer,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -437,19 +483,15 @@ class HandsFreeBar extends StatelessWidget {
                       children: [
                         Semantics(
                           liveRegion: true,
-                          child: Text(
-                            switch (stage) {
-                              HandsFreeStage.off => strings.handsFreeOff,
-                              HandsFreeStage.opening => strings.openingMic,
-                              HandsFreeStage.waiting => strings.handsFreeWaiting,
-                              HandsFreeStage.listening => strings.handsFreeListening,
-                              HandsFreeStage.hearing => strings.handsFreeHearing,
-                              HandsFreeStage.answering => strings.handsFreeAnswering,
-                            },
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium,
-                          ),
+                          child: FitText(switch (stage) {
+                            _ when hands.waitingForLink => strings.waitingForLink,
+                            HandsFreeStage.off => strings.handsFreeOff,
+                            HandsFreeStage.opening => strings.openingMic,
+                            HandsFreeStage.waiting => strings.handsFreeWaiting,
+                            HandsFreeStage.listening => strings.handsFreeListening,
+                            HandsFreeStage.hearing => strings.handsFreeHearing,
+                            HandsFreeStage.answering => strings.handsFreeAnswering,
+                          }, style: theme.textTheme.titleMedium),
                         ),
                         SizedBox(
                           height: 6,
@@ -479,25 +521,58 @@ class HandsFreeBar extends StatelessWidget {
                   ),
                 ],
               ),
-              ConstrainedBox(
-                // 言葉が短くても行を空け、上の映像が動かないようにする
-                constraints: BoxConstraints(
-                  minHeight:
-                      lines * MediaQuery.textScalerOf(context).scale(note.fontSize!) * note.height!,
-                ),
-                child: Text(
-                  problem ??
-                      (hands.ignored == null
-                          ? strings.handsFreeNote
-                          : strings.handsFreeIgnored(hands.ignored!)),
-                  maxLines: problem == null ? lines : 2 * lines,
-                  overflow: TextOverflow.ellipsis,
-                  style: note.copyWith(
-                    color: problem == null ? colors.onSurfaceVariant : colors.error,
-                  ),
-                ),
+              if (hands.waitingForLink)
+                OutlinedButton(onPressed: hands.dropKept, child: Text(strings.dontSend)),
+              _Note(
+                about: strings.handsFreeNote,
+                problem: problem,
+                ignored: hands.ignored == null ? null : strings.handsFreeIgnored(hands.ignored!),
               ),
             ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+/// 声だけで使うときの説明か、いまの知らせ。声をサーバーに送ることの説明は、長い言語でも省かない。
+class _Note extends StatelessWidget {
+  const _Note({required this.about, required this.problem, required this.ignored});
+
+  final String about;
+  final String? problem, ignored;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final theme = Theme.of(context), colors = theme.colorScheme;
+      final style = DefaultTextStyle.of(context).style.merge(
+        theme.textTheme.bodySmall!.copyWith(
+          color: problem == null ? colors.onSurfaceVariant : colors.error,
+        ),
+      );
+      final painter = TextPainter(
+        text: TextSpan(text: about, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        locale: Localizations.localeOf(context),
+      )..layout(maxWidth: box.maxWidth);
+      final height = painter.height, lines = painter.computeLineMetrics().length;
+      painter.dispose();
+      // とても大きな文字では、映像が隠れないように、送って読む
+      final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+      final limit = MediaQuery.sizeOf(context).height / (wide ? 7 : 5);
+      return ConstrainedBox(
+        // 知らせが短くても説明の行を空け、上の映像が動かないようにする
+        constraints: BoxConstraints(minHeight: min(height, limit), maxHeight: limit),
+        child: SingleChildScrollView(
+          child: Text(
+            problem ?? ignored ?? about,
+            // 聞き取った言葉は長くなるので、説明と同じ行の数までにする
+            maxLines: problem == null && ignored != null ? max(lines, 2) : null,
+            overflow: problem == null && ignored != null ? TextOverflow.ellipsis : null,
+            style: style,
           ),
         ),
       );

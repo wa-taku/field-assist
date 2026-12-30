@@ -2,7 +2,7 @@
 
 作業者がスマートフォンで現場の映像を配信し、離れた支援者がそれを見ながら、互いの言語のまま会話できるサービスです。話した内容は、翻訳された音声と字幕で相手に届きます。通話をせずに、作業者が撮った写真について、文字か声でAIに聞くこともできます。
 
-いまは試作の段階で、**1対1の通話**、**78言語**（Gemini 4 Live Translateの対応言語すべて）から話す言語を選べます。AIに聞く機能は、通話中の支援者用と、1人で使う作業者用があります。作業者用は、ボタンを押さずに話すだけでも使えます（[初期設定では使えません](docs/work-assistant.md)）。本物の翻訳で試したのは日本語・英語・中国語だけで、画面の文言もこの3言語です。設計と選定の理由は [docs/architecture-study.md](docs/architecture-study.md) にあります。
+いまは試作の段階で、**1対1の通話**、**78言語**（Gemini 4 Live Translateの対応言語すべて）から話す言語を選べます。AIに聞く機能は、通話中の支援者用と、1人で使う作業者用があります。答えも、選んだ言語で返します。作業者用は、ボタンを押さずに話すだけでも使えます（[初期設定では使えません](docs/work-assistant.md)）。画面の文言も、選んだ言語で出ます。本物の翻訳で試したのは日本語・英語・中国語だけです。ほかの75言語の画面の訳は、その言語を話す人の確認をまだ受けていません。設計と選定の理由は [docs/architecture-study.md](docs/architecture-study.md) にあります。
 
 | フォルダ | 内容 |
 |---|---|
@@ -13,7 +13,7 @@
 | `infra/` | Azure東日本にサーバー一式を作るTerraformのコード。手順は [docs/setup-terraform.md](docs/setup-terraform.md) |
 | `ci/`、`.github/workflows/`、`azure-pipelines.yml` | テストとAzureへの反映（CI/CD）。手順は [docs/ci-cd.md](docs/ci-cd.md) |
 | `server/livekit/` | LiveKitを、自社のVMで動かすための設定。Terraformが読み込む |
-| `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md)、録画・LiveKitの自前構築・監視・障害対応は [docs/production.md](docs/production.md) |
+| `docs/` | 検討書と手順書。クラウドへの移行は [docs/cloud-migration.md](docs/cloud-migration.md)、録画・LiveKitの自前構築・監視・障害対応は [docs/production.md](docs/production.md)、壊れた入力や停止を与えた試験の結果は [docs/failure-behavior.md](docs/failure-behavior.md)、圏外のときの動きは [docs/offline.md](docs/offline.md) |
 | `poc/translation/` | 翻訳の品質を比べるための道具 |
 | `poc/vision/` | 映像を見て答える作業支援AIのモデルを、写真で比べるための道具 |
 

@@ -24,6 +24,7 @@ from . import languages
 from .glossary import Glossary
 
 TOPIC = "caption"
+MISSED_TOPIC = "missed_caption"  # 通信が切れていた人に、後から渡す字幕
 MISSED_SECONDS = 6.0  # 話し終えてからこの時間、訳が出なければ「訳せなかった」と知らせる
 LATE_SECONDS = 15.0  # 「訳せなかった」と知らせた後でも、この時間までに届いた訳は、その発言に付ける
 QUIET_SECONDS = 1.0  # 文の数が合っても、この時間は訳の続きを待つ。1文が2文に訳されることがある

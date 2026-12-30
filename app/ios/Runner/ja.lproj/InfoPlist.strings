@@ -1,4 +1,0 @@
-CFBundleDisplayName = "遠隔支援";
-NSCameraUsageDescription = "現場の映像を支援者に送るためと、写真を撮ってAIに聞くために使います。";
-NSMicrophoneUsageDescription = "会話と翻訳のためと、声でAIに質問するために使います。";
-NSLocalNetworkUsageDescription = "同じネットワークにあるサーバーや相手の端末と接続するために使います。";

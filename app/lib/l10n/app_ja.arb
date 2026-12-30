@@ -257,7 +257,7 @@
   "finishSpeaking": "話し終えたら押す",
   "cancelSpeaking": "話すのをやめる",
   "hearing": "声を文字にしています…",
-  "speakAgain": "言い直す",
+  "sayAgain": "言い直す",
   "speakAgainHint": "聞き違えていたら、もう一度話してください。質問の欄で文字を直して送ることもできます。",
   "notHeard": "聞き取れませんでした。マイクに近づいて、もう一度話してください。",
   "hearingFailed": "声を文字にできませんでした。もう一度話すか、質問を書いてください。",
@@ -278,5 +278,16 @@
   "@handsFreeIgnored": {"placeholders": {"heard": {"type": "String"}}},
   "handsFreePhotoMissed": "撮影できませんでした。もう一度話してください。",
   "handsFreeTurnOn": "マイクを入れる",
-  "handsFreeTurnOff": "マイクを切る"
+  "handsFreeTurnOff": "マイクを切る",
+  "offline": "オフラインです",
+  "offlineHint": "電波やWi-Fiを確かめてください。つながると自動で戻ります。",
+  "offlineAskHint": "質問は預かり、つながると自動で送ります。",
+  "offlineCallHint": "いまの声や映像は、相手に届いていません。",
+  "backOnline": "つながりました",
+  "peerOffline": "相手がオフラインです",
+  "peerOfflineHint": "声は届いていません。相手が戻るのを待っています。",
+  "videoFrozen": "映像が止まっています",
+  "saidWhileOffline": "オフラインの間の発言",
+  "waitingForLink": "つながるのを待っています",
+  "dontSend": "送るのをやめる"
 }

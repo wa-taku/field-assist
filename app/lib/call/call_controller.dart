@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart';
 
 import '../core/api_client.dart';
 import '../core/languages.dart';
+import '../core/server_link.dart';
 import '../devices/compact_text.dart';
 import '../devices/devices.dart';
 import 'audio_policy.dart';
@@ -72,12 +74,14 @@ class CallController extends ChangeNotifier {
   /// [broadcastId] を渡すとその配信に支援者として入り、渡さなければ配信を始める。
   CallController({
     required this.api,
+    required this.link,
     required this.me,
     required this.language,
     required this.devices,
     required this.pushToTalk,
     required this.holdMicWhilePlaying,
     String? broadcastId,
+    @visibleForTesting this.openRoom = _openRoom,
   }) : _broadcastId = broadcastId,
        isBroadcaster = broadcastId == null,
        captions = CaptionLog(me: me, language: language);
@@ -102,13 +106,24 @@ class CallController extends ChangeNotifier {
   /// iPhoneは、電話の間アプリを止めるので、続けて伝えられない。しばらくすると、通話からも抜ける。
   static const _holdPatience = Duration(seconds: 30);
 
-  /// 保留中のまま抜けた相手を待つ時間。サーバーは、60秒の猶予の後、10秒ごとの見回りで配信を終える。
+  /// 保留中や圏外のまま抜けた相手と、圏外の自分が戻るのを待つ時間。
+  ///
+  /// サーバーは、60秒の猶予の後、10秒ごとの見回りで配信を終える。
   static const _returnPatience = Duration(seconds: 75);
+
+  /// 一瞬の途切れでは合図を鳴らさないように、続くのを待つ時間。
+  static const _alertDelay = Duration(seconds: 2);
+
+  /// 届いている映像が止まっていないかを確かめる間隔。2回続けて進んでいなければ、止まったとみなす。
+  static const _videoInterval = Duration(seconds: 2);
 
   /// 支援者がAIに画像を送ったことを、配信者に知らせておく時間。
   static const _askedTime = Duration(seconds: 10);
 
   final ApiClient api;
+
+  /// サーバーに届くか。圏外から戻ったら、待たずにつなぎ直す。
+  final ServerLink link;
   final String me;
   final String language;
   final CallDevices devices;
@@ -116,6 +131,10 @@ class CallController extends ChangeNotifier {
   final bool holdMicWhilePlaying;
   final bool isBroadcaster;
   final CaptionLog captions;
+
+  @visibleForTesting
+  final Room Function(RoomOptions options) openRoom;
+  static Room _openRoom(RoomOptions options) => Room(roomOptions: options);
 
   String? _broadcastId;
   Room? _room;
@@ -142,6 +161,9 @@ class CallController extends ChangeNotifier {
   bool _translate = true;
   final _names = <String, String>{}; // 抜けた人の字幕にも名前を出すために、覚えておく
   bool _disposed = false;
+
+  /// 入り直した回数。入る途中でまた切れたとき、前の回をやめるために数える。
+  int _rejoins = 0;
   final _closed = Completer<void>();
 
   /// 相手と話したことがある。
@@ -171,6 +193,25 @@ class CallController extends ChangeNotifier {
 
   /// 保留中の相手と、その表示をやめる時刻。
   final Map<String, Timer> _held = {};
+
+  /// 通信が切れたまま抜けて、戻るのを待っている相手。
+  final Map<String, Timer> _gone = {};
+
+  /// 自分の通信が切れてから、あきらめるまで。
+  Timer? _giveUp;
+
+  /// 自分か相手の通信が切れていることを、合図で知らせるまでの待ち。
+  Timer? _alert;
+
+  /// 合図で知らせた。
+  bool _alerted = false;
+
+  /// 切れているのは、自分の通信。
+  bool _ownLoss = false;
+
+  Timer? _videoWatch;
+  num? _frames;
+  int _videoStops = 0;
 
   /// 受信を頼んで、まだ届いていないトラック。
   final Set<String> _requested = {};
@@ -265,6 +306,23 @@ class CallController extends ChangeNotifier {
   bool get isPeerOnHold =>
       peers.isEmpty ? _held.isNotEmpty : peers.every((p) => _held.containsKey(p.identity));
 
+  /// 自分の通信が切れていて、声も映像も相手に届かない。
+  bool get isCutOff => _phase == CallPhase.reconnecting;
+
+  /// 相手の通信が切れていて、声が届かない。そのために抜けて、戻るのを待っている間も含む。
+  ///
+  /// 自分が切れている間は、相手のことは分からない。電話中のiPhoneも通信が止まるので、保留を優先する。
+  bool get isPeerLost =>
+      (_phase == CallPhase.waiting || _phase == CallPhase.talking) &&
+      !isPeerOnHold &&
+      (peers.isEmpty ? _gone.isNotEmpty : peers.every(_isLost));
+
+  static bool _isLost(Participant participant) =>
+      participant.connectionQuality == ConnectionQuality.lost;
+
+  /// 見えている映像が、いまの様子ではない。
+  bool get isVideoFrozen => !isBroadcaster && (_videoStops > 1 || isCutOff || isPeerLost);
+
   /// 自分の声が届いているか。
   bool get isHeard => mic == MicState.open && (_room?.localParticipant?.isSpeaking ?? false);
 
@@ -275,7 +333,12 @@ class CallController extends ChangeNotifier {
   ///
   /// 保留中は使えない。電話に出ている配信者は、画像を送ったという知らせを見られず、iPhoneでは映像も止まる。
   bool get canAsk =>
-      !isBroadcaster && _assist && _phase == CallPhase.talking && !isOnHold && !isPeerOnHold;
+      !isBroadcaster &&
+      _assist &&
+      _phase == CallPhase.talking &&
+      !isOnHold &&
+      !isPeerOnHold &&
+      !isPeerLost;
 
   /// 支援者が、配信している映像の1枚をAIに送った。
   bool get wasAsked => _asked != null;
@@ -480,15 +543,15 @@ class CallController extends ChangeNotifier {
       _reportEnd();
       throw StateError('ended while connecting');
     }
-    final room = Room(
-      roomOptions: const RoomOptions(
+    final room = openRoom(
+      const RoomOptions(
         adaptiveStream: true,
         dynacast: true,
         // つなぎ直しでも同じカメラとマイクを使うので、切断時に止めない
         stopLocalTrackOnUnpublish: false,
       ),
     );
-    final events = room.createListener()..listen(_onEvent);
+    final events = room.createListener()..listen(onEvent);
     try {
       // 自分向けでない翻訳音声まで聞こえないよう、受信するものは自分で選ぶ
       await room.connect(
@@ -505,27 +568,90 @@ class CallController extends ChangeNotifier {
       _events = events;
       await _switching; // 切り替えで止まる前の映像を送らないように
       await room.localParticipant!.publishAudioTrack(_microphone!);
-      if (_muted) await _microphone!.mute(stopOnMute: false);
+      // つなぎ直している間に切り替えていれば、ここで合わせる
+      await (_muted
+          ? _microphone!.mute(stopOnMute: false)
+          : _microphone!.unmute(stopOnMute: false));
       if (_camera != null) await room.localParticipant!.publishVideoTrack(_camera!);
       await _applyCameraPause();
+      if (_room != room) throw StateError('cut off while joining');
     } on Object {
-      _room = null;
-      _events = null;
+      if (_room == room) _room = _events = null;
       await _closeRoom(room, events);
       rethrow;
     }
     _phase = CallPhase.waiting;
     if (isOnHold) _tellHold();
+    _onBack();
     _refresh();
+  }
+
+  /// 通信が切れて、つなぎ直している。
+  void _onCutOff() {
+    unawaited(_hurryBack());
+    if (_giveUp == null) captions.onCutOff();
+    _giveUp ??= Timer.periodic(_returnPatience, (timer) {
+      if (link.offline) unawaited(_finish(EndReason.connectionLost));
+    });
+    _setPhase(CallPhase.reconnecting);
+  }
+
+  /// 圏外から戻ってもつながらなければ、すぐに入り直す。
+  ///
+  /// LiveKitの部品は間を空けて試すので、任せると10秒以上かかることがある。
+  Future<void> _hurryBack() async {
+    final room = _room;
+    // 圏外なのか、通話の接続だけが切れたのかを確かめる
+    if (room == null || await link.check()) return;
+    while (link.offline) {
+      if (!isCutOff) return;
+      await Future.any([link.nextOnline, closed]);
+    }
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (isCutOff && _room == room) await _onDisconnected(null, retrySeconds: [0, ..._retrySeconds]);
+  }
+
+  /// つながり直した。切れている間に話されたことを、文字で受け取る。
+  void _onBack() {
+    final wasCutOff = _giveUp != null;
+    _giveUp?.cancel();
+    _giveUp = null;
+    if (wasCutOff) unawaited(_fetchMissed());
+  }
+
+  Future<void> _fetchMissed() async {
+    // 入り直した直後は、翻訳の係がまだ見えないことがある
+    for (var tries = 0; tries < 5; tries++) {
+      final room = _room, interpreter = _interpreter;
+      if (room == null || isCutOff) return; // 次につながったときに、あらためて受け取る
+      if (interpreter != null) {
+        try {
+          await room.localParticipant?.performRpc(
+            PerformRpcParams(
+              destinationIdentity: interpreter.identity,
+              method: 'missed_captions',
+              payload: '',
+            ),
+          );
+          return;
+        } on Object catch (error) {
+          debugPrint('could not get the missed captions: $error');
+        }
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
   }
 
   static Future<void> _closeRoom(Room? room, EventsListener<RoomEvent>? events) async {
     await events?.dispose();
+    // 残しておくと、部品がマイクとカメラまで閉じ、入り直しても声と映像が届かない。閉じるのは [_closeDevices]
+    room?.localParticipant?.trackPublications.clear();
     await room?.disconnect();
     await room?.dispose();
   }
 
-  void _onEvent(RoomEvent event) {
+  @visibleForTesting
+  void onEvent(RoomEvent event) {
     switch (event) {
       case DataReceivedEvent():
         _onData(event);
@@ -547,18 +673,34 @@ class CallController extends ChangeNotifier {
         // サーバー側からマイクを止められた場合も反映する
         _muted = true;
         _refresh();
-      case RoomReconnectingEvent() || RoomResumingEvent():
-        _setPhase(CallPhase.reconnecting);
+      case RoomAttemptReconnectEvent() || RoomResumingEvent():
+        // スマートフォンが圏外だと、部品はResumingも出さずに、電波が戻るのを待つ
+        _onCutOff();
+      case RoomReconnectingEvent():
+        // 同じ接続には戻れず、部品が入り直そうとしている。任せると、マイクを送り直せなくても知らせが来ず、
+        // アプリも同時に入り直して、マイクを取り合うことがある。入り直すのは、いつもアプリにする
+        unawaited(_onDisconnected(null, retrySeconds: [0, ..._retrySeconds]));
       case RoomReconnectedEvent():
         _requested.clear();
         _phase = CallPhase.waiting;
         _tellHold(); // 切れている間に変わったことが、届いていないかもしれない
+        _onBack();
         _refresh();
       case ParticipantConnectedEvent(:final participant):
         _release(participant.identity);
+        _gone.remove(participant.identity)?.cancel();
         _refresh();
       case ParticipantDisconnectedEvent(:final participant):
-        if (_held.containsKey(participant.identity)) _hold(participant.identity, _returnPatience);
+        final peer = participant.identity;
+        if (_held.containsKey(peer)) {
+          _hold(peer, _returnPatience);
+        } else if (_isLost(participant) && participant.kind == ParticipantKind.STANDARD) {
+          _gone[peer]?.cancel();
+          _gone[peer] = Timer(_returnPatience, () {
+            _gone.remove(peer);
+            _refresh();
+          });
+        }
         _refresh();
       case RoomDisconnectedEvent():
         unawaited(_onDisconnected(event.reason));
@@ -567,7 +709,10 @@ class CallController extends ChangeNotifier {
     }
   }
 
-  Future<void> _onDisconnected(DisconnectReason? reason) async {
+  Future<void> _onDisconnected(
+    DisconnectReason? reason, {
+    List<int> retrySeconds = _retrySeconds,
+  }) async {
     final room = _room, events = _events;
     if (room == null || _phase == CallPhase.ended) return;
     _room = null;
@@ -587,11 +732,18 @@ class CallController extends ChangeNotifier {
         return _finish(EndReason.openedElsewhere);
       default:
     }
-    _setPhase(CallPhase.reconnecting);
+    unawaited(link.check());
+    _onCutOff();
+    final turn = ++_rejoins;
     await _closeRoom(room, events);
-    for (final seconds in _retrySeconds) {
-      await Future<void>.delayed(Duration(seconds: seconds));
-      if (_phase != CallPhase.reconnecting) return;
+    await _keepMicrophone();
+    for (final seconds in retrySeconds) {
+      await Future.any([Future<void>.delayed(Duration(seconds: seconds)), link.nextOnline]);
+      // 圏外の間に試すと、戻った後も、届かない返事を待ち続けることがある
+      while (link.offline && isCutOff) {
+        await Future.any([link.nextOnline, closed]);
+      }
+      if (!isCutOff || turn != _rejoins) return;
       try {
         return await _connect();
       } on ApiException catch (error) {
@@ -600,8 +752,14 @@ class CallController extends ChangeNotifier {
       } on Object catch (error) {
         debugPrint('could not reconnect: $error');
       }
+      if (turn != _rejoins) return; // 入る途中でまた切れて、別の回が入り直している
     }
     await _finish(EndReason.connectionLost);
+  }
+
+  Future<void> _keepMicrophone() async {
+    if (_microphone != null) await devices.microphone.keepOn();
+    if (_microphone == null) await devices.microphone.close(); // その間に通話が終わった
   }
 
   /// つなぎ直しても直らないエラーなら、終了の理由を返す。
@@ -624,6 +782,13 @@ class CallController extends ChangeNotifier {
     _stopAllTails();
     _recordingCheck?.cancel();
     _notice?.cancel();
+    _giveUp?.cancel();
+    _alert?.cancel();
+    _videoWatch?.cancel();
+    for (final timer in _gone.values) {
+      timer.cancel();
+    }
+    _gone.clear();
     _holdReminder?.cancel();
     _holdReminder = null;
     _held.keys.toList().forEach(_release);
@@ -659,6 +824,7 @@ class CallController extends ChangeNotifier {
     await camera?.dispose();
     await microphone?.stop();
     await microphone?.dispose();
+    await devices.microphone.close();
     await devices.speaker.dispose();
   }
 
@@ -684,22 +850,39 @@ class CallController extends ChangeNotifier {
         _showOnDisplays(caption);
         if (caption.speaker == me) _setNotice(caption.missed);
         _notify();
+      case 'missed_caption':
+        final caption = Caption.parse(event.data);
+        if (caption != null && captions.add(caption, late: true)) _notify();
       case 'unheard':
-        final unheard = jsonDecode(utf8.decode(event.data)) as Map<String, dynamic>;
-        if (unheard['speaker'] != me) return;
+        if (_message(event.data)?['speaker'] != me) return;
         _setNotice(true);
         _notify();
       case 'voice':
-        final voice = jsonDecode(utf8.decode(event.data)) as Map<String, dynamic>;
-        if (voice['language'] != language || voice['speaker'] == me) return;
-        _setPlaying(voice['speaker'] as String, voice['playing'] as bool);
+        if (_message(event.data)
+            case {
+              'speaker': final String speaker,
+              'language': final String heard,
+              'playing': final bool playing,
+            }
+            when heard == language && speaker != me) {
+          _setPlaying(speaker, playing);
+        }
+    }
+  }
+
+  /// 通知の中身。版の違うサーバーから届いた、解釈できないものはnull。
+  static Map<String, dynamic>? _message(List<int> data) {
+    try {
+      return jsonDecode(utf8.decode(data)) as Map<String, dynamic>;
+    } on Object {
+      return null;
     }
   }
 
   void _onPeerHold(DataReceivedEvent event) {
     final peer = event.participantIdentity;
     if (!peers.any((p) => p.identity == peer)) return;
-    if (utf8.decode(event.data) == 'on') {
+    if (utf8.decode(event.data, allowMalformed: true) == 'on') {
       _hold(peer, _holdPatience);
     } else {
       _release(peer);
@@ -783,7 +966,55 @@ class CallController extends ChangeNotifier {
     }
     _syncTracks(room);
     _applyMic(room);
+    _watchVideo();
     _notify();
+  }
+
+  /// 映像のデータが届いているかを、続けて確かめる。
+  ///
+  /// 相手の回線が弱いと、通話はつながったまま、映像だけが止まる。画面には直前の映像が残り、
+  /// いまの様子だと思わせてしまう。
+  void _watchVideo() {
+    if (isBroadcaster || _videoWatch != null) return;
+    _videoWatch = Timer.periodic(_videoInterval, (_) => _checkVideo());
+  }
+
+  Future<void> _checkVideo() async {
+    final track = remoteVideo, before = _frames, wasFrozen = isVideoFrozen;
+    num? frames;
+    try {
+      if (track is RemoteVideoTrack) frames = (await track.getReceiverStats())?.framesDecoded;
+    } on Object catch (error) {
+      debugPrint('could not check the video: $error');
+    }
+    if (_disposed || _phase == CallPhase.ended) return;
+    // アプリが見えない間は、映像を受け取るのを自分から休んでいる
+    final visible = switch (WidgetsBinding.instance.lifecycleState) {
+      null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+      _ => false,
+    };
+    _frames = frames;
+    _videoStops = visible && frames != null && frames == before ? _videoStops + 1 : 0;
+    if (isVideoFrozen != wasFrozen) _notify();
+  }
+
+  /// 声が届かないことと、また届くようになったことを、合図でも知らせる。
+  void _updateAlert() {
+    final cut = _phase != CallPhase.ended && (isCutOff || isPeerLost);
+    if (cut) {
+      _ownLoss = isCutOff;
+      _alert ??= Timer(_alertDelay, () {
+        _alerted = true;
+        devices.alerts.lost();
+      });
+    } else if (_alert != null) {
+      _alert!.cancel();
+      _alert = null;
+      // 相手が戻らずに、待つのをやめたときは鳴らさない
+      final back = _phase == CallPhase.talking || (_ownLoss && _phase == CallPhase.waiting);
+      if (_alerted && back) devices.alerts.back();
+      _alerted = false;
+    }
   }
 
   void _syncTracks(Room room) {
@@ -849,6 +1080,8 @@ class CallController extends ChangeNotifier {
   }
 
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    _updateAlert();
+    notifyListeners();
   }
 }

@@ -58,7 +58,11 @@ def test_settings():
 def test_every_language_has_a_locale():
     assert set(languages.CODES) - set(voice.LOCALES) == {"ak", "rw"}  # Azureの一覧にない
     assert set(voice.LOCALES) <= set(languages.CODES)
-    assert set(voice.VOICES) == set(assistant.LANGUAGES)
+    # Azureに標準の声がない言語。文字だけで答える
+    assert set(languages.CODES) - set(voice.VOICES) == {"ak", "be", "ha", "rw", "sd"}
+    for code, name in voice.VOICES.items():
+        assert name.split("-")[0] == voice.LOCALES[code].split("-")[0], code
+        assert name.endswith("Neural") and "HD" not in name and "Multilingual" not in name, code
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -66,6 +70,12 @@ def test_every_language_has_a_locale():
     ("The pressure is 0.62 MPa. Close", ["The pressure is 0.62 MPa.", "Close"]),
     ("No. 3 is the main valve", ["No. 3 is the main valve"]),
     ("読めません。近くで写してください。", ["読めません。近くで写してください。", ""]),
+    ("Öffnen Sie das Ventil 3. Danach", ["Öffnen Sie das Ventil 3. Danach"]),  # 「3番目の」とも読める
+    ("वाल्व बंद करें। फिर", ["वाल्व बंद करें।", " फिर"]),
+    ("أغلق الصمام الآن. هل", ["أغلق الصمام الآن.", "هل"]),
+    ("کیا والو بند ہے؟ جی", ["کیا والو بند ہے؟", " جی"]),
+    ("ဗားကို ပိတ်ပါ။ ပြီး", ["ဗားကို ပိတ်ပါ။", " ပြီး"]),
+    ("សូមបិទវ៉ាល់។ បន្ទាប់", ["សូមបិទវ៉ាល់។", " បន្ទាប់"]),
     ("", [""])])
 def test_sentences(text, expected):
     assert voice.sentences(text) == expected
@@ -198,7 +208,21 @@ async def test_azure_is_sent_safe_text(monkeypatch):
         voices = voice.Voice(VoiceConfig(engine="azure", url=str(server.make_url("")).rstrip("/"),
                                          resource_id="/r", token="t-1"))
         await voices.say("A & B <break/>\x00", "en")
+        await voices.say("Isara ang balbula.", "fil")
     assert 'xml:lang="en-US"><voice name="en-US-AvaNeural">A &amp; B &lt;break/&gt;</voice>' in sent[0]
+    assert 'xml:lang="fil-PH"><voice name="fil-PH-BlessicaNeural">Isara' in sent[1]
+
+
+async def test_a_language_without_a_voice_is_answered_in_text(caplog):
+    engine = Engine()
+    say = voice.Voice(VoiceConfig(), engine).say
+    parts = [line async for line in assistant.Assistant(FAKE, Model("Rufe bawul ɗin.", " Jira.")).answer(
+        assistant.Question(b"", "?", "x"), say=lambda text: say(text, "ha"))]
+    result = lines("".join(parts))
+    assert [r for r in result if "silent" not in r] == [
+        {"text": "Rufe bawul ɗin."}, {"text": " Jira."}, {"done": True}]
+    assert sum("silent" in r for r in result) == 1 and not engine.said
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]  # 故障ではない
 
 
 # ---- API ----
@@ -295,10 +319,9 @@ async def test_the_answer_is_read_aloud_only_when_asked(world):  # noqa: F811
     person = await world.user("作業者")
     engine = world.app.state.voice._engine = Engine()
     world.app.state.assistant._model = Model("The model number is ABC-1.")
-    # タイ語の人への答えは英語なので、読み上げも英語にする
     result = lines((await ask_alone(person, language="th", aloud=True)).text)
     assert [next(iter(r)) for r in result] == ["text", "sound", "done"]
-    assert engine.said == [("The model number is ABC-1.", "en")]
+    assert engine.said == [("The model number is ABC-1.", "th")]
     assert [next(iter(r)) for r in lines((await ask_alone(person)).text)] == ["text", "done"]
 
 

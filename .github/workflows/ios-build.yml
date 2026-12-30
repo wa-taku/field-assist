@@ -48,11 +48,18 @@ jobs:
       - name: できたアプリの中身を確かめる
         working-directory: app/build/ios/iphoneos/Runner.app
         run: |
-          for file in PrivacyInfo.xcprivacy {en,ja,zh-Hans}.lproj/InfoPlist.strings; do test -f "$file"; done
+          test -f PrivacyInfo.xcprivacy
           value() { /usr/libexec/PlistBuddy -c "Print :$1" "${2:-Info.plist}"; }
+          # 許可の説明が、対応するどの言語にも入っているか
+          languages=$(value CFBundleLocalizations | grep -vE '[{}]')
+          for language in $languages; do
+            for key in NSCameraUsageDescription NSMicrophoneUsageDescription NSLocalNetworkUsageDescription; do
+              plutil -extract "$key" raw -o /dev/null "$language.lproj/InfoPlist.strings"
+            done
+          done
           test "$(value NSAppTransportSecurity:NSAllowsLocalNetworking)" = true
           name=$(plutil -extract CFBundleDisplayName raw ja.lproj/InfoPlist.strings)
-          echo "::notice title=ビルドできました::$name / $(value CFBundleIdentifier) / iOS $(value MinimumOSVersion)以降 / $(value DTXcode) / $(du -sh . | cut -f1)"
+          echo "::notice title=ビルドできました::$name / $(wc -w <<< "$languages" | tr -d ' ')言語 / $(value CFBundleIdentifier) / iOS $(value MinimumOSVersion)以降 / $(value DTXcode) / $(du -sh . | cut -f1)"
           ls Frameworks
 
       # ログを開かなくても、失敗の理由が分かるようにする

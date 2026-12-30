@@ -7,6 +7,7 @@ GitHubのマシンでは仮想端末のマイクに音を入れられないの�
 
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -16,11 +17,12 @@ import uiautomator2
 APP = "com.example.remote_assist"
 PEER = pathlib.Path(__file__).parents[1] / "ios-call" / "peer.py"
 out = pathlib.Path(sys.argv[1])
-scenes = sys.argv[2].split() if len(sys.argv) > 2 else ["broadcast", "watch", "alone", "voice"]
+scenes = sys.argv[2].split() if len(sys.argv) > 2 else ["broadcast", "watch", "alone", "voice", "offline"]
 phone = uiautomator2.connect()
 MY_HOLD = "The other person can see this"
 PEER_HOLD = "The other person is on hold"
 ANSWERED = "AI answer, for reference"
+OFFLINE = r"^You\S+re offline"
 
 
 missing = []  # 映像が届かなかったか、録音が止まっていた場面
@@ -53,7 +55,7 @@ def screen():
 
 
 def describe(title):
-    say(f"画面（{title}）:", " | ".join(words for words, *_ in screen()))
+    say(f"画面（{title}）:", " | ".join(words if on else f"{words}（押せない）" for words, _, on in screen()))
     phone.screenshot(str(out / f"{time.strftime('%H%M%S')}-{title}.png"))
 
 
@@ -392,14 +394,19 @@ def expect_mic(used, seconds=10):
     say(f"○ マイクを{'開いている' if used else '放した'}")
 
 
-def loudness(since):
+def loudness(since, name):
     """sinceの後にスピーカーへ出した音の大きさ（dB）。OSが残す記録で、無音の間は残らない。"""
-    levels, now = [], ""
+    levels, inside = [], False
     for line in adb("shell", "dumpsys", "media.audio_flinger").splitlines():
-        if stamp := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line):
-            now = stamp[1]
-        if now >= since and "[" in line:
-            levels += [float(x) for x in re.findall(r"-?\d+\.\d+", line.split("[", 1)[1].split("sum")[0])]
+        # 「時刻: [ 値 値 …」で始まり、続く音は「]」まで次の行に続く
+        if start := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+): \[(.*)", line):
+            inside, line = start[1] >= since, start[2]
+            if inside:
+                print(f"  {name}: {start[1]}から")
+        if inside:
+            values, end, _ = line.partition("]")
+            levels += map(float, re.findall(r"-?\d+\.\d+", values))
+            inside = not end
     return levels
 
 
@@ -447,18 +454,101 @@ def voice(_):
     expect("^Hear the answer again$", seconds=20)
     expect("^Could not read the answer aloud", shown=False)
     time.sleep(2)
-    spoken = loudness(since)
+    spoken = loudness(since, "読み上げ")
     since = device_time()
     tap("^Stop reading answers aloud$")
     time.sleep(4)
-    clicked = loudness(since)
+    clicked = loudness(since, "効果音")
     say(f"音の記録: 読み上げ {len(spoken)}個、ボタンの効果音だけ {len(clicked)}個")
     if len(spoken) < 15 or len(clicked) >= 15:
+        sound = re.compile(r"ExoPlayer|AudioTrack|AudioFlinger|MediaCodec|video_player|audio@|audio\.")
+        print("\n".join([x for x in adb("shell", "logcat", "-d", "-v", "time").splitlines() if sound.search(x)][-120:]))
         raise Failed("読み上げの音が、スピーカーに出たことを確かめられない")
     say("○ 読み上げの音が、スピーカーに出た")
     describe("読み上げた後")
     tap("^Close$")
     expect("^Broadcast")
+
+
+class Signal:
+    """端末の電波。切ると、サーバーのどの部品からも返事が来なくなる。"""
+
+    def __init__(self):
+        self.relay = subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name("relay.py")), "18000", "8000"])
+        time.sleep(1)
+        adb("reverse", "tcp:8000", "tcp:18000")
+        self.cut_at = 0.0
+
+    def cut(self):
+        self.relay.send_signal(signal.SIGSTOP)
+        self.cut_at = time.time()
+        say("★ 電波が切れた", adb("shell", "cmd", "connectivity", "airplane-mode", "enable"))
+
+    def heal(self, after=0):
+        """切ってから [after] 秒たっていなければ、そこまで待って戻す。"""
+        time.sleep(max(0, self.cut_at + after - time.time()))
+        self.relay.send_signal(signal.SIGCONT)
+        say("★ 電波が戻った", adb("shell", "cmd", "connectivity", "airplane-mode", "disable"))
+        return time.time()
+
+    def close(self):
+        self.heal()
+        adb("reverse", "tcp:8000", "tcp:8000")
+        self.relay.kill()
+
+
+def offline(peer):
+    """自分の電波が切れて戻る、相手の電波が切れて戻る、圏外でAIに聞く。"""
+    link = Signal()
+    try:
+        start_app()
+        tap("^Broadcast")
+        tap("^Start broadcast$")
+        expect("Test translation", seconds=60)
+        time.sleep(10)
+        peer.flowing(time.time())
+
+        link.cut()
+        expect(OFFLINE, seconds=20)
+        describe("圏外の通話")
+        if APP not in adb("shell", "dumpsys", "vibrator_manager"):
+            raise Failed("切れたことを、振動で知らせていない")
+        say("○ 切れたことを、振動で知らせた")
+        back = link.heal(after=25)
+        expect(OFFLINE, shown=False, seconds=30)
+        expect("^Said while you were offline", seconds=15)
+        describe("圏外から戻った後")
+        peer.flowing(back, seconds=40)
+
+        peer.process.send_signal(signal.SIGSTOP)
+        say("★ 相手の電波が切れた")
+        try:
+            expect("^The other person is offline", seconds=30)
+            describe("相手が圏外")
+        finally:
+            peer.process.send_signal(signal.SIGCONT)
+        say("★ 相手の電波が戻った")
+        expect("^The other person is offline", shown=False, seconds=30)
+        peer.flowing(time.time(), seconds=40)
+
+        start_app()
+        tap("^Ask AI")
+        tap("^Take photo$")
+        expect("^Read the gauge$")
+        link.cut()
+        tap("^Read the gauge$")
+        waiting = "Waiting for a connection"  # 答えの見出しと、1つの言葉にまとまっている
+        expect(waiting, seconds=30)
+        expect(OFFLINE)
+        describe("圏外で預かった質問")
+        link.heal(after=20)
+        expect(waiting, shown=False, seconds=30)
+        expect("これはテスト用の答えです", seconds=20)  # テスト用のAIは、いつも日本語で答える
+        describe("戻った後に届いた答え")
+        tap("^Close$")
+        expect("^Broadcast")
+    finally:
+        link.close()
 
 
 failed = []
@@ -467,7 +557,7 @@ for scene in scenes:
     # 1人で使う場面では、相手役は配信を待ち続けるだけになる
     peer = Peer("broadcast" if scene == "watch" else "watch", scene)
     try:
-        {"broadcast": broadcast, "watch": watch, "alone": alone, "voice": voice}[scene](peer)
+        {"broadcast": broadcast, "watch": watch, "alone": alone, "voice": voice, "offline": offline}[scene](peer)
         say(f"結果: {scene} " + ("映像か録音が止まった所があった" if missing else "成功"))
     except Exception as error:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")

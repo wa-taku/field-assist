@@ -2,6 +2,8 @@ import asyncio
 import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qsl
@@ -10,7 +12,7 @@ import google.auth
 import jwt
 import numpy as np
 import pytest
-from aiohttp import web
+from aiohttp import test_utils, web
 from livekit import rtc
 
 from agent import (check, glossary, google_federation, interpreter, languages, listening, models,
@@ -58,8 +60,8 @@ def test_languages_match_the_official_list_and_the_app():
         ro ru rw sd si sk sl sq sr su sv sw ta te th tr uk ur uz vi zh-Hans zh-Hant zu""".split())
     assert {languages.gemini_code(c) for c in languages.CODES} == official and len(official) == 78
     app = Path(__file__).parents[2] / "app/lib/core/languages.dart"
-    assert set(re.findall(r"^  '([\w-]+)': Language\(", app.read_text("utf-8"), re.M)) == set(
-        languages.CODES)
+    in_app = re.findall(r"^  '([\w-]+)': Language\(.*?ja: '([^']+)'", app.read_text("utf-8"), re.M | re.S)
+    assert dict(in_app) == languages.IN_JAPANESE and set(languages.IN_JAPANESE) == set(languages.CODES)
 
 
 def test_every_language_name_is_written_in_its_own_script():
@@ -94,7 +96,7 @@ def test_every_scene_is_ready_to_use():
     ids = [s["id"] for s in data["scenes"]]
     assert len(set(ids)) == len(ids)
     for scene in data["scenes"]:
-        assert set(scene["names"]) == {"ja", "en", "zh"} and scene["setting"].isascii()
+        assert {"ja", "en", "zh"} <= set(scene["names"]) and scene["setting"].isascii()
     assert {s for t in data["terms"] for s in t.get("scenes", [])} <= set(ids)
     assert set(check.JARGON) <= set(ids)
 
@@ -127,6 +129,17 @@ def test_the_way_to_split_speech_is_a_setting(monkeypatch):
     monkeypatch.setenv("TRANSLATION_SPLIT", "x")
     with pytest.raises(RuntimeError):
         make()
+
+
+@pytest.mark.parametrize("name", ["TRANSLATION_ENGINE", "TRANSLATION_SPLIT"])
+def test_wrong_settings_stop_the_agent_at_startup(name):
+    """起動してしまうと、最初の通話が始まるまで誤りに気付けない。"""
+    done = subprocess.run(
+        [sys.executable, "-m", "agent.main", "start"], capture_output=True, text=True, timeout=60,
+        env={**os.environ, "TRANSLATION_ENGINE": "fake", name: "x",
+             "LIVEKIT_URL": "ws://127.0.0.1:1", "LIVEKIT_API_KEY": "k", "LIVEKIT_API_SECRET": "s"})
+    assert done.returncode == 1
+    assert f"RuntimeError: {name}" in done.stderr
 
 
 def builder(nearby=()):
@@ -461,6 +474,36 @@ async def test_archive_sends_the_latest_captions_and_retries(monkeypatch):
     assert all(c["spoken_at"] > 1_700_000_000 for c in batch)
 
 
+async def test_a_refused_caption_does_not_hold_back_the_others(monkeypatch):
+    """1件だけ受け付けられない字幕があっても、残りは保存する。"""
+    monkeypatch.setattr("agent.archive.FLUSH_SECONDS", 60)
+    saved, posts = [], []
+
+    async def handler(request):
+        batch = await request.json()
+        posts.append(len(batch))
+        if any(c["language"] == "xx" for c in batch):
+            return web.json_response({"detail": "invalid_request"}, status=422)
+        saved.extend(c["id"] for c in batch)
+        return web.Response(status=204)
+
+    app = web.Application()
+    app.router.add_post("/v1/internal/broadcasts/{room}/captions", handler)
+    server = test_utils.TestServer(app)
+    await server.start_server()
+    try:
+        archive = CaptionArchive(str(server.make_url("/")), "s" * 32, "b_1")
+        for n, language in enumerate(["en", "xx", "en", "en"]):
+            archive.add(Caption(f"k-{n}", "u1", "ja", language, source="はい"))
+        assert await archive._flush()
+        assert saved == ["k-0", "k-2", "k-3"]
+        assert posts == [4, 1, 1, 1, 1]
+        await archive.aclose()
+        assert len(posts) == 5  # 断られたものを、送り直さない
+    finally:
+        await server.close()
+
+
 async def test_lost_subscription_is_requested_again(monkeypatch):
     """つなぎ直しの最中に、音声を受け取る要求が捨てられても、訳が出ないままにならない。"""
     monkeypatch.setattr(listening, "CHECK_SECONDS", 0.01)
@@ -477,7 +520,8 @@ async def test_lost_subscription_is_requested_again(monkeypatch):
     person = SimpleNamespace(
         kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
         track_publications={t.sid: t for t in tracks})
-    room = SimpleNamespace(remote_participants={"u": person})
+    room = rtc.EventEmitter()
+    room.remote_participants = {"u": person}
     watching = asyncio.create_task(listening.keep_subscribed(room, interpreter._is_microphone))
     while not requests:
         await asyncio.sleep(0.01)
@@ -490,6 +534,18 @@ async def test_lost_subscription_is_requested_again(monkeypatch):
     assert {sid for sid, _ in requests} == {"lost"}
     assert len(requests) == done  # 受け取れたら、それ以上は要求しない
 
+    # つなぎ直した直後は、見回りを待たずに要求する
+    monkeypatch.setattr(listening, "CHECK_SECONDS", 60)
+    requests.clear()
+    lost.subscribed = False
+    watching = asyncio.create_task(listening.keep_subscribed(room, interpreter._is_microphone))
+    await asyncio.sleep(0.03)
+    assert requests == []
+    room.emit("reconnected")
+    await asyncio.sleep(0.03)
+    watching.cancel()
+    assert requests == [("lost", False), ("lost", True)]
+
 
 class Studio:
     """人が出入りする部屋と、始めた翻訳・終えた翻訳の記録。"""
@@ -499,10 +555,12 @@ class Studio:
         room.local_participant = SimpleNamespace(
             identity="agent", track_publications={}, register_rpc_method=lambda *_: None)
         room.remote_participants = {}
+        room.connection_state = rtc.ConnectionState.CONN_CONNECTED
         self.started, self.closed = [], []
         self.talk = interpreter.Interpreter(room, Glossary([]), "fake", None, None)
+        room.local_participant.set_attributes = self._set_attributes
+        self.state = None
         monkeypatch.setattr(self.talk, "_start", self._start)
-        monkeypatch.setattr(self.talk, "_publish_state", self._publish_state)
 
     async def _start(self, pair):
         async def aclose():
@@ -510,15 +568,15 @@ class Studio:
         self.started.append(pair.track_sid)
         self.talk._sessions[pair] = SimpleNamespace(aclose=aclose)
 
-    async def _publish_state(self):
-        pass
+    async def _set_attributes(self, attributes):
+        self.state = attributes["translation"]
 
-    def enter(self, name, language, sid):
+    def enter(self, name, language, sid, subscribed=True):
         self.room.remote_participants[name] = SimpleNamespace(
             identity=name, attributes={"language": language},
             kind=rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD,
             track_publications={sid: SimpleNamespace(
-                sid=sid, source=rtc.TrackSource.SOURCE_MICROPHONE, subscribed=True)})
+                sid=sid, source=rtc.TrackSource.SOURCE_MICROPHONE, subscribed=subscribed)})
 
     async def after(self, event):
         self.room.emit(event)
@@ -543,6 +601,84 @@ async def test_translation_is_rebuilt_after_moving_to_another_livekit_server(mon
     await s.talk.aclose()
     assert sorted(s.started) == ["new-1", "new-2", "old-1", "old-2"]
     assert sorted(s.closed)[-2:] == ["old-1", "old-2"]
+
+
+async def test_nothing_is_sent_while_disconnected(monkeypatch):
+    """切れている間に送ると、返事を待ち続けて、つながった後の翻訳の開始が遅れる。"""
+    s = Studio(monkeypatch)
+    s.enter("worker", "ja", "w")
+    s.enter("supporter", "en", "s")
+    s.room.connection_state = rtc.ConnectionState.CONN_RECONNECTING
+    s.talk.start()
+    await asyncio.sleep(0.02)
+    assert s.state is None
+    s.room.connection_state = rtc.ConnectionState.CONN_CONNECTED
+    await s.after("reconnected")
+    await s.talk.aclose()
+    assert s.state == "on"
+
+
+async def test_captions_missed_while_offline_are_sent_again(monkeypatch):
+    """通信が切れていた人には、その間の相手の発言を文字で渡す。ほかの人が入る前の会話は渡さない。"""
+    def caption(name, speaker, language, translation, missed=False):
+        return Caption(name, speaker, "en", language, source="…", translation=translation,
+                       missed=missed)
+    s = Studio(monkeypatch)
+    sent = []
+
+    async def publish_data(payload, *, reliable, topic, destination_identities=None):
+        assert reliable and topic == ("missed_caption" if destination_identities else "caption")
+        if destination_identities:
+            sent.append((json.loads(payload)["id"], destination_identities))
+
+    async def ask(who):
+        sent.clear()
+        return await s.talk._send_missed(SimpleNamespace(caller_identity=who, payload=""))
+    s.room.local_participant.publish_data = publish_data
+    monkeypatch.setattr(interpreter, "RECENT_CAPTION_SECONDS", 0.2)
+    s.enter("ken", "en", "k")
+    s.talk.start()
+    await s.after("participant_connected")
+    s.talk._send_caption(caption("a", "ken", "ja", "入る前"))
+    s.enter("worker", "ja", "w")
+    await s.after("participant_connected")
+    unfinished = caption("b", "ken", "ja", "")
+    s.talk._send_caption(unfinished)
+    s.talk._send_caption(caption("c", "ken", "ja", "", missed=True))
+    s.talk._send_caption(caption("d", "worker", "en", "mine"))
+    s.talk._send_caption(caption("e", "ken", "zh", "其他语言"))
+    assert await ask("worker") == "1"
+    assert sent == [("c", ["worker"])]
+    unfinished.translation = "右の弁を閉めてください。"
+    s.talk._send_caption(unfinished)
+    assert await ask("worker") == "2"
+    assert [i for i, _ in sent] == ["b", "c"]  # 話した順
+    assert await ask("ken") == "1"
+    # 入り直した直後で、本人がまだ見えていなければ、見えるまで待つ
+    back = s.room.remote_participants.pop("worker")
+    asking = asyncio.create_task(ask("worker"))
+    await asyncio.sleep(0.05)
+    assert not asking.done()
+    s.room.remote_participants["worker"] = back
+    assert await asking == "2"
+    await asyncio.sleep(0.25)
+    assert await ask("worker") == "0"  # 古いものは送らない
+    assert await ask("stranger") == "0"
+    await s.talk.aclose()
+
+
+async def test_translation_waits_until_the_voice_arrives(monkeypatch):
+    """声が届く前に始めると、アプリが原音を止めるので、その間の発言がどちらでも伝わらない。"""
+    s = Studio(monkeypatch)
+    s.enter("worker", "ja", "w", subscribed=False)
+    s.enter("supporter", "en", "s")
+    s.talk.start()
+    await asyncio.sleep(0.02)
+    assert (s.started, s.state) == (["s"], "idle")
+    s.enter("worker", "ja", "w")
+    await s.after("track_subscribed")
+    await s.talk.aclose()
+    assert (s.started, s.state) == (["s", "w"], "on")
 
 
 async def test_switched_off_translation_comes_back_for_another_person(monkeypatch):

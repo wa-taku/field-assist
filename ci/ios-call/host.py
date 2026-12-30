@@ -10,10 +10,12 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 import time
 
 steps, folder = map(pathlib.Path, sys.argv[1:])
 name = steps.name.removesuffix("-steps.log")
+SERVERS = "livekit-server|uvicorn"
 
 
 def run(*command):
@@ -56,6 +58,20 @@ def look_inside():
     subprocess.Popen(["sudo", "spindump", app, "2", "10", "-noBinary", "-o", str(record)],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return f"アプリの中を調べる {record.name}"
+
+
+def watch_freeze():
+    """画面の処理が返事をしないと、アプリに差し込んだ部品（probe.m）が書いたら、すぐに中を調べる。
+
+    この結果は print しない。試験は、頼んだ操作の結果を行の数で待っている。
+    """
+    probe, seen = folder / f"{name}-probe.log", 0
+    while True:
+        text = probe.read_text(errors="replace") if probe.exists() else ""
+        if (count := text.count("画面の処理が、返事をしない")) > seen:
+            look_inside()
+        seen = count
+        time.sleep(1)
 
 
 def voice_returned(seconds=23, slow=False):
@@ -108,6 +124,10 @@ def do(order):
             return voice_returned(28, slow=True)
         case "アプリの中を調べる":
             return look_inside()
+        case "サーバーを止める":  # 返事が来なくなる。シミュレーターの通信だけを切ることは、できない
+            return run("pkill", "-STOP", "-f", SERVERS)
+        case "サーバーを動かす":
+            return run("pkill", "-CONT", "-f", SERVERS)
         case "アプリを止める":
             return run("pkill", "-STOP", "-x", "Runner")
         case "アプリを動かす":
@@ -117,6 +137,7 @@ def do(order):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=watch_freeze, daemon=True).start()
     done = 0
     while True:
         lines = steps.read_text().splitlines() if steps.exists() else []

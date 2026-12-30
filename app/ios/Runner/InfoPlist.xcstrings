@@ -1,0 +1,1448 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote Assist"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遠隔支援"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程协助"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "af" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Word gebruik om video van die werkplek na die helper te stuur en foto’s te neem om KI te vra."
+          }
+        },
+        "ak" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yɛde fa video firi adwumayɛbea kɔma ɔboafoɔ, na yɛde twa mfoni bisa AI."
+          }
+        },
+        "am" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "የስራ ቦታ ቪዲዮን ወደ ረዳቱ ለመላክ እና AI ለመጠየቅ ፎቶ ለማንሳት ይጠቅማል።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُستخدم لإرسال فيديو موقع العمل إلى المساعد ولالتقاط صور لسؤال الذكاء الاصطناعي."
+          }
+        },
+        "az" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İş yerindən köməkçiyə video göndərmək və Sİ-dən soruşmaq üçün şəkil çəkməkdə istifadə olunur."
+          }
+        },
+        "be" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выкарыстоўваецца, каб адпраўляць памочніку відэа з месца працы і рабіць фота для пытанняў ШІ."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Използва се за изпращане на видео от работното място до помощника и за снимки за въпроси към ИИ."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "কাজের জায়গার ভিডিও সহায়তাকারীকে পাঠাতে এবং AI-কে জিজ্ঞাসার জন্য ছবি তুলতে ব্যবহৃত হয়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveix per enviar vídeo del lloc de treball a l’assistent i fer fotos per preguntar a la IA."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používá se k posílání videa z pracoviště pomocníkovi a k focení pro dotazy na AI."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruges til at sende video fra arbejdspladsen til hjælperen og tage fotos til spørgsmål til AI."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird verwendet, um der unterstützenden Person Video vom Einsatzort zu senden und Fotos für Fragen an die KI aufzunehmen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Χρησιμοποιείται για αποστολή βίντεο από τον χώρο εργασίας στον βοηθό και για φωτογραφίες για ερωτήσεις στην ΤΝ."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used to send video from the site to your supporter, and to take photos you ask the AI about."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa para enviar video desde el lugar de trabajo a quien ayuda y para tomar fotos y preguntar a la IA."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasutatakse töökoha video saatmiseks abistajale ja fotode tegemiseks tehisarult küsimiseks."
+          }
+        },
+        "eu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lanlekuko bideoa laguntzaileari bidaltzeko eta AAri galdetzeko argazkiak ateratzeko erabiltzen da."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "برای فرستادن ویدیوی محل کار به پشتیبان و گرفتن عکس برای پرسش از هوش مصنوعی استفاده می‌شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytetään videon lähettämiseen työpaikalta auttajalle ja kuvien ottamiseen tekoälylle esitettäviä kysymyksiä varten."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ginagamit para magpadala ng video mula sa site sa tutulong, at para kumuha ng litratong itatanong sa AI."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sert à envoyer la vidéo du chantier à l’assistant et à prendre des photos pour interroger l’IA."
+          }
+        },
+        "gl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve para enviar vídeo do lugar de traballo ao asistente e facer fotos para preguntar á IA."
+          }
+        },
+        "gu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "કામના સ્થળનો વિડિયો મદદનીશને મોકલવા અને AI ને પૂછવા ફોટા પાડવા માટે વપરાય છે."
+          }
+        },
+        "ha" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana amfani da ita don aika bidiyon wurin aiki ga mai taimako da ɗaukar hotuna don tambayar AI."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "משמש לשליחת וידאו ממקום העבודה לעוזר ולצילום תמונות לשאלות ל-AI."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कार्यस्थल का वीडियो सहायक को भेजने और AI से पूछने के लिए फ़ोटो लेने में इस्तेमाल होता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Služi za slanje slike s radnog mjesta pomoćniku i za fotografiranje radi pitanja AI-ju."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videó küldésére szolgál a munkahelyről a segítőnek, és fotók készítésére az MI-nek feltett kérdésekhez."
+          }
+        },
+        "hy" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Օգտագործվում է աշխատավայրից օգնողին տեսանյութ ուղարկելու և ԱԲ-ին հարցնելու համար լուսանկարելու նպատակով։"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakan untuk mengirim video dari lokasi kerja ke pendamping dan mengambil foto untuk ditanyakan ke AI."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notað til að senda mynd af vinnustað til aðstoðarmanns og taka myndir til að spyrja gervigreind."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve a inviare il video dal posto di lavoro all’assistente e a scattare foto per chiedere all’IA."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現場の映像を支援者に送るためと、写真を撮ってAIに聞くために使います。"
+          }
+        },
+        "jv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakake kanggo ngirim video papan kerja menyang pambiyantu lan njupuk foto kanggo takon AI."
+          }
+        },
+        "ka" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "გამოიყენება სამუშაო ადგილიდან დამხმარესთვის ვიდეოს გასაგზავნად და AI-სთვის კითხვების ფოტოების გადასაღებად."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Жұмыс орнынан көмекшіге бейне жіберу және ЖИ-ден сұрау үшін суретке түсіруге қолданылады."
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ប្រើដើម្បីផ្ញើវីដេអូពីការដ្ឋានទៅអ្នកជំនួយ និងថតរូបដើម្បីសួរ AI។"
+          }
+        },
+        "kn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ಕೆಲಸದ ಸ್ಥಳದ ವೀಡಿಯೊವನ್ನು ಸಹಾಯಕರಿಗೆ ಕಳುಹಿಸಲು ಮತ್ತು AI ಅನ್ನು ಕೇಳಲು ಫೋಟೋ ತೆಗೆಯಲು ಬಳಸಲಾಗುತ್ತದೆ."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "현장 영상을 지원 담당자에게 보내고, 사진을 찍어 AI에게 묻는 데 사용합니다."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ໃຊ້ເພື່ອສົ່ງວິດີໂອຈາກບ່ອນເຮັດວຽກໃຫ້ຜູ້ຊ່ວຍເຫຼືອ ແລະ ຖ່າຍຮູບເພື່ອຖາມ AI."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naudojama siųsti vaizdą iš darbo vietos pagalbininkui ir fotografuoti klausimams DI."
+          }
+        },
+        "lv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izmanto, lai sūtītu video no darba vietas palīgam un fotografētu jautājumiem MI."
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служи за испраќање слика од работното место до помошникот и за фотографирање за прашања до ВИ."
+          }
+        },
+        "ml" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ജോലിസ്ഥലത്തെ വീഡിയോ സഹായിക്ക് അയയ്ക്കാനും AI യോട് ചോദിക്കാൻ ഫോട്ടോ എടുക്കാനും ഉപയോഗിക്കുന്നു."
+          }
+        },
+        "mn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ажлын байрнаас туслах хүн рүү видео илгээх, зураг авч AI-аас асуухад ашиглана."
+          }
+        },
+        "mr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कामाच्या ठिकाणचा व्हिडिओ मदतनीसाला पाठवण्यासाठी आणि AI ला विचारण्यासाठी फोटो काढायला वापरले जाते."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakan untuk menghantar video tapak kerja kepada pembantu dan mengambil foto untuk bertanya kepada AI."
+          }
+        },
+        "my" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "လုပ်ငန်းခွင်မှ ဗီဒီယိုကို ကူညီသူထံ ပို့ရန်နှင့် ဓာတ်ပုံရိုက်ပြီး AI ကို မေးရန် သုံးပါသည်။"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brukes til å sende video fra arbeidsstedet til hjelperen og ta bilder for spørsmål til AI."
+          }
+        },
+        "ne" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कार्यस्थलको भिडियो सहयोगीलाई पठाउन र फोटो खिचेर AI लाई सोध्न प्रयोग हुन्छ।"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt gebruikt om video van de werkplek naar de helper te sturen en foto’s te maken voor vragen aan de AI."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ਕੰਮ ਵਾਲੀ ਥਾਂ ਦੀ ਵੀਡੀਓ ਮਦਦਗਾਰ ਨੂੰ ਭੇਜਣ ਅਤੇ AI ਨੂੰ ਪੁੱਛਣ ਲਈ ਫ਼ੋਟੋਆਂ ਖਿੱਚਣ ਵਾਸਤੇ ਵਰਤਿਆ ਜਾਂਦਾ ਹੈ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Służy do wysyłania obrazu z miejsca pracy osobie pomagającej i robienia zdjęć do pytań do AI."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usada para enviar vídeo do local de trabalho a quem ajuda e para tirar fotos e perguntar à IA."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usada para enviar vídeo do local de trabalho a quem presta apoio e para tirar fotografias e perguntar à IA."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se folosește pentru a trimite asistentului imagini de la locul de muncă și pentru a face fotografii pentru întrebări către AI."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужна, чтобы отправлять помощнику видео с места работы и делать фото для вопросов ИИ."
+          }
+        },
+        "rw" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikoreshwa mu kohereza videwo yo ku kazi ku mufasha no gufata amafoto yo kubaza AI."
+          }
+        },
+        "sd" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ڪم جي جاءِ جي وڊيو مددگار ڏانهن موڪلڻ ۽ AI کان پڇڻ لاءِ فوٽو ڪڍڻ ۾ استعمال ٿئي ٿو."
+          }
+        },
+        "si" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "වැඩබිමේ වීඩියෝ සහායකයාට යැවීමට සහ AI ගෙන් ඇසීමට ඡායාරූප ගැනීමට භාවිත වේ."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používa sa na posielanie videa z pracoviska pomocníkovi a na fotenie pre otázky na AI."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uporablja se za pošiljanje slike z delovišča pomočniku in za fotografiranje za vprašanja UI."
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Përdoret për t’i dërguar ndihmësit video nga vendi i punës dhe për të bërë foto për të pyetur IA-në."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служи за слање слике с радног места помоћнику и за фотографисање ради питања AI-ју."
+          }
+        },
+        "su" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dipaké pikeun ngirim vidéo tempat gawé ka pangbantu sareng nyandak poto pikeun naros ka AI."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Används för att skicka video från arbetsplatsen till hjälparen och ta foton för frågor till AI."
+          }
+        },
+        "sw" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hutumika kutuma video ya eneo la kazi kwa msaidizi na kupiga picha za kuuliza AI."
+          }
+        },
+        "ta" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "பணியிட வீடியோவை உதவியாளருக்கு அனுப்பவும், AI-யிடம் கேட்கப் படமெடுக்கவும் பயன்படுகிறது."
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "పని స్థలం వీడియోను సహాయకునికి పంపడానికి, AI ని అడగడానికి ఫోటోలు తీయడానికి వాడతారు."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้ส่งวิดีโอจากหน้างานให้ผู้ช่วยเหลือ และถ่ายรูปเพื่อถาม AI"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sahadan destek veren kişiye video göndermek ve yapay zekâya sormak için fotoğraf çekmekte kullanılır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потрібна, щоб надсилати помічникові відео з місця роботи та робити фото для запитань ШІ."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "کام کی جگہ سے معاون کو ویڈیو بھیجنے اور AI سے پوچھنے کے لیے تصویریں لینے میں استعمال ہوتا ہے۔"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ish joyidan yordamchiga video yuborish va AI’dan so‘rash uchun suratga olishda ishlatiladi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng để gửi video từ hiện trường cho người hỗ trợ và chụp ảnh để hỏi AI."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于向支持人员发送现场画面，以及拍摄照片向AI提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用於將現場影像傳送給支援人員，以及拍照詢問 AI。"
+          }
+        },
+        "zu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isetshenziselwa ukuthumela ividiyo yendawo yomsebenzi kumsizi nokuthatha izithombe zokubuza i-AI."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "af" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Word gebruik vir die gesprek en die vertaling daarvan, en om KI met jou stem te vra."
+          }
+        },
+        "ak" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yɛde di nkɔmmɔ na yɛkyerɛ aseɛ, na yɛde nne bisa AI."
+          }
+        },
+        "am" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ለንግግሩ እና ለትርጉሙ፣ እንዲሁም AI በድምፅ ለመጠየቅ ይጠቅማል።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يُستخدم للمحادثة وترجمتها ولسؤال الذكاء الاصطناعي بالصوت."
+          }
+        },
+        "az" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Söhbət və onun tərcüməsi, həmçinin Sİ-dən səslə soruşmaq üçün istifadə olunur."
+          }
+        },
+        "be" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выкарыстоўваецца для размовы і яе перакладу, а таксама каб пытацца ў ШІ голасам."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Използва се за разговора и превода му, както и за питане на ИИ с глас."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "কথোপকথন ও তার অনুবাদের জন্য, এবং বলে AI-কে জিজ্ঞাসা করতে ব্যবহৃত হয়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveix per a la conversa i la seva traducció, i per preguntar a la IA amb la veu."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používá se k rozhovoru a jeho překladu a k hlasovým dotazům na AI."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruges til samtalen og oversættelsen af den og til at spørge AI med stemmen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird für das Gespräch und dessen Übersetzung sowie für Fragen an die KI per Stimme verwendet."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Χρησιμοποιείται για τη συνομιλία και τη μετάφρασή της, καθώς και για ερωτήσεις στην ΤΝ με φωνή."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used for the conversation and its translation, and to ask the AI questions by voice."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa para la conversación y su traducción, y para preguntar a la IA con la voz."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasutatakse vestluseks ja selle tõlkimiseks ning tehisarult häälega küsimiseks."
+          }
+        },
+        "eu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elkarrizketarako eta haren itzulpenerako, eta AAri ahotsez galdetzeko erabiltzen da."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "برای گفتگو و ترجمهٔ آن و پرسیدن از هوش مصنوعی با صدا استفاده می‌شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytetään keskusteluun ja sen kääntämiseen sekä tekoälyltä kysymiseen puhumalla."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ginagamit para sa usapan at sa salin nito, at para magtanong sa AI gamit ang boses."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sert à la conversation et à sa traduction, et à interroger l’IA à la voix."
+          }
+        },
+        "gl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve para a conversa e a súa tradución, e para preguntar á IA coa voz."
+          }
+        },
+        "gu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "વાતચીત અને તેના અનુવાદ માટે, તેમજ AI ને અવાજથી પૂછવા માટે વપરાય છે."
+          }
+        },
+        "ha" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana amfani da shi don hira da fassararta, da kuma tambayar AI da murya."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "משמש לשיחה ולתרגום שלה, וגם לשאלות ל-AI בקול."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "बातचीत और उसके अनुवाद के लिए, और AI से बोलकर पूछने के लिए इस्तेमाल होता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Služi za razgovor i njegov prijevod te za postavljanje pitanja AI-ju glasom."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A beszélgetéshez és fordításához, valamint az MI hanggal való kérdezéséhez használjuk."
+          }
+        },
+        "hy" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Օգտագործվում է զրույցի և դրա թարգմանության, ինչպես նաև ԱԲ-ին ձայնով հարցնելու համար։"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakan untuk percakapan, terjemahannya, dan bertanya ke AI dengan suara."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notað fyrir samtalið og þýðingu þess og til að spyrja gervigreind með röddinni."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve per la conversazione e la sua traduzione, e per chiedere all’IA a voce."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会話と翻訳のためと、声でAIに質問するために使います。"
+          }
+        },
+        "jv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakake kanggo omongan lan terjemahane, uga kanggo takon AI nganggo swara."
+          }
+        },
+        "ka" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "გამოიყენება საუბრისა და მისი თარგმანისთვის, ასევე AI-სთვის ხმით კითხვისთვის."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Әңгіме мен оның аудармасы үшін, сондай-ақ ЖИ-ден дауыспен сұрау үшін қолданылады."
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ប្រើសម្រាប់ការសន្ទនា និងការបកប្រែ ព្រមទាំងសួរ AI ដោយសំឡេង។"
+          }
+        },
+        "kn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ಸಂಭಾಷಣೆ ಮತ್ತು ಅದರ ಅನುವಾದಕ್ಕೆ, ಹಾಗೂ AI ಅನ್ನು ಧ್ವನಿಯಿಂದ ಕೇಳಲು ಬಳಸಲಾಗುತ್ತದೆ."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화와 번역, 그리고 목소리로 AI에게 질문하는 데 사용합니다."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ໃຊ້ສຳລັບການລົມກັນ ແລະ ການແປ, ແລະ ຖາມ AI ດ້ວຍສຽງ."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naudojamas pokalbiui ir jo vertimui bei klausti DI balsu."
+          }
+        },
+        "lv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izmanto sarunai un tās tulkošanai, kā arī lai jautātu MI ar balsi."
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служи за разговорот и неговиот превод и за прашување на ВИ со глас."
+          }
+        },
+        "ml" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "സംഭാഷണത്തിനും അതിന്റെ വിവർത്തനത്തിനും AI യോട് ശബ്ദത്തിൽ ചോദിക്കാനും ഉപയോഗിക്കുന്നു."
+          }
+        },
+        "mn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ярилцах, орчуулах болон дуугаараа AI-аас асуухад ашиглана."
+          }
+        },
+        "mr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "संभाषण आणि त्याचे भाषांतर, तसेच AI ला आवाजाने विचारण्यासाठी वापरले जाते."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakan untuk perbualan dan terjemahannya, serta untuk bertanya kepada AI dengan suara."
+          }
+        },
+        "my" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "စကားပြောခြင်းနှင့် ဘာသာပြန်ခြင်း၊ အသံဖြင့် AI ကို မေးခြင်းအတွက် သုံးပါသည်။"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brukes til samtalen og oversettelsen av den og til å spørre AI med stemmen."
+          }
+        },
+        "ne" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "कुराकानी र त्यसको अनुवादका लागि, र आवाजले AI लाई सोध्न प्रयोग हुन्छ।"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt gebruikt voor het gesprek en de vertaling ervan, en om de AI met uw stem vragen te stellen."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ਗੱਲਬਾਤ ਅਤੇ ਉਸਦੇ ਅਨੁਵਾਦ ਲਈ, ਅਤੇ AI ਨੂੰ ਆਵਾਜ਼ ਨਾਲ ਪੁੱਛਣ ਲਈ ਵਰਤਿਆ ਜਾਂਦਾ ਹੈ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Służy do rozmowy i jej tłumaczenia oraz do zadawania pytań AI głosem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usado na conversa e na tradução, e para perguntar à IA por voz."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usado na conversa e na tradução, e para perguntar à IA por voz."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se folosește pentru conversație și traducerea ei și pentru a întreba AI cu vocea."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужен для разговора и его перевода, а также чтобы спрашивать ИИ голосом."
+          }
+        },
+        "rw" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikoreshwa mu kiganiro no mu kugisemura, no kubaza AI ukoresheje ijwi."
+          }
+        },
+        "sd" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "گفتگو ۽ ان جي ترجمي لاءِ، ۽ AI کان آواز سان پڇڻ لاءِ استعمال ٿئي ٿو."
+          }
+        },
+        "si" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "සංවාදයට සහ එහි පරිවර්තනයට, සහ AI ගෙන් හඬින් ඇසීමට භාවිත වේ."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používa sa na rozhovor a jeho preklad a na hlasové otázky na AI."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uporablja se za pogovor in njegov prevod ter za spraševanje UI z glasom."
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Përdoret për bisedën dhe përkthimin e saj, si dhe për të pyetur IA-në me zë."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служи за разговор и његов превод и за постављање питања AI-ју гласом."
+          }
+        },
+        "su" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dipaké pikeun obrolan sareng tarjamahanana, ogé pikeun naros ka AI ku sora."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Används för samtalet och översättningen av det och för att fråga AI med rösten."
+          }
+        },
+        "sw" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hutumika kwa mazungumzo na tafsiri yake, na kuuliza AI kwa sauti."
+          }
+        },
+        "ta" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "உரையாடலுக்கும் அதன் மொழிபெயர்ப்புக்கும், பேசி AI-யிடம் கேட்கவும் பயன்படுகிறது."
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "సంభాషణకు, దాని అనువాదానికి, AI ని గొంతుతో అడగడానికి వాడతారు."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้สำหรับการสนทนา การแปล และการถาม AI ด้วยเสียง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Konuşma ve çevirisi ile yapay zekâya sesle soru sormak için kullanılır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потрібен для розмови та її перекладу, а також щоб запитувати ШІ голосом."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "گفتگو اور اس کے ترجمے کے لیے، اور AI سے بول کر پوچھنے کے لیے استعمال ہوتا ہے۔"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suhbat va uning tarjimasi hamda AI’dan ovoz bilan so‘rash uchun ishlatiladi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng cho cuộc trò chuyện, bản dịch và để hỏi AI bằng giọng nói."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于通话和翻译，以及用语音向AI提问。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用於通話和翻譯，以及用語音詢問 AI。"
+          }
+        },
+        "zu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isetshenziselwa ingxoxo nokuhunyushwa kwayo, nokubuza i-AI ngezwi."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "af" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Word gebruik om met ’n bediener of toestel op dieselfde netwerk te verbind."
+          }
+        },
+        "ak" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yɛde ka server anaa afidie a ɛwɔ network korɔ no ara so ho."
+          }
+        },
+        "am" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "በተመሳሳይ አውታረ መረብ ላይ ካለ ሰርቨር ወይም መሣሪያ ጋር ለመገናኘት ይጠቅማል።"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يُستخدم للاتصال بخادم أو جهاز على الشبكة نفسها."
+          }
+        },
+        "az" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eyni şəbəkədəki serverə və ya cihaza qoşulmaq üçün istifadə olunur."
+          }
+        },
+        "be" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выкарыстоўваецца для падключэння да сервера або прылады ў той жа сетцы."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Използва се за свързване със сървър или устройство в същата мрежа."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "একই নেটওয়ার্কে থাকা সার্ভার বা ডিভাইসের সঙ্গে সংযোগ করতে ব্যবহৃত হয়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveix per connectar-se a un servidor o dispositiu de la mateixa xarxa."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používá se k připojení k serveru nebo zařízení ve stejné síti."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruges til at oprette forbindelse til en server eller enhed på samme netværk."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird verwendet, um sich mit einem Server oder Gerät im selben Netzwerk zu verbinden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Χρησιμοποιείται για σύνδεση με διακομιστή ή συσκευή στο ίδιο δίκτυο."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used to connect to a server or device on the same network."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se usa para conectarse a un servidor o dispositivo en la misma red."
+          }
+        },
+        "et" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasutatakse samas võrgus oleva serveri või seadmega ühendamiseks."
+          }
+        },
+        "eu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sare bereko zerbitzari edo gailu batera konektatzeko erabiltzen da."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "برای اتصال به سرور یا دستگاهی در همان شبکه استفاده می‌شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käytetään yhteyden muodostamiseen samassa verkossa olevaan palvelimeen tai laitteeseen."
+          }
+        },
+        "fil" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ginagamit para kumonekta sa server o device na nasa parehong network."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sert à se connecter à un serveur ou à un appareil du même réseau."
+          }
+        },
+        "gl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve para conectarse a un servidor ou dispositivo da mesma rede."
+          }
+        },
+        "gu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "એ જ નેટવર્ક પરના સર્વર કે ડિવાઇસ સાથે કનેક્ટ થવા માટે વપરાય છે."
+          }
+        },
+        "ha" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana amfani da ita don haɗawa da sabar ko na'ura a kan hanyar sadarwa ɗaya."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "משמש להתחברות לשרת או למכשיר באותה רשת."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "उसी नेटवर्क पर मौजूद सर्वर या डिवाइस से कनेक्ट होने के लिए इस्तेमाल होता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Služi za povezivanje s poslužiteljem ili uređajem na istoj mreži."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Az azonos hálózaton lévő szerverhez vagy eszközhöz való kapcsolódáshoz használjuk."
+          }
+        },
+        "hy" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Օգտագործվում է նույն ցանցի սերվերին կամ սարքին միանալու համար։"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakan untuk terhubung ke server atau perangkat di jaringan yang sama."
+          }
+        },
+        "is" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notað til að tengjast þjóni eða tæki á sama neti."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve per connettersi a un server o a un dispositivo sulla stessa rete."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じネットワークにあるサーバーや相手の端末と接続するために使います。"
+          }
+        },
+        "jv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakake kanggo nyambung menyang server utawa piranti ing jaringan sing padha."
+          }
+        },
+        "ka" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "გამოიყენება იმავე ქსელის სერვერთან ან მოწყობილობასთან დასაკავშირებლად."
+          }
+        },
+        "kk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сол желідегі серверге немесе құрылғыға қосылу үшін қолданылады."
+          }
+        },
+        "km" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ប្រើដើម្បីភ្ជាប់ទៅម៉ាស៊ីនមេ ឬឧបករណ៍នៅលើបណ្តាញតែមួយ។"
+          }
+        },
+        "kn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ಅದೇ ನೆಟ್‌ವರ್ಕ್‌ನ ಸರ್ವರ್ ಅಥವಾ ಸಾಧನಕ್ಕೆ ಸಂಪರ್ಕಿಸಲು ಬಳಸಲಾಗುತ್ತದೆ."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "같은 네트워크에 있는 서버나 기기에 연결하는 데 사용합니다."
+          }
+        },
+        "lo" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ໃຊ້ເພື່ອເຊື່ອມຕໍ່ກັບເຊີບເວີ ຫຼື ອຸປະກອນໃນເຄືອຂ່າຍດຽວກັນ."
+          }
+        },
+        "lt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naudojama jungtis prie serverio ar įrenginio tame pačiame tinkle."
+          }
+        },
+        "lv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izmanto, lai savienotos ar serveri vai ierīci tajā pašā tīklā."
+          }
+        },
+        "mk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служи за поврзување со сервер или уред на истата мрежа."
+          }
+        },
+        "ml" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "അതേ നെറ്റ്‌വർക്കിലെ സെർവറിലേക്കോ ഉപകരണത്തിലേക്കോ കണക്റ്റ് ചെയ്യാൻ ഉപയോഗിക്കുന്നു."
+          }
+        },
+        "mn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нэг сүлжээнд байгаа сервер эсвэл төхөөрөмжтэй холбогдоход ашиглана."
+          }
+        },
+        "mr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "त्याच नेटवर्कवरील सर्व्हर किंवा डिव्हाइसशी जोडण्यासाठी वापरले जाते."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Digunakan untuk menyambung ke pelayan atau peranti pada rangkaian yang sama."
+          }
+        },
+        "my" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ကွန်ရက်တစ်ခုတည်းရှိ ဆာဗာ သို့မဟုတ် စက်နှင့် ချိတ်ဆက်ရန် သုံးပါသည်။"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brukes til å koble til en server eller enhet på samme nettverk."
+          }
+        },
+        "ne" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "एउटै नेटवर्कमा भएको सर्भर वा यन्त्रसँग जडान गर्न प्रयोग हुन्छ।"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt gebruikt om verbinding te maken met een server of apparaat op hetzelfde netwerk."
+          }
+        },
+        "pa" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ਉਸੇ ਨੈੱਟਵਰਕ ਦੇ ਸਰਵਰ ਜਾਂ ਡੀਵਾਈਸ ਨਾਲ ਕਨੈਕਟ ਹੋਣ ਲਈ ਵਰਤਿਆ ਜਾਂਦਾ ਹੈ।"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Służy do łączenia się z serwerem lub urządzeniem w tej samej sieci."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usada para conectar a um servidor ou aparelho na mesma rede."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usada para ligar a um servidor ou dispositivo na mesma rede."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se folosește pentru conectarea la un server sau dispozitiv din aceeași rețea."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нужно для подключения к серверу или устройству в той же сети."
+          }
+        },
+        "rw" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ikoreshwa mu guhuza na seriveri cyangwa igikoresho biri ku muyoboro umwe."
+          }
+        },
+        "sd" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ساڳئي نيٽ ورڪ تي سرور يا ڊوائيس سان ڳنڍجڻ لاءِ استعمال ٿئي ٿو."
+          }
+        },
+        "si" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "එකම ජාලයේ ඇති සේවාදායකයකට හෝ උපාංගයකට සම්බන්ධ වීමට භාවිත වේ."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Používa sa na pripojenie k serveru alebo zariadeniu v rovnakej sieti."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uporablja se za povezavo s strežnikom ali napravo v istem omrežju."
+          }
+        },
+        "sq" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Përdoret për t’u lidhur me një server ose pajisje në të njëjtin rrjet."
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Служи за повезивање са сервером или уређајем на истој мрежи."
+          }
+        },
+        "su" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dipaké pikeun nyambung ka server atawa alat dina jaringan nu sarua."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Används för att ansluta till en server eller enhet på samma nätverk."
+          }
+        },
+        "sw" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hutumika kuunganisha na seva au kifaa kilicho kwenye mtandao huo huo."
+          }
+        },
+        "ta" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "அதே நெட்வொர்க்கில் உள்ள சேவையகம் அல்லது சாதனத்துடன் இணையப் பயன்படுகிறது."
+          }
+        },
+        "te" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "అదే నెట్‌వర్క్‌లోని సర్వర్ లేదా పరికరానికి కనెక్ట్ కావడానికి వాడతారు."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ใช้เชื่อมต่อกับเซิร์ฟเวอร์หรืออุปกรณ์ในเครือข่ายเดียวกัน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aynı ağdaki bir sunucuya veya cihaza bağlanmak için kullanılır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Потрібно для підключення до сервера або пристрою в тій самій мережі."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسی نیٹ ورک پر موجود سرور یا ڈیوائس سے رابطے کے لیے استعمال ہوتا ہے۔"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir tarmoqdagi server yoki qurilmaga ulanish uchun ishlatiladi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dùng để kết nối với máy chủ hoặc thiết bị trong cùng mạng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用于连接同一网络中的服务器或设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用於連線到同一個網路上的伺服器或裝置。"
+          }
+        },
+        "zu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isetshenziselwa ukuxhuma kuseva noma idivayisi ekunethiwekhi efanayo."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

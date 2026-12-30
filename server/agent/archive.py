@@ -15,6 +15,7 @@ log = logging.getLogger("archive")
 
 FLUSH_SECONDS = 2
 MAX_BATCH = 200
+REFUSED = (400, 413, 422)  # 同じ内容を送り直しても、受け付けられない
 CLOSE_SECONDS = 8  # 通話が終わった後、残りを送り切るまで待つ時間
 CONTEXT_SECONDS = 3  # 通話の背景を待つ時間。届かなければ、背景なしで訳し始める
 
@@ -80,13 +81,20 @@ class CaptionArchive:
 
     async def _flush(self) -> bool:
         """すべて送れたらTrue。"""
+        size = MAX_BATCH
         while self._changed:
-            batch = dict(list(self._changed.items())[:MAX_BATCH])
+            batch = dict(list(self._changed.items())[:size])
             try:
                 async with self._http.post(self._url, json=list(batch.values()),
                                            headers=authorization(self._secret, self._room,
                                                                   "captions")) as r:
-                    r.raise_for_status()
+                    if r.status in REFUSED and size > 1:
+                        size = 1  # どれか1件のために、残りまで保存できなくならないように、分けて送る
+                        continue
+                    if r.status in REFUSED:
+                        log.error("the API refused a caption: %d", r.status)
+                    else:
+                        r.raise_for_status()
             except (aiohttp.ClientError, TimeoutError) as e:
                 log.warning("failed to save captions: %s", e)
                 return False

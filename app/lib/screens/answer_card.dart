@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api_client.dart';
+import '../core/languages.dart';
 import '../l10n/strings.dart';
 import 'answer_reader.dart';
 import 'errors.dart';
@@ -33,9 +35,11 @@ class AnswerCard extends StatelessWidget {
     required this.byVoice,
     required this.picture,
     required this.answer,
+    required this.language,
     required this.busy,
     required this.error,
     required this.reader,
+    this.onDrop,
   });
 
   final String asked;
@@ -44,11 +48,17 @@ class AnswerCard extends StatelessWidget {
   /// 送った画像（JPEG）。なければ、言葉だけで質問した。
   final Uint8List? picture;
   final String answer;
+
+  /// 答えの言語。
+  final String language;
   final bool busy;
   final String? error;
 
   /// 読み上げ。nullなら、声を使わない。
   final AnswerReader? reader;
+
+  /// 圏外なので、質問を預かって、つながるのを待っている。押すと、送らずに捨てる。
+  final VoidCallback? onDrop;
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +92,7 @@ class AnswerCard extends StatelessWidget {
                           const WidgetSpan(
                             alignment: PlaceholderAlignment.middle,
                             child: Padding(
-                              padding: EdgeInsets.only(right: 4),
+                              padding: EdgeInsetsDirectional.only(end: 4),
                               child: Icon(Icons.mic, size: 16),
                             ),
                           ),
@@ -90,6 +100,9 @@ class AnswerCard extends StatelessWidget {
                       ],
                     ),
                     style: quiet,
+                    textDirection: Bidi.detectRtlDirectionality(asked)
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
                   ),
                 ),
               ],
@@ -111,7 +124,16 @@ class AnswerCard extends StatelessWidget {
               ],
             ),
             if (answer.isNotEmpty)
-              SelectableText(answer, style: theme.textTheme.bodyLarge)
+              // SelectableTextは、ブラウザ版では、画面の読み上げ機能に中身が伝わらない
+              SelectionArea(
+                child: Text(
+                  answer,
+                  textDirection: textDirection(language),
+                  style: theme.textTheme.bodyLarge?.copyWith(locale: textLocale(language)),
+                ),
+              )
+            else if (onDrop case final onDrop?)
+              WaitingForLink(onDrop: onDrop)
             else if (busy)
               Text(strings.aiThinking),
             if (reader?.failed ?? false) Text(strings.readingFailed, style: quiet),
@@ -122,6 +144,35 @@ class AnswerCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 質問を預かって、つながるのを待っていること。
+class WaitingForLink extends StatelessWidget {
+  const WaitingForLink({super.key, required this.onDrop});
+
+  final VoidCallback onDrop;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = Strings.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Row(
+            spacing: 8,
+            children: [
+              const Icon(Icons.schedule_send_outlined, size: 20),
+              Expanded(child: Text(strings.waitingForLink)),
+            ],
+          ),
+        ),
+        OutlinedButton(onPressed: onDrop, child: Text(strings.dontSend)),
+      ],
     );
   }
 }

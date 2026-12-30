@@ -250,7 +250,7 @@
   "finishSpeaking": "Press when you finish",
   "cancelSpeaking": "Cancel speaking",
   "hearing": "Turning your voice into text…",
-  "speakAgain": "Say it again",
+  "sayAgain": "Say it again",
   "speakAgainHint": "If it misheard you, speak again, or correct the text in the question box and send it.",
   "notHeard": "Could not hear you. Move closer to the microphone and speak again.",
   "hearingFailed": "Could not turn your voice into text. Speak again, or type your question.",
@@ -270,5 +270,16 @@
   "handsFreeIgnored": "Not taken as a question: “{heard}”",
   "handsFreePhotoMissed": "Could not take a photo. Please ask again.",
   "handsFreeTurnOn": "Turn the microphone on",
-  "handsFreeTurnOff": "Turn the microphone off"
+  "handsFreeTurnOff": "Turn the microphone off",
+  "offline": "You’re offline",
+  "offlineHint": "Check your mobile signal or Wi-Fi. The app reconnects by itself.",
+  "offlineAskHint": "Your question is kept and sent once you’re back online.",
+  "offlineCallHint": "Your voice and video aren’t reaching the other person.",
+  "backOnline": "Back online",
+  "peerOffline": "The other person is offline",
+  "peerOfflineHint": "They can’t hear you. Waiting for them to come back.",
+  "videoFrozen": "The video is frozen",
+  "saidWhileOffline": "Said while you were offline",
+  "waitingForLink": "Waiting for a connection",
+  "dontSend": "Don’t send"
 }

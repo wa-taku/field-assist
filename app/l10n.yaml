@@ -3,3 +3,5 @@ template-arb-file: app_ja.arb
 output-localization-file: strings.dart
 output-class: Strings
 nullable-getter: false
+# 訳のない言語は、英語で出す
+preferred-supported-locales: [en]

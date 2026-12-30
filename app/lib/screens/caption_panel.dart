@@ -43,10 +43,11 @@ class CaptionPanel extends StatelessWidget {
           final mine = caption.speaker == call.me;
           // 幅は文の長さに合わせ、左右に寄せて、どちらの発言かを見分けられるようにする
           return Align(
-            alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+            alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
             child: CaptionTile(
               caption: caption,
               mine: mine,
+              late: call.captions.isLate(caption),
               compact: constraints.maxHeight < 200,
               speakerName: !mine && others.length > 1 ? call.nameOf(caption.speaker) : null,
             ),
@@ -62,12 +63,16 @@ class CaptionTile extends StatelessWidget {
     super.key,
     required this.caption,
     required this.mine,
+    this.late = false,
     this.compact = false,
     this.speakerName,
   });
 
   final Caption caption;
   final bool mine;
+
+  /// 自分の通信が切れていた間の発言。
+  final bool late;
 
   /// 場所が狭いとき。下から見えるので、自分が読む文を最後に置き、読まない言語の文は1行にする。
   final bool compact;
@@ -77,10 +82,8 @@ class CaptionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
     // 右から左に書く言語の文は、どちらの発言でも右にそろえる
-    TextDirection direction(String language) =>
-        languages[language]?.rtl ?? false ? TextDirection.rtl : TextDirection.ltr;
     TextAlign align(String language) =>
-        direction(language) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
+        textDirection(language) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
     // 自分が読む言語の文を大きく出す。相手の発言なら訳、自分の発言なら聞き取られた原文
     final translation = caption.translation.isEmpty
         ? Text(
@@ -94,7 +97,7 @@ class CaptionTile extends StatelessWidget {
             maxLines: compact && mine ? 1 : null,
             overflow: compact && mine ? TextOverflow.ellipsis : null,
             textAlign: align(caption.language),
-            textDirection: direction(caption.language),
+            textDirection: textDirection(caption.language),
             style:
                 (mine
                         ? theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)
@@ -111,7 +114,7 @@ class CaptionTile extends StatelessWidget {
             maxLines: compact && !mine ? 1 : null,
             overflow: compact && !mine ? TextOverflow.ellipsis : null,
             textAlign: align(caption.sourceLanguage),
-            textDirection: direction(caption.sourceLanguage),
+            textDirection: textDirection(caption.sourceLanguage),
             style:
                 (mine
                         ? theme.textTheme.bodyLarge
@@ -135,7 +138,7 @@ class CaptionTile extends StatelessWidget {
       ),
     );
     return Container(
-      margin: EdgeInsets.only(bottom: 10, left: mine ? 48 : 0, right: mine ? 0 : 24),
+      margin: EdgeInsetsDirectional.only(bottom: 10, start: mine ? 48 : 0, end: mine ? 0 : 24),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
       decoration: BoxDecoration(
         color: mine
@@ -149,9 +152,12 @@ class CaptionTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 3,
         children: [
-          if (mine || speakerName != null)
+          if (mine || speakerName != null || late)
             Text(
-              mine ? strings.you : speakerName!,
+              [
+                if (mine) strings.you else ?speakerName,
+                if (late) strings.saidWhileOffline,
+              ].join(' · '),
               style: theme.textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
           if (compact) ...[

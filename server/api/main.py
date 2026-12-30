@@ -2,19 +2,23 @@
 
 import asyncio
 import base64
-import binascii
 import contextlib
 import datetime
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from typing import Annotated, Literal
 
+import aiohttp
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+import psycopg
+from fastapi import Depends, FastAPI, HTTPException, Path, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, StringConstraints
+from fastapi.responses import JSONResponse, StreamingResponse
+from livekit.api import TwirpError
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, StringConstraints
 from starlette.datastructures import Headers
 from starlette.types import Scope
 
@@ -36,11 +40,28 @@ from .store import Full, NotFound, Retention, Store, TranslationFull, open_pool
 log = logging.getLogger("api")
 
 Language = Literal[languages.CODES]
-Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+def _visible(name: str) -> str:
+    if not any(c.isprintable() and not c.isspace() for c in name):
+        raise ValueError("no visible character")
+    return name
+
+
+def _without(pattern: str) -> BeforeValidator:
+    return BeforeValidator(lambda x: re.sub(pattern, "", x) if isinstance(x, str) else x)
+
+
+# データベースに入らない文字を除く。混ざると、その行を保存できず、同じ操作が失敗し続ける
+Storable = Annotated[str, _without("[\x00\ud800-\udfff]")]
+# 名前は、ほかの人の画面の1行に出る。改行と、周りの文字の並びまで逆にする印を除く
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40),
+                 AfterValidator(_visible),
+                 _without("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")]
+Id = Annotated[str, Path(pattern=r"^[\x21-\x7e]{1,100}$")]
 Days = Annotated[int, Field(ge=1, le=3650)] | None  # Noneなら自動では消さない
 CurrentUser = Annotated[User, Depends(auth.current_user)]
 CurrentIdentity = Annotated[Identity, Depends(auth.current_identity)]
-
 
 
 class Login(BaseModel):
@@ -67,7 +88,7 @@ class ServerInfo(BaseModel):
 
 
 class SignIn(BaseModel):
-    access_code: str
+    access_code: Annotated[str, StringConstraints(max_length=200)]
     name: Name
 
 
@@ -101,7 +122,7 @@ class Start(Enter):
     keep_captions: bool = False
     captions_days: Days = None
     scene: Annotated[str, StringConstraints(max_length=40)] | None = None
-    topic: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    topic: Annotated[Storable, StringConstraints(strip_whitespace=True, max_length=200)] = ""
 
 
 class Context(BaseModel):
@@ -131,7 +152,7 @@ class Ask(BaseModel):
     def photo(self) -> bytes:
         try:
             image = base64.b64decode(self.image, validate=True)
-        except binascii.Error:
+        except ValueError:
             image = b""
         if not image.startswith(b"\xff\xd8\xff"):
             raise HTTPException(422, "invalid_image")
@@ -166,7 +187,7 @@ class Spoken(Alone):
     def pcm(self) -> bytes:
         try:
             sound = base64.b64decode(self.sound, validate=True)
-        except binascii.Error:
+        except ValueError:
             sound = b""
         if not sound or len(sound) % 2:
             raise HTTPException(422, "invalid_sound")
@@ -255,14 +276,14 @@ class ChangeRetention(BaseModel):
 
 
 class CaptionToSave(BaseModel):
-    id: Annotated[str, StringConstraints(max_length=100)]
-    speaker: Annotated[str, StringConstraints(max_length=100)]
+    id: Annotated[Storable, StringConstraints(max_length=100)]
+    speaker: Annotated[Storable, StringConstraints(max_length=100)]
     source_language: Language
     language: Language
-    source: str
-    translation: str
-    terms: list[dict]
-    spoken_at: float
+    source: Storable
+    translation: Storable
+    terms: list[dict[str, Storable]]
+    spoken_at: Annotated[float, Field(ge=0, lt=1e11)]  # 秒。データベースと画面で扱える範囲
 
 
 class RecordingWork(BaseModel):
@@ -277,8 +298,8 @@ class RecordingWork(BaseModel):
 
 class RecordingReport(BaseModel):
     state: Literal["recording", "saved", "failed"]
-    seconds: Annotated[float, Field(ge=0)]
-    bytes: Annotated[int, Field(ge=0)]
+    seconds: Annotated[float, Field(ge=0, lt=1e9)]
+    bytes: Annotated[int, Field(ge=0, lt=2**63)]
 
 
 class RecordingOrder(BaseModel):
@@ -407,6 +428,25 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                        allow_methods=["GET", "POST", "PATCH", "DELETE"],
                        allow_headers=["authorization", "content-type"])
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+        """どの項目が誤りかだけを返す。
+
+        既定では送られた値も返すので、数でない値（NaN）や壊れた文字があると、応答を作れずに500になる。
+        """
+        return JSONResponse({"detail": "invalid_request", "errors": [
+            {"where": [str(x) for x in e["loc"]], "type": e["type"]} for e in error.errors()[:20]]},
+            422)
+
+    @app.exception_handler(psycopg.OperationalError)
+    @app.exception_handler(TwirpError)
+    @app.exception_handler(aiohttp.ClientError)
+    @app.exception_handler(TimeoutError)
+    async def unavailable(request: Request, error: Exception) -> JSONResponse:
+        """データベースかLiveKitにつながらない。待てば直るものなので、APIの不具合（500）と分ける。"""
+        log.error("unavailable: %s %s: %s", request.method, request.url.path, type(error).__name__)
+        return JSONResponse({"detail": "server_unavailable"}, 503)
+
     def connection(request: Request, broadcast_id: str, user: User, role: str, language: str,
                    retention: Retention, assist: bool = False) -> Connection:
         return Connection(
@@ -520,7 +560,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         return connection(request, broadcast_id, user, "broadcaster", body.language, retention)
 
     @app.post("/v1/broadcasts/{broadcast_id}/join")
-    async def join(request: Request, broadcast_id: str, body: Enter, user: CurrentUser) -> Connection:
+    async def join(request: Request, broadcast_id: Id, body: Enter, user: CurrentUser) -> Connection:
         store, gateway = request.app.state.store, request.app.state.livekit
         try:
             seat = await store.join(broadcast_id, user, body.language)
@@ -540,7 +580,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                           seat.role == "supporter" and await may_ask(request, user))
 
     @app.post("/v1/broadcasts/{broadcast_id}/questions")
-    async def ask(request: Request, broadcast_id: str, body: Ask,
+    async def ask(request: Request, broadcast_id: Id, body: Ask,
                   user: CurrentUser) -> StreamingResponse:
         """映像の1枚についての質問に、AIが答える。通話中の支援者だけが使える。"""
         if not await may_ask(request, user):
@@ -577,8 +617,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             body.turns()), say=aloud(request, body))
 
     def aloud(request: Request, body: Alone):
-        voices, language = request.app.state.voice, assistant.answer_language(body.language)
-        return (lambda text: voices.say(text, language)) if body.aloud and voices else None
+        voices = request.app.state.voice
+        return (lambda text: voices.say(text, body.language)) if body.aloud and voices else None
 
     async def hear(request: Request, body: Spoken, user: User) -> str:
         if request.app.state.voice is None or not await may_ask(request, user):
@@ -630,15 +670,18 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         return stream(lines())
 
     @app.post("/v1/broadcasts/{broadcast_id}/leave", status_code=204)
-    async def leave(request: Request, broadcast_id: str, user: CurrentUser) -> None:
+    async def leave(request: Request, broadcast_id: Id, user: CurrentUser) -> None:
         await request.app.state.store.leave(broadcast_id, user.id, by_choice=True)
         request.app.state.recorder.poke(broadcast_id)
 
     @app.post("/v1/broadcasts/{broadcast_id}/end", status_code=204)
-    async def end(request: Request, broadcast_id: str, user: CurrentUser) -> None:
+    async def end(request: Request, broadcast_id: Id, user: CurrentUser) -> None:
         if await request.app.state.store.end(broadcast_id, "ended", by=user.id):
-            await request.app.state.livekit.delete_room(broadcast_id)
             request.app.state.recorder.poke(broadcast_id)
+            try:
+                await request.app.state.livekit.delete_room(broadcast_id)
+            except Exception:  # 配信は終わっている。ルームは見回りが閉じる
+                log.exception("failed to close the room of %s", broadcast_id)
 
     # ---- 履歴 ----
 
@@ -661,7 +704,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
                 for r in await request.app.state.store.history(user)]
 
     @app.get("/v1/history/{broadcast_id}")
-    async def history_detail(request: Request, broadcast_id: str, user: CurrentUser) -> HistoryDetail:
+    async def history_detail(request: Request, broadcast_id: Id, user: CurrentUser) -> HistoryDetail:
         item = await visible(request, broadcast_id, user)
         store, blobs = request.app.state.store, request.app.state.storage
         recordings = await store.recordings(broadcast_id) if item["has_recording"] else []
@@ -677,7 +720,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             report=Report(state=report["state"], **(report["content"] or {})) if report else None)
 
     @app.patch("/v1/history/{broadcast_id}", status_code=204)
-    async def change_retention(request: Request, broadcast_id: str, body: ChangeRetention,
+    async def change_retention(request: Request, broadcast_id: Id, body: ChangeRetention,
                                user: CurrentUser) -> None:
         await owned(request, broadcast_id, user)
         await request.app.state.store.change_retention(broadcast_id, user, {
@@ -686,7 +729,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
         await purge(request)
 
     @app.delete("/v1/history/{broadcast_id}", status_code=204)
-    async def delete_history(request: Request, broadcast_id: str, user: CurrentUser) -> None:
+    async def delete_history(request: Request, broadcast_id: Id, user: CurrentUser) -> None:
         await owned(request, broadcast_id, user)
         await request.app.state.store.change_retention(
             broadcast_id, user, {"recording": 0, "captions": 0})
@@ -715,7 +758,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(403, "wrong_broadcast")
 
     @app.get("/v1/internal/broadcasts/{broadcast_id}/context")
-    async def context(request: Request, broadcast_id: str) -> Context:
+    async def context(request: Request, broadcast_id: Id) -> Context:
         check_agent(request, broadcast_id, "context")
         try:
             return Context(**await request.app.state.store.context(broadcast_id))
@@ -723,7 +766,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             raise HTTPException(404) from None
 
     @app.post("/v1/internal/broadcasts/{broadcast_id}/captions", status_code=204)
-    async def save_captions(request: Request, broadcast_id: str,
+    async def save_captions(request: Request, broadcast_id: Id,
                             body: Annotated[list[CaptionToSave], Field(max_length=500)]) -> None:
         check_agent(request, broadcast_id, "captions")
         await request.app.state.store.save_captions(broadcast_id, [c.model_dump() for c in body])
@@ -741,7 +784,7 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             upload_url=blobs.upload_url(work["path"]))
 
     @app.post("/v1/internal/recordings/{recording_id}")
-    async def report_recording(request: Request, recording_id: str,
+    async def report_recording(request: Request, recording_id: Id,
                                body: RecordingReport) -> RecordingOrder:
         check_agent(request, "recorder", "recorder")
         try:

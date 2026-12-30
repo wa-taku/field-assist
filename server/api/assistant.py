@@ -19,6 +19,7 @@ import aiohttp
 
 from agent.glossary import GLOSSARY, Glossary, load_scenes
 from agent.google_federation import configure
+from agent.languages import IN_JAPANESE, NAMES, base
 
 from . import azure_identity
 from .config import AssistConfig
@@ -33,9 +34,6 @@ NO_TIMEOUT = aiohttp.ClientTimeout(total=None)  # 待つ時間は Assistant が�
 AZURE_AI = "https://ai.azure.com"
 FINE = ("answered", "photo", "ignored", "canceled")
 LOCAL_SECONDS = 300          # 手元のPCのCPUだけで動かすと、答え始めるまでに時間がかかる
-
-# 答えを書く言語。ほかの言語を話す人には、英語で答える
-LANGUAGES = {"ja": "日本語", "en": "英語", "zh": "中国語（簡体字）", "zh-Hant": "中国語（繁体字）"}
 
 # poc/vision/engines.py の指示と同じ決まりにする。変えたときは、写真での評価をやり直す
 INSTRUCTION = """\
@@ -90,22 +88,29 @@ class Model(Protocol):
     async def aclose(self) -> None: ...
 
 
-def answer_language(language: str) -> str:
-    return language if language in LANGUAGES else "en"
+def _called(code: str) -> str:
+    """AIに伝える、答える言語の呼び名。セルビア語のように2通りの文字で書く言語があるので、その文字の名前も添える。"""
+    name = IN_JAPANESE[code]
+    return name if base(code) in ("ja", "en", "zh") else f"{name}（{NAMES[code]}）"
 
 
 def instruction(language: str, scene: str | None, photo: bool = True) -> str:
     """[photo] でなければ、声で聞いた言葉だけを渡して、写真が要るかから判断させる。"""
-    code = answer_language(language)
-    lines = [(INSTRUCTION if photo else LISTEN_INSTRUCTION).format(language=LANGUAGES[code])]
-    if code != "ja":
-        lines.append("- 「読めません」「分かりません」「判断できません」も、答える言語に訳して書く。")
+    called = _called(language)
+    rules = (INSTRUCTION if photo else LISTEN_INSTRUCTION).format(language=called)
+    if language != "ja":  # 決まった言い方を日本語で示すと、そこだけ日本語で書くことがある
+        for said, meaning in (("「読めません」", "読めない"), ("「分かりません」", "分からない"),
+                              ("「判断できません」", "判断できない")):
+            rules = rules.replace(said, meaning)
+    lines = [rules]
     setting = next((s["setting"] for s in load_scenes(GLOSSARY) if s["id"] == scene), "")
     if setting:
         lines.append(f"\n現場の種類: {setting}")
-    if words := Glossary.load(GLOSSARY, scene).vocabulary(code):
+    if words := Glossary.load(GLOSSARY, scene).vocabulary(language):
         lines.append("\n次の用語が出てきたときは、右の言い方にする。画像にない用語は持ち出さない。")
         lines += words
+    if language != "ja":  # 指示が日本語なので、最後に念を押さないと、日本語で答えることがある
+        lines.append(f"\n答えの文は、最初から最後まで{called}だけで書く。日本語では書かない。")
     return "\n".join(lines)
 
 

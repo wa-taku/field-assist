@@ -25,6 +25,7 @@ log = logging.getLogger("interpreter")
 RETRY_SECONDS = (2, 5, 10, 30)
 MISSED_CHECK_SECONDS = 1
 OVERLAP_MARGIN = 0.5
+RECENT_CAPTION_SECONDS = 90  # 切れていた人に送り直す字幕。サーバーが席を空けるまでの60秒より長くする
 VOICE_TOPIC = "voice"  # 翻訳音声の再生の開始と終了を知らせる
 
 
@@ -41,6 +42,7 @@ class Person:
     identity: str
     language: str
     microphone: str | None  # マイクのトラックID。まだ公開していなければNone
+    heard: bool = True  # その声が、ここまで届いているか
 
 
 def required_pairs(people: list[Person]) -> set[Pair]:
@@ -82,6 +84,8 @@ class Interpreter:
         self._tasks: set[asyncio.Task] = set()
         self._session_count = 0
         self._closing = False
+        self._arrived: dict[str, float] = {}  # 参加者が、最初に入った時刻
+        self._recent: dict[str, tuple[float, captions.Caption]] = {}  # 最近の字幕と、話し始めの時刻
 
     # ---- 外から呼ぶもの ----
 
@@ -89,9 +93,11 @@ class Interpreter:
         # LiveKitのサーバーが落ちて別のサーバーにつなぎ直すと、マイクのトラックIDが変わる。
         # そのときに届く合図は reconnected だけのことがある
         for event in ("participant_connected", "participant_disconnected", "track_published",
-                      "track_unpublished", "participant_attributes_changed", "reconnected"):
+                      "track_unpublished", "track_subscribed", "track_unsubscribed",
+                      "participant_attributes_changed", "reconnected"):
             self._room.on(event, lambda *_: self._changed.set())
         self._room.local_participant.register_rpc_method("set_translation", self._set_translation)
+        self._room.local_participant.register_rpc_method("missed_captions", self._send_missed)
         self._changed.set()
         self._spawn(self._run())
         self._spawn(keep_subscribed(self._room, _is_microphone))
@@ -137,9 +143,10 @@ class Interpreter:
             language = p.attributes.get("language")
             if p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD or language not in languages.NAMES:
                 continue
-            mic = next((t.sid for t in p.track_publications.values()
+            mic = next((t for t in p.track_publications.values()
                         if t.source == rtc.TrackSource.SOURCE_MICROPHONE), None)
-            people.append(Person(p.identity, language, mic))
+            people.append(Person(p.identity, language, mic.sid, mic.subscribed) if mic
+                          else Person(p.identity, language, None))
         return people
 
     async def _report_missed(self) -> None:
@@ -183,12 +190,47 @@ class Interpreter:
         self._changed.set()
         return data.payload
 
+    async def _send_missed(self, data: rtc.RpcInvocationData) -> str:
+        """通信が切れていた人が戻ったときに、その間の字幕を送り直す。声は送らない。
+
+        自分が入る前の会話は、渡さない。
+        """
+        me = data.caller_identity
+        # 入り直した直後は、本人がまだ見えていないことがある
+        for _ in range(30):
+            language = next((p.language for p in self._people() if p.identity == me), None)
+            if language:
+                break
+            await asyncio.sleep(0.1)
+        arrived = self._arrived.get(me)
+        if language is None or arrived is None:
+            return "0"
+        missed = [c for at, c in self._latest() if at >= arrived and me != c.speaker
+                  and c.language == language and (c.translation or c.missed)]
+        for caption in missed:
+            await self._room.local_participant.publish_data(
+                captions.encode(caption), reliable=True, topic=captions.MISSED_TOPIC,
+                destination_identities=[me])
+        return str(len(missed))
+
+    def _latest(self) -> list[tuple[float, captions.Caption]]:
+        """最近の字幕を、話した順に返す。古いものは忘れる。"""
+        oldest = asyncio.get_running_loop().time() - RECENT_CAPTION_SECONDS
+        self._recent = {i: r for i, r in self._recent.items() if r[0] >= oldest}
+        return list(self._recent.values())
+
     async def _reconcile(self) -> None:
         people = self._people()
+        for person in people:
+            self._arrived.setdefault(person.identity, asyncio.get_running_loop().time())
         # 切ったことを知らない人が入ったら、訳のない通話にならないように戻す
         if any(p.identity not in self._off_for for p in people):
             self._enabled = True
-        wanted = required_pairs(people) if self._enabled else set()
+        # 声が届くまでは始めない。始めるとアプリは原音を止めるので、その間の発言は、訳も原音も
+        # 相手に届かなくなる。LiveKitにつなぎ直した後は、届くまでに数秒かかることがある
+        heard = {p.microphone for p in people if p.heard}
+        wanted = {p for p in required_pairs(people) if p.track_sid in heard} \
+            if self._enabled else set()
         for pair in [p for p in self._sessions if p not in wanted]:
             await self._sessions.pop(pair).aclose()
         # LiveKitの部品は、終わった翻訳の音声トラックを残す。残っているとアプリが訳を待ち続け、
@@ -290,13 +332,17 @@ class Interpreter:
 
     async def _publish_state(self) -> None:
         """アプリに表示する翻訳の状態。"""
+        # 切れている間に送ると、返事が来ないまま約5秒待ち、つながった後の翻訳の開始が遅れる。
+        # つながれば reconnected が届き、改めてここに来る
+        if self._room.connection_state != rtc.ConnectionState.CONN_CONNECTED:
+            return
         if not self._enabled:
             state = "off"
         elif self._waiting:
             state = "error"
-        elif self._sessions:
+        elif self._sessions and required_pairs(self._people()) <= self._sessions.keys():
             state = "on"
-        else:
+        else:  # 片方の声だけが届いている間も、準備中とする
             state = "idle"
         await self._room.local_participant.set_attributes(
             {"translation": state, "engine": self._engine})
@@ -304,6 +350,9 @@ class Interpreter:
     def _send_caption(self, caption: captions.Caption) -> None:
         if self._archive:
             self._archive.add(caption)
+        self._latest()
+        at, _ = self._recent.get(caption.id, (asyncio.get_running_loop().time(), None))
+        self._recent[caption.id] = (at, caption)
         self._send(captions.TOPIC, captions.encode(caption))
 
     def _send_voice(self, pair: Pair, playing: bool) -> None:

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_client.dart';
 import 'languages.dart';
+import 'server_link.dart';
 import 'session.dart';
 
 /// サーバーを動かしている場所。URLは場所ごとに覚えるので、入れ直さずに切り替えられる。
@@ -33,6 +34,7 @@ class Settings extends ChangeNotifier {
     TokenVault? vault,
     EntraAuth auth = const EntraAuth(),
     http.Client? client,
+    Stream<Object?>? network,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final storage = vault ?? TokenVault(prefs);
@@ -50,6 +52,7 @@ class Settings extends ChangeNotifier {
       auth,
       client ?? http.Client(),
     );
+    if (network != null) settings.link.watch(network);
     if (settings.signedIn) unawaited(settings.refreshServerInfo());
     return settings;
   }
@@ -60,9 +63,30 @@ class Settings extends ChangeNotifier {
   final http.Client _http;
   bool _recordingAvailable = false;
   bool _choosingServer = false;
+  bool _mustSignIn = false;
   int _attempts = 0;
   List<Scene> _scenes = const [];
   Set<String>? _languages;
+
+  /// いまの接続先に届くか。
+  late final link = ServerLink(_reach)..addListener(_onLink);
+  bool _wasOffline = false;
+
+  Future<bool> _reach(Duration patience) async {
+    if (!signedIn) return true; // サインインの画面は、自分で失敗を知らせる
+    try {
+      await ApiClient(baseUrl: apiUrl, client: _http).info(patience: patience);
+    } on ApiException catch (error) {
+      return error.code != 'offline';
+    }
+    return true;
+  }
+
+  /// 圏外で起動したときに分からなかった、場面や録画の可否などを取り直す。
+  void _onLink() {
+    if (_wasOffline && !link.offline) unawaited(refreshServerInfo());
+    _wasOffline = link.offline;
+  }
 
   /// いまの接続先。
   ServerPlace get server =>
@@ -78,6 +102,9 @@ class Settings extends ChangeNotifier {
   String? get name => _prefs.getString('name');
   String? get userId => _prefs.getString('user_id');
   bool get signedIn => _session.signedIn && userId != null;
+
+  /// サインインの期限が切れている。通話を途中で切らないよう、勝手にはサインアウトしない。
+  bool get mustSignIn => _mustSignIn;
 
   /// 所属する会社の名前。開発用のログインでは空文字。
   String? get organization => _prefs.getString('organization');
@@ -146,7 +173,18 @@ class Settings extends ChangeNotifier {
     final days => days,
   };
 
-  ApiClient get api => ApiClient(baseUrl: apiUrl, token: _session.token, client: _http);
+  ApiClient get api => ApiClient(
+    baseUrl: apiUrl,
+    token: _session.token,
+    onSignInRequired: () {
+      if (_mustSignIn) return;
+      _mustSignIn = true;
+      notifyListeners();
+    },
+    onReach: link.report,
+    isReachable: link.check,
+    client: _http,
+  );
 
   // ---- サインイン ----
 
@@ -218,6 +256,7 @@ class Settings extends ChangeNotifier {
       client: _http,
     ).me();
     await _session.set(tokens);
+    _mustSignIn = false;
     await _saveMe(me);
   }
 
@@ -244,6 +283,8 @@ class Settings extends ChangeNotifier {
 
   Future<void> signOut() async {
     await _session.set(null);
+    _mustSignIn = false;
+    link.report(reached: true); // 前の接続先の知らせを、残さない
     notifyListeners();
   }
 

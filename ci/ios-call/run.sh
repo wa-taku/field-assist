@@ -3,7 +3,7 @@
 # サーバーと音声装置は、先に用意しておく
 # 使い方: run.sh Runner.app 記録を置くフォルダ [試す場面]
 set -uo pipefail
-app=$1 out=$2 scenes=${3:-camera phone recall hold ask alone voice headset watch broadcast long}
+app=$1 out=$2 scenes=${3:-camera phone recall hold ask alone voice offline headset watch broadcast long}
 cd "$(dirname "$0")"
 id=com.example.remoteAssist
 
@@ -50,6 +50,7 @@ scenario() {
   sleep 4
   kill $peer $host $log $moved 2>/dev/null
   pkill -x yes
+  pkill -CONT -f "livekit-server|uvicorn"
   [ -n "$os" ] && sudo pkill -f lifecycle.py
   SwitchAudioSource -t input -s "BlackHole 2ch" >/dev/null
   SwitchAudioSource -t output -s "BlackHole 16ch" >/dev/null
@@ -60,7 +61,7 @@ scenario() {
     sed 's/^\([0-9:]*\) /\1 [アプリ] /' "$out/$name-probe.log"
     sed 's/^\([0-9:]*\) /\1 [Mac] /' "$out/$name-host.log"
     # アプリが書き出した言葉（取り込みの失敗の理由など）
-    grep -aE "flutter: |\[CaptureFrame\]" "$out/$name-app.log" | cut -c1-400 | tail -100 |
+    grep -aE "flutter: |\[CaptureFrame\]" "$out/$name-app.log" | cut -c1-400 | tail -400 |
       sed -E 's/^[0-9-]+ ([0-9:]{8})[^ ]* .*(flutter: |\[CaptureFrame\])/\1 [アプリ] \2/' | grep -E "^[0-9:]{8} "
     [ -n "$os" ] && grep -E "^[0-9:]{8}" "$out/$name-os.log" | sed 's/^\([0-9:]*\) /\1 [OS] /'
     grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
@@ -70,6 +71,8 @@ scenario() {
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
   grep -q Traceback "$out/$name-peer.log" && tail -3 "$out/$name-peer.log"
+  # 入室の手続きで止まったときは、アプリの記録に何も残らない。サーバーに届いたかを見る
+  grep -q "翻訳が始まらない" "$out/$name-steps.log" && { echo "--- サーバーへの問い合わせ"; tail -20 "$out/api.log"; }
   local stack
   for _ in $(seq 60); do pgrep -x spindump >/dev/null || break; sleep 1; done
   for stack in "$out/$name"-stack-*; do
@@ -91,12 +94,37 @@ scenario() {
     echo "滑らかな映像（毎秒5枚以上）が届いた記録: ${fast}行"
     [ "$fast" -ge 5 ] || { echo "映像が、滑らかに届いていない"; touch "$out/$name.bad"; }
   fi
+  # 配信中のアプリに戻った後、映像がまた届いたか。画面の言葉は「配信中」のままなので、相手の側で見る
+  if [ "$role" = watch ]; then
+    awk '
+      function check() { if (at && live && n >= 5) { print at "に戻った後、相手に届いた映像: 最大 " most "枚/秒"; if (most == 0) stuck = 1 } }
+      /\[操作\] ★/ { check(); at = "" }
+      /\[操作\] ★ .*アプリに戻った/ { at = $1; live = 0; n = 0; most = 0 }
+      at && /\[操作\] 画面（.*Live now/ { live = 1 }
+      at && /iPhoneから: 映像/ { match($0, /映像 +[0-9.]+/); fps = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", fps); n++; if (fps + 0 > most) most = fps + 0 }
+      END { check(); exit stuck }' "$out/$name.txt" || { echo "戻った後の映像が、相手に届いていない"; touch "$out/$name.bad"; }
+  fi
   # 答えの読み上げが進んだか。その音はスピーカーの記録に残らないので、再生の部品の時計で見る
   if [[ $test = testVoice || $test = testHands ]]; then
     local played
     played=$(grep -cE "再生: 0\.[1-9][0-9]*秒目 状態 2" "$out/$name-probe.log")
     echo "読み上げが進んだ記録: ${played}回"
     [ "$played" -ge 2 ] || { echo "読み上げが、進んでいない"; touch "$out/$name.bad"; }
+  fi
+  # 圏外から戻って入り直した後に、iPhoneの声が相手に届いたか。届いていなくても、画面は「翻訳中」になる
+  if [ "$test" = testOffline ] && grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
+    local back next heard first picked
+    while read -r back next; do
+      read -r heard first < <(sed -nE 's/^([0-9:]{8}) iPhoneから: .* 声 ([0-9.]+)秒 訳の声.*/\1 \2/p' "$out/$name-peer.log" |
+        awk -v back="$back" -v next_="$next" '$1 > back && $1 <= next_ {sum += $2; if ($2 > 0 && !at) at = $1} END {print sum + 0, at ? at : "なし"}')
+      picked=$(awk -v back="$back" -v next_="$next" '/マイクの音: / && $1 > back && $1 <= next_ {if (seen && $6 > last) sum += $6 - last; last = $6; seen = 1} END {print sum + 0}' "$out/$name-probe.log")
+      echo "${back}に戻った後、相手に届いたiPhoneの声: ${heard}秒（最初は ${first}）、マイクに入った音の大きさ: ${picked}"
+      awk -v heard="$heard" 'BEGIN {exit !(heard >= 0.5)}' && continue
+      # マイクに入れた声は1回で0.15ほど、スピーカーから出た訳の声の回り込みは0.003ほど。
+      # 0.03より小さければ、録音が止まった後に、マイクではない装置から録り直している
+      echo "戻った後の声が、相手に届いていない"
+      touch "$out/$name.bad"
+    done < <(awk '/返事が来るようになった/ {back = $1} back && (/返事が来なくなった/ || /押した: 終了/) {print back, $1; back = ""}' "$out/$name-steps.log")
   fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
@@ -123,6 +151,9 @@ failed=0
 : >"$out/audio.log"
 python -u audio.py "$out" usual >>"$out/audio.log" 2>&1 &
 audio=$!
+# 重いMacでは、声を入れる道具の準備に15秒以上かかる。動かないまま試すと、アプリの不具合に見えてしまう
+for _ in $(seq 60); do grep -q "iPhoneのスピーカー" "$out/audio.log" && break; sleep 5; done
+grep -q "iPhoneのスピーカー" "$out/audio.log" || { echo "声を入れる道具が動かない"; cat "$out/audio.log"; exit 1; }
 # 5秒ごとの、CPUの空き。混んでいると、裏のアプリは優先度が低いので動けなくなる
 TZ=UTC top -l 0 -s 5 -n 0 | awk '/^20[0-9][0-9]\// {now = $2} /^CPU usage/ {print now, $7; fflush()}' >"$out/cpu.log" &
 cpu=$!
@@ -142,6 +173,7 @@ for scene in $scenes; do
     alone) try alone testAlone none ;;                     # 通話をせずに、写真を撮ってAIに聞く
     voice) try voice testVoice none engine ;;              # 写真について声で聞き、答えの読み上げを鳴らす
     hands) try hands testHands none engine ;;              # 話すだけでAIに聞く。マイクには、Macが読み上げた言葉を入れる
+    offline) try offline testOffline broadcast engine ;;   # 通話中と、1人で聞くときに、サーバーから返事が来なくなる
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き

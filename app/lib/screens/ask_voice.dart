@@ -10,6 +10,7 @@ import '../core/settings.dart';
 import '../devices/devices.dart';
 import '../l10n/strings.dart';
 import 'answer_card.dart';
+import 'fit_text.dart';
 
 /// 声で質問し、答えを声で聞くための部品。
 class AskVoice {
@@ -72,6 +73,10 @@ class _VoiceBarState extends State<VoiceBar> {
   String? _problem;
   Timer? _limit;
 
+  /// 声を文字にしているところ。圏外の間は、預かっている。
+  StreamSubscription<String>? _sending;
+  bool _waiting = false;
+
   /// 始めるか、やめるたびに変わる。やめた後に届いた結果を使わない。
   int _turn = 0;
   late final _lifecycle = AppLifecycleListener(onHide: _cancel); // 離れている間は、録らない
@@ -87,6 +92,7 @@ class _VoiceBarState extends State<VoiceBar> {
     _turn++;
     _lifecycle.dispose();
     _limit?.cancel();
+    unawaited(_sending?.cancel());
     unawaited(widget.voice.input.close());
     _level.dispose();
     super.dispose();
@@ -97,6 +103,7 @@ class _VoiceBarState extends State<VoiceBar> {
     setState(() {
       _stage = stage;
       _problem = problem;
+      _waiting = false;
     });
     if (active != wasActive) widget.onActive(active);
   }
@@ -134,7 +141,7 @@ class _VoiceBarState extends State<VoiceBar> {
       if (turn != _turn) return;
       final all = _sound.takeBytes();
       final sound = Uint8List.sublistView(all, 0, min(all.length, _maxBytes));
-      final text = sound.isEmpty ? '' : await widget.voice.hear(sound);
+      final text = sound.isEmpty ? '' : await _hear(sound);
       if (turn != _turn) return;
       _go(_Stage.idle, text.isEmpty ? strings.notHeard : null);
       if (text.isNotEmpty) widget.onHeard(text);
@@ -147,10 +154,22 @@ class _VoiceBarState extends State<VoiceBar> {
     }
   }
 
+  Future<String> _hear(Uint8List sound) {
+    final heard = Completer<String>();
+    _sending = widget.voice.settings.link
+        .keep(
+          () => Stream.fromFuture(widget.voice.hear(sound)),
+          onWait: (waiting) => setState(() => _waiting = waiting),
+        )
+        .listen(heard.complete, onError: heard.completeError, cancelOnError: true);
+    return heard.future;
+  }
+
   void _cancel() {
     if (_stage == _Stage.idle) return;
     _turn++;
     _limit?.cancel();
+    unawaited(_sending?.cancel());
     unawaited(widget.voice.input.close());
     _sound.clear();
     _go(_Stage.idle);
@@ -164,7 +183,7 @@ class _VoiceBarState extends State<VoiceBar> {
     final message = switch (_stage) {
       _Stage.opening => strings.openingMic,
       _Stage.listening => strings.speakNow,
-      _Stage.hearing => strings.hearing,
+      _Stage.hearing => _waiting ? strings.waitingForLink : strings.hearing,
       _Stage.idle => _problem ?? (widget.asked ? strings.speakAgainHint : strings.askByVoiceHint),
     };
     return Material(
@@ -176,15 +195,20 @@ class _VoiceBarState extends State<VoiceBar> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
           children: [
-            Semantics(
-              liveRegion: active || _problem != null,
-              child: Text(
-                message,
-                style: active
-                    ? theme.textTheme.titleMedium
-                    : theme.textTheme.bodySmall?.copyWith(
-                        color: _problem == null ? colors.onSurfaceVariant : colors.error,
-                      ),
+            // 文が長い言語で文字を大きくしても、ボタンは必ず見えるようにする
+            Flexible(
+              child: SingleChildScrollView(
+                child: Semantics(
+                  liveRegion: active || _problem != null,
+                  child: Text(
+                    message,
+                    style: active
+                        ? theme.textTheme.titleMedium
+                        : theme.textTheme.bodySmall?.copyWith(
+                            color: _problem == null ? colors.onSurfaceVariant : colors.error,
+                          ),
+                  ),
+                ),
               ),
             ),
             if (listening)
@@ -220,18 +244,19 @@ class _VoiceBarState extends State<VoiceBar> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
                         : Icon(listening ? Icons.stop : Icons.mic),
-                    label: Text(
+                    label: FitText(
                       listening
                           ? strings.finishSpeaking
                           : widget.asked && widget.answering
-                          ? strings.speakAgain
+                          ? strings.sayAgain
                           : strings.askByVoice,
+                      maxLines: 3,
                     ),
                   ),
                 ),
                 if (active)
                   IconButton.outlined(
-                    tooltip: strings.cancelSpeaking,
+                    tooltip: _waiting ? strings.dontSend : strings.cancelSpeaking,
                     constraints: const BoxConstraints.tightFor(width: 56, height: 56),
                     onPressed: _cancel,
                     icon: const Icon(Icons.close),

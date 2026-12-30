@@ -1,15 +1,20 @@
-# Androidの仮想端末で、サーバーにつないで通話し、電話、画面を消したとき、AIに聞くなどを確かめる
+# Androidの仮想端末で、サーバーにつないで通話し、電話、画面を消したとき、圏外、AIに聞くなどを確かめる
 name: Android版の通話
 
 on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: 試す場面（broadcast＝配信する側、watch＝見る側、alone＝1人でAIに聞く、voice＝声で聞く）
-        default: broadcast watch alone voice
+        description: 試す場面（broadcast＝配信する側、watch＝見る側、alone＝1人でAIに聞く、voice＝声で聞く、offline＝圏外）
+        default: broadcast watch alone voice offline
   push:
     paths:
+      - app/android/**
+      - app/lib/call/**
+      - app/lib/core/**
+      - app/lib/devices/**
       - ci/android-call/**
+      - ci/ios-call/peer.py
       - .github/workflows/android-call.yml
 
 permissions:
@@ -93,7 +98,7 @@ jobs:
 
       - name: 通話する
         env:
-          SCENES: ${{ inputs.scenes || 'broadcast watch alone voice' }}
+          SCENES: ${{ inputs.scenes || 'broadcast watch alone voice offline' }}
         run: /tmp/python/bin/python -u ci/android-call/call.py "$OUT" "$SCENES"
 
       - name: サーバーの記録

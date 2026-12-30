@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
 import '../core/api_client.dart';
+import '../core/server_link.dart';
 import '../core/settings.dart';
 import '../core/silero_vad.dart';
 import '../devices/devices.dart';
@@ -25,6 +26,7 @@ class AskAloneScreen extends StatefulWidget {
     required this.camera,
     required this.voiceInput,
     required this.voiceOutput,
+    required this.alerts,
     this.loadVoiceModel = loadSileroVad,
   });
 
@@ -32,6 +34,7 @@ class AskAloneScreen extends StatefulWidget {
   final PhotoInput camera;
   final VoiceInput voiceInput;
   final VoiceOutput voiceOutput;
+  final Alerts alerts;
 
   /// 音に声が入っているかを見分けるモデル。
   final Future<double Function(Float32List samples)> Function() loadVoiceModel;
@@ -44,6 +47,18 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
   Completer<ui.Image?> _photo = Completer();
   bool _shooting = true;
   bool _hasPhoto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.settings.link.use = LinkUse.asking;
+  }
+
+  @override
+  void dispose() {
+    widget.settings.link.use = LinkUse.none;
+    super.dispose();
+  }
 
   Future<ui.Image?> _shoot() {
     if (!_shooting) {
@@ -95,6 +110,7 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
   HandsFree _handsFree() => HandsFree(
     input: widget.voiceInput,
     output: widget.voiceOutput,
+    alerts: widget.alerts,
     settings: widget.settings,
     loadVoiceModel: widget.loadVoiceModel,
     send: (sound, before) => widget.settings.api.askHandsFree(
@@ -120,7 +136,14 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
           maintainState: true, // 撮り直すのをやめたときに、前の答えに戻れるようにする
           child: Scaffold(
             body: SafeArea(
-              child: AskSheet(capture: _shoot, ask: _ask, alone: true, voice: _voice),
+              child: AskSheet(
+                link: widget.settings.link,
+                capture: _shoot,
+                ask: _ask,
+                language: widget.settings.language,
+                alone: true,
+                voice: _voice,
+              ),
             ),
           ),
         ),
@@ -311,7 +334,7 @@ class _ShutterState extends State<_Shutter> {
           ),
           if (answered != null) Expanded(flex: 3, child: _answerView(answered)),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: wide ? 4 : 16),
             child: Flex(
               direction: wide ? Axis.vertical : Axis.horizontal,
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -330,6 +353,7 @@ class _ShutterState extends State<_Shutter> {
       byVoice: true,
       picture: hands.picture,
       answer: hands.answer,
+      language: widget.settings.language,
       busy: hands.answering,
       error: switch (hands.error) {
         null => null,
@@ -414,7 +438,7 @@ class _ScenePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final strings = Strings.of(context), locale = Localizations.localeOf(context).languageCode;
+    final strings = Strings.of(context), locale = Localizations.localeOf(context);
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) => MenuAnchor(

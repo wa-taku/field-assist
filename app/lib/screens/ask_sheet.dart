@@ -7,10 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/still.dart';
 import '../core/api_client.dart';
+import '../core/server_link.dart';
 import '../l10n/strings.dart';
 import 'answer_card.dart';
 import 'answer_reader.dart';
 import 'ask_voice.dart';
+import 'notice_bar.dart';
 import 'read_aloud_button.dart';
 import 'theme.dart';
 
@@ -21,11 +23,16 @@ const _coarse = 960;
 class AskSheet extends StatefulWidget {
   const AskSheet({
     super.key,
+    required this.link,
     required this.capture,
     required this.ask,
+    required this.language,
     this.alone = false,
     this.voice,
   });
+
+  /// 圏外の間は、質問を預かり、つながったら送る。
+  final ServerLink link;
 
   /// 質問する1枚を取り込む。nullなら取りやめで、いまの1枚を残す。
   final Future<ui.Image?> Function() capture;
@@ -35,6 +42,9 @@ class AskSheet extends StatefulWidget {
 
   /// JPEGと質問を送り、答えをできた分から受け取る。
   final Stream<AnswerPart> Function(Uint8List image, String question) ask;
+
+  /// 答えの言語。
+  final String language;
 
   /// nullなら、文字だけで聞く。
   final AskVoice? voice;
@@ -57,6 +67,9 @@ class _AskSheetState extends State<AskSheet> {
   String _answer = '';
   String? _error;
   bool _busy = false;
+
+  /// 質問を預かって、つながるのを待っている。
+  bool _waiting = false;
   StreamSubscription<AnswerPart>? _answers;
 
   /// 声で質問している途中。
@@ -122,7 +135,7 @@ class _AskSheetState extends State<AskSheet> {
     _reader?.stop();
     if (!_busy) return;
     setState(() {
-      _busy = false;
+      _busy = _waiting = false;
       _asked = _answer = '';
     });
   }
@@ -155,8 +168,8 @@ class _AskSheetState extends State<AskSheet> {
     }
     if (!mounted) return;
     setState(() => _sent = image);
-    _answers = widget
-        .ask(image, text)
+    _answers = widget.link
+        .keep(() => widget.ask(image, text), onWait: _onWait)
         .listen(
           (part) {
             if (part.sound case final sound?) {
@@ -171,12 +184,20 @@ class _AskSheetState extends State<AskSheet> {
         );
   }
 
+  void _onWait(bool waiting) => setState(() {
+    _waiting = waiting;
+    if (!waiting) return;
+    // 途中まで届いた答えは、つながった後に、初めから届き直す
+    _answer = '';
+    _reader?.clear();
+  });
+
   void _fail(Object error) {
     if (!mounted) return;
     final strings = Strings.of(context);
     _reader?.stop();
     setState(() {
-      _busy = false;
+      _busy = _waiting = false;
       _error = askErrorMessage(strings, error, alone: widget.alone);
     });
   }
@@ -188,8 +209,16 @@ class _AskSheetState extends State<AskSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         children: [
+          // 通話中は、この画面が通話の知らせを隠している
+          if (!widget.alone)
+            ListenableBuilder(
+              listenable: widget.link,
+              builder: (context, _) => widget.link.offline
+                  ? NoticeBar.offline(title: strings.offline, hint: strings.offlineAskHint)
+                  : const SizedBox.shrink(),
+            ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
             child: Row(
               children: [
                 Expanded(
@@ -215,6 +244,8 @@ class _AskSheetState extends State<AskSheet> {
               builder: (context, constraints) {
                 final still = _stillView(strings);
                 final voice = widget.voice;
+                final wide =
+                    constraints.maxWidth > constraints.maxHeight && constraints.maxWidth > 600;
                 // 文字を打つ間は、キーボードで狭くなるので出さない
                 final talk = voice == null || MediaQuery.viewInsetsOf(context).bottom > 0
                     ? _talk(strings)
@@ -222,18 +253,23 @@ class _AskSheetState extends State<AskSheet> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Expanded(child: _talk(strings)),
-                          VoiceBar(
-                            voice: voice,
-                            enabled: _still != null,
-                            asked: _byVoice && _asked.isNotEmpty,
-                            answering: _busy,
-                            onStart: _stopAnswer,
-                            onActive: (active) => setState(() => _speaking = active),
-                            onHeard: _heard,
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight: constraints.maxHeight * (wide ? 0.7 : 0.45),
+                            ),
+                            child: VoiceBar(
+                              voice: voice,
+                              enabled: _still != null,
+                              asked: _byVoice && _asked.isNotEmpty,
+                              answering: _busy,
+                              onStart: _stopAnswer,
+                              onActive: (active) => setState(() => _speaking = active),
+                              onHeard: _heard,
+                            ),
                           ),
                         ],
                       );
-                if (constraints.maxWidth > constraints.maxHeight && constraints.maxWidth > 600) {
+                if (wide) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -299,9 +335,11 @@ class _AskSheetState extends State<AskSheet> {
             byVoice: _byVoice,
             picture: _sent,
             answer: _answer,
+            language: widget.language,
             busy: _busy,
             error: _error,
             reader: _reader,
+            onDrop: _waiting ? _stopAnswer : null,
           ),
           const SizedBox(height: 16),
         ],

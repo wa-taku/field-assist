@@ -9,6 +9,7 @@ import logging
 import pytest
 from aiohttp import test_utils, web
 
+from agent import languages
 from api import assistant
 from api.config import AssistConfig, assist_config
 from tests import test_api
@@ -72,8 +73,16 @@ def test_instruction():
     assert "日本語で短く" in text and "electrical panels" in text
     assert "distribution board / 配电柜 = 配電盤" in text
     assert "日本語に訳して答える" in text and "英語に訳して答える" in assistant.instruction("en", None)
-    assert "英語で短く" in assistant.instruction("th", None)
-    assert "訳して書く" in assistant.instruction("zh", None)
+    for photo in (True, False):  # 話す言語で答える。2通りの文字で書く言語があるので、文字も示す
+        assert "タイ語（ไทย）で短く" in assistant.instruction("th", None, photo)
+        assert "セルビア語（Српски）で短く" in assistant.instruction("sr", None, photo)
+        assert all(assistant.instruction(code, "maintenance", photo) for code in languages.CODES)
+    # 決まった言い方を日本語で示すと、そこだけ日本語で答えることがある
+    assert "「読めません」と最初に書き" in text and "日本語では書かない" not in text
+    for photo in (True, False):
+        other = assistant.instruction("vi", None, photo)
+        assert "ません」" not in other and "判断できないと最初に書き" in other
+        assert other.endswith("ベトナム語（Tiếng Việt）だけで書く。日本語では書かない。")
 
 
 def test_settings():

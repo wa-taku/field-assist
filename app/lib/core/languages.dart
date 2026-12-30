@@ -129,6 +129,10 @@ const languages = {
   'zu': Language('isiZulu', en: 'Zulu', ja: 'ズールー語', zh: '祖鲁语'),
 };
 
+/// 文を書く向き。
+TextDirection textDirection(String language) =>
+    languages[language]?.rtl ?? false ? TextDirection.rtl : TextDirection.ltr;
+
 /// 字幕の言語の呼び名。知らない言語なら、記号のまま返す。
 String languageName(String? code) => languages[code]?.own ?? code ?? '';
 
@@ -154,13 +158,12 @@ String languageFor(Locale device) {
   return languages.containsKey(code) ? code : 'en';
 }
 
-/// 画面の言語。文言は日本語・英語・中国語だけなので、ほかの言語を話す人には、端末の言語か英語で出す。
-Locale screenLocale(String language, Locale device) {
-  const written = {'ja', 'en', 'zh'};
-  return Locale(
-    [_base(language), device.languageCode].firstWhere(written.contains, orElse: () => 'en'),
-  );
-}
+/// 画面の言語。選んだ言語の文言（l10n）を使う。
+Locale screenLocale(String language) => switch (language) {
+  'zh-Hant' => const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+  'pt-PT' => const Locale('pt', 'PT'),
+  _ => Locale(_base(language)),
+};
 
 /// 言語によって字形が違う文字があるため、文の言語に合った字形で表示する。
 Locale textLocale(String language) => switch (language.split('-')) {

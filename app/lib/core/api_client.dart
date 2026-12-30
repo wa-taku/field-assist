@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' show Locale;
 
 import 'package:http/http.dart' as http;
 
@@ -50,7 +51,9 @@ class Scene {
   final String id;
   final Map<String, String> names;
 
-  String name(String locale) => names[locale] ?? names['en'] ?? id;
+  /// 画面の言語での呼び名。
+  String name(Locale screen) =>
+      names[screen.toLanguageTag()] ?? names[screen.languageCode] ?? names['en'] ?? id;
 }
 
 /// 翻訳に伝える、この配信の背景。
@@ -337,20 +340,49 @@ class HistoryDetail {
 }
 
 class ApiClient {
-  ApiClient({required this.baseUrl, this.token, http.Client? client})
-    : _http = client ?? http.Client();
+  ApiClient({
+    required this.baseUrl,
+    this.token,
+    this.onSignInRequired,
+    this.onReach,
+    this.isReachable,
+    http.Client? client,
+  }) : _http = client ?? http.Client();
 
   /// 答えの続きを待つ時間。手元のPCで動かすAIは、答え始めるまでに数分かかることがある。
   static const _answerPatience = Duration(seconds: 320);
+
+  /// 返事を待つ時間。
+  static const _patience = Duration(seconds: 15);
+
+  /// 写真や声を送り終えるまで待つ時間。
+  static const _sendPatience = Duration(seconds: 30);
 
   final String baseUrl;
 
   /// 有効なトークンを返す関数。
   final Future<String> Function()? token;
+
+  /// サインインの期限が切れていて、やり直すまで何もできない。
+  final void Function()? onSignInRequired;
+
+  /// サーバーから返事が来たか、来なかったかを、送るたびに伝える。
+  final void Function({required bool reached})? onReach;
+
+  /// サーバーに届くかを確かめる。返事が遅い間に使い、届かなければ、待たずに諦める。
+  ///
+  /// `sending` は、写真や声を送っているとき。
+  final Future<bool> Function({bool sending})? isReachable;
   final http.Client _http;
 
-  Future<ServerInfo> info() async {
-    final body = await _send('GET', '/v1/info', authorized: false);
+  Future<ServerInfo> info({Duration patience = _patience}) async {
+    final body = await _send(
+      'GET',
+      '/v1/info',
+      (body) => body,
+      authorized: false,
+      patience: patience,
+    );
     try {
       final login = body['login'] as Map<String, dynamic>;
       return ServerInfo(
@@ -372,34 +404,34 @@ class ApiClient {
   }
 
   /// 開発用のログイン。トークンを返す。
-  Future<String> signIn({required String accessCode, required String name}) async {
-    final body = await _send(
-      'POST',
-      '/v1/sessions',
-      body: {'access_code': accessCode, 'name': name},
-      authorized: false,
-    );
-    return body['token'] as String;
-  }
+  Future<String> signIn({required String accessCode, required String name}) => _send(
+    'POST',
+    '/v1/sessions',
+    (body) => body['token'] as String,
+    body: {'access_code': accessCode, 'name': name},
+    authorized: false,
+  );
 
-  Future<Me> me() async {
-    final body = await _send('GET', '/v1/me');
-    return Me(
+  Future<Me> me() => _send(
+    'GET',
+    '/v1/me',
+    (body) => Me(
       userId: body['user_id'] as String,
       name: body['name'] as String,
       organization: body['organization'] as String?,
       assist: body['assist'] as bool? ?? false, // 古いサーバーは返さない
       voice: body['voice'] as bool? ?? false,
-    );
-  }
+    ),
+  );
 
   Future<void> joinOrganization({required String invite, required String name}) =>
-      _send('POST', '/v1/organization', body: {'invite': invite, 'name': name});
+      _tell('POST', '/v1/organization', {'invite': invite, 'name': name});
 
-  Future<List<Broadcast>> broadcasts() async {
-    final body = await _send('GET', '/v1/broadcasts') as List<dynamic>;
-    return [
-      for (final b in body.cast<Map<String, dynamic>>())
+  Future<List<Broadcast>> broadcasts() => _send(
+    'GET',
+    '/v1/broadcasts',
+    (body) => [
+      for (final b in (body as List<dynamic>).cast<Map<String, dynamic>>())
         Broadcast(
           id: b['id'] as String,
           broadcasterName: b['broadcaster_name'] as String,
@@ -410,8 +442,8 @@ class ApiClient {
           keepRecording: b['keep_recording'] as bool,
           keepCaptions: b['keep_captions'] as bool,
         ),
-    ];
-  }
+    ],
+  );
 
   /// [portrait] は、端末を縦に持っているか。録画の向きに使う。
   Future<Connection> startBroadcast(
@@ -419,41 +451,43 @@ class ApiClient {
     Retention retention = const Retention(),
     bool portrait = false,
     CallContext about = const CallContext(),
-  }) async => _connection(
-    await _send(
-      'POST',
-      '/v1/broadcasts',
-      body: {
-        'language': language,
-        'portrait': portrait,
-        'keep_recording': retention.recording,
-        'recording_days': retention.recordingDays,
-        'keep_captions': retention.captions,
-        'captions_days': retention.captionsDays,
-        'scene': about.scene,
-        'topic': about.topic,
-      },
-    ),
+  }) => _send(
+    'POST',
+    '/v1/broadcasts',
+    _connection,
+    body: {
+      'language': language,
+      'portrait': portrait,
+      'keep_recording': retention.recording,
+      'recording_days': retention.recordingDays,
+      'keep_captions': retention.captions,
+      'captions_days': retention.captionsDays,
+      'scene': about.scene,
+      'topic': about.topic,
+    },
   );
 
   /// 配信に入る。通信が切れた後に入り直すときにも使う。
-  Future<Connection> join(String broadcastId, String language) async => _connection(
-    await _send('POST', '/v1/broadcasts/$broadcastId/join', body: {'language': language}),
+  Future<Connection> join(String broadcastId, String language) =>
+      _send('POST', '/v1/broadcasts/$broadcastId/join', _connection, body: {'language': language});
+
+  Future<void> leave(String broadcastId) => _tell('POST', '/v1/broadcasts/$broadcastId/leave');
+
+  Future<void> end(String broadcastId) => _tell('POST', '/v1/broadcasts/$broadcastId/end');
+
+  Future<List<HistoryItem>> history() => _send(
+    'GET',
+    '/v1/history',
+    (body) => [
+      for (final item in body as List<dynamic>) HistoryItem.fromJson(item as Map<String, dynamic>),
+    ],
   );
 
-  Future<void> leave(String broadcastId) => _send('POST', '/v1/broadcasts/$broadcastId/leave');
-
-  Future<void> end(String broadcastId) => _send('POST', '/v1/broadcasts/$broadcastId/end');
-
-  Future<List<HistoryItem>> history() async => [
-    for (final item in await _send('GET', '/v1/history') as List<dynamic>)
-      HistoryItem.fromJson(item as Map<String, dynamic>),
-  ];
-
-  Future<HistoryDetail> historyDetail(String id) async {
-    final body = await _send('GET', '/v1/history/$id') as Map<String, dynamic>;
-    return HistoryDetail(
-      item: HistoryItem.fromJson(body),
+  Future<HistoryDetail> historyDetail(String id) => _send(
+    'GET',
+    '/v1/history/$id',
+    (body) => HistoryDetail(
+      item: HistoryItem.fromJson(body as Map<String, dynamic>),
       recordings: [
         for (final r in (body['recordings'] as List<dynamic>).cast<Map<String, dynamic>>())
           Recording(
@@ -470,17 +504,17 @@ class ApiClient {
         final Map<String, dynamic> report => CallReport.fromJson(report),
         _ => null, // 古いサーバーは返さない
       },
-    );
-  }
+    ),
+  );
 
   /// 保存期間を変える。日数がnullなら自動では消さない。
   Future<void> setRecordingDays(String id, int? days) =>
-      _send('PATCH', '/v1/history/$id', body: {'recording_days': days});
+      _tell('PATCH', '/v1/history/$id', {'recording_days': days});
 
   Future<void> setCaptionsDays(String id, int? days) =>
-      _send('PATCH', '/v1/history/$id', body: {'captions_days': days});
+      _tell('PATCH', '/v1/history/$id', {'captions_days': days});
 
-  Future<void> deleteHistory(String id) => _send('DELETE', '/v1/history/$id');
+  Future<void> deleteHistory(String id) => _tell('DELETE', '/v1/history/$id');
 
   Connection _connection(dynamic body) => Connection(
     broadcastId: body['broadcast_id'] as String,
@@ -534,81 +568,136 @@ class ApiClient {
   ];
 
   /// 声の質問を文字にする。何も聞き取れなければ空。
-  Future<String> hear({required Uint8List sound, required String language, String? scene}) async {
-    final body = await _send(
-      'POST',
-      '/v1/questions/voice',
-      body: {'sound': base64Encode(sound), 'language': language, 'scene': scene},
-      patience: const Duration(seconds: 30), // 音を送り終えるまで
-    );
-    return body['text'] as String;
-  }
+  Future<String> hear({required Uint8List sound, required String language, String? scene}) => _send(
+    'POST',
+    '/v1/questions/voice',
+    (body) => body['text'] as String,
+    body: {'sound': base64Encode(sound), 'language': language, 'scene': scene},
+    patience: _sendPatience,
+  );
 
   Stream<AnswerPart> _answer(String path, Object question) async* {
-    final response = await _open(
-      'POST',
-      path,
-      body: question,
-      patience: const Duration(seconds: 30), // 画像を送り終えるまで
-    );
-    if (response.statusCode >= 400) {
-      final text = (await http.Response.fromStream(response)).bodyBytes;
-      throw ApiException(
-        _errorCode(utf8.decode(text, allowMalformed: true)) ?? 'http_${response.statusCode}',
-      );
-    }
+    final abort = Completer<void>(), watch = _watch(abort, sending: true);
     try {
+      final response = await _open(
+        'POST',
+        path,
+        body: question,
+        patience: _sendPatience,
+        abort: abort,
+      );
+      if (response.statusCode >= 400) throw await _refusal(response);
       final lines = response.stream
           .transform(utf8.decoder)
           .transform(const LineSplitter())
           .timeout(_answerPatience);
       await for (final line in lines) {
-        final part = jsonDecode(line) as Map<String, dynamic>;
+        final part = _understand(() => jsonDecode(line) as Map<String, dynamic>);
         if (part['error'] case final String code) throw ApiException(code);
         if (part['done'] == true) return;
-        yield AnswerPart(
-          text: part['text'] as String? ?? '',
-          sound: switch (part['sound']) {
-            final String sound => base64Decode(sound),
-            _ => null,
-          },
-          silent: part['silent'] == true,
-          heard: part['heard'] as String?,
-          needsPhoto: part['photo'] == true,
-          ignored: part['ignored'] == true,
+        yield _understand(
+          () => AnswerPart(
+            text: part['text'] as String? ?? '',
+            sound: switch (part['sound']) {
+              final String sound => base64Decode(sound),
+              _ => null,
+            },
+            silent: part['silent'] == true,
+            heard: part['heard'] as String?,
+            needsPhoto: part['photo'] == true,
+            ignored: part['ignored'] == true,
+          ),
         );
       }
+    } on ApiException {
+      rethrow;
     } on TimeoutException {
       throw const ApiException('assist_timeout');
-    } on http.ClientException {
-      throw const ApiException('offline');
+    } on Exception {
+      throw _unreached();
+    } finally {
+      watch?.cancel();
     }
-    throw const ApiException('offline'); // 答えの途中で切れた
+    throw _unreached(); // 答えの途中で切れた
   }
 
-  Future<dynamic> _send(
+  /// 返事に中身がないもの。
+  Future<void> _tell(String method, String path, [Object? body]) =>
+      _send(method, path, (_) {}, body: body);
+
+  /// 失敗は、どんなものでも [ApiException] にする。ほかの例外が漏れると、画面は待ったまま止まる。
+  Future<T> _send<T>(
     String method,
-    String path, {
+    String path,
+    T Function(dynamic body) read, {
     Object? body,
     bool authorized = true,
-    Duration patience = const Duration(seconds: 15),
+    Duration patience = _patience,
   }) async {
-    final http.Response response;
+    final abort = Completer<void>(), watch = _watch(abort, sending: patience == _sendPatience);
+    final String text;
     try {
-      response = await http.Response.fromStream(
-        await _open(method, path, body: body, authorized: authorized, patience: patience),
+      final response = await _open(
+        method,
+        path,
+        body: body,
+        authorized: authorized,
+        patience: patience,
+        abort: abort,
       );
-    } on http.ClientException {
-      throw const ApiException('offline');
+      if (response.statusCode >= 400) throw await _refusal(response);
+      text = await _textOf(response);
+    } finally {
+      watch?.cancel();
     }
-    final text = utf8.decode(response.bodyBytes, allowMalformed: true);
-    if (response.statusCode >= 400) {
-      throw ApiException(_errorCode(text) ?? 'http_${response.statusCode}');
-    }
+    final dynamic decoded;
     try {
-      return text.isEmpty ? null : jsonDecode(text);
+      decoded = text.isEmpty ? null : jsonDecode(text);
     } on FormatException {
       throw const ApiException('invalid_url'); // APIではない別のサーバーにつながっている
+    }
+    return _understand(() => read(decoded));
+  }
+
+  /// 返事が遅い間、サーバーに届くかを確かめ続ける。
+  ///
+  /// AIの答えのように、返事が遅いだけのこともあるので、待つ時間は短くできない。
+  Timer? _watch(Completer<void> abort, {required bool sending}) => switch (isReachable) {
+    null => null,
+    final isReachable => Timer.periodic(const Duration(seconds: 3), (timer) async {
+      if (await isReachable(sending: sending) || !timer.isActive) return;
+      timer.cancel();
+      if (!abort.isCompleted) abort.complete();
+    }),
+  };
+
+  /// 返事の残り。始まった後に通信が固まることもあるので、ここでも待つ時間を決める。
+  Future<String> _textOf(http.StreamedResponse response) async {
+    try {
+      final bytes = await response.stream.toBytes().timeout(const Duration(seconds: 15));
+      return utf8.decode(bytes, allowMalformed: true);
+    } on Exception {
+      throw _unreached();
+    }
+  }
+
+  ApiException _unreached() {
+    onReach?.call(reached: false);
+    return const ApiException('offline');
+  }
+
+  Future<ApiException> _refusal(http.StreamedResponse response) async {
+    final code = _errorCode(await _textOf(response)) ?? 'http_${response.statusCode}';
+    if (code == 'sign_in_required') onSignInRequired?.call();
+    return ApiException(code);
+  }
+
+  /// アプリとサーバーの版が離れていると、返事の形が想定と違うことがある。
+  static T _understand<T>(T Function() read) {
+    try {
+      return read();
+    } on Object {
+      throw const ApiException('invalid_reply');
     }
   }
 
@@ -617,25 +706,45 @@ class ApiClient {
     String path, {
     Object? body,
     bool authorized = true,
-    Duration patience = const Duration(seconds: 15),
+    Duration patience = _patience,
+    required Completer<void> abort,
   }) async {
-    final bearer = authorized ? await token?.call() : null;
+    final String? bearer;
     try {
-      final request = http.Request(method, Uri.parse('$baseUrl$path'));
+      bearer = authorized ? await token?.call() : null;
+    } on ApiException catch (error) {
+      if (error.code == 'sign_in_required') onSignInRequired?.call();
+      rethrow;
+    }
+    try {
+      final request = http.AbortableRequest(
+        method,
+        Uri.parse('$baseUrl$path'),
+        abortTrigger: abort.future,
+      );
       if (bearer != null) request.headers['authorization'] = 'Bearer $bearer';
       if (body != null) {
         request.headers['content-type'] = 'application/json';
         request.body = jsonEncode(body);
       }
-      return await _http.send(request).timeout(patience);
-    } on TimeoutException {
-      throw const ApiException('offline');
-    } on http.ClientException {
-      throw const ApiException('offline');
+      final response = await _http
+          .send(request)
+          .timeout(
+            patience,
+            onTimeout: () {
+              // 残しておくと、ブラウザでは次の問い合わせがその後ろに並んで待たされる
+              if (!abort.isCompleted) abort.complete();
+              throw TimeoutException('no reply', patience);
+            },
+          );
+      onReach?.call(reached: true);
+      return response;
     } on FormatException {
       throw const ApiException('invalid_url');
     } on ArgumentError {
       throw const ApiException('invalid_url');
+    } on Exception {
+      throw _unreached(); // 時間切れ、切断、証明書の誤りなど
     }
   }
 
