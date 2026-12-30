@@ -435,7 +435,7 @@ for scene in scenes:
         say(f"結果: {scene} 失敗 {type(error).__name__}: {error}")
         failed.append(scene)
         phone_state()
-        print(adb("shell", "logcat", "-d", "-v", "time", "-t", "300", "-s", "flutter:V")[-4000:])
+        print(adb("shell", "logcat", "-d", "-v", "time", "-s", "flutter:V")[-4000:])
         hang_up()
         try:
             describe("失敗したとき")
