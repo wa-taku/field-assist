@@ -1267,6 +1267,24 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
+    testWidgets('アプリを離れると、読み上げを止める', (tester) async {
+      await open(tester);
+      await press(tester, '声で聞く');
+      await finish(tester);
+      expect(voice.playing, isTrue);
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      expect(voice.playing, isFalse);
+      expect(voice.played, ['1']); // 次の文も鳴らさない
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('答えをもう一度聞く'), findsOneWidget);
+    });
+
     testWidgets('30秒たつと、そこまでを送る', (tester) async {
       await open(tester);
       await press(tester, '声で聞く');

@@ -16,7 +16,7 @@
 1. 支援者の画面だけに「AIに聞く」が出ます。使えないサーバーや会社では出ません。
 2. 押すと映像の1枚が止まって表示されます。指で広げると、**枠に見えている範囲だけ**を送ります。
    映像が粗く届いているときは、読み違えやすいことを知らせます。近くで写してもらってから、右上のカメラのボタンで撮り直します。
-3. 用意した質問を選ぶか、300字までの質問を書いて送ります。
+3. 用意した質問を選ぶか、600字までの質問を書いて送ります。
 4. 配信者の画面に「支援者がAIに画像を送りました」と10秒出ます。配信者に知らせられなかったときは、AIに送りません。
    配信者か支援者が電話などで保留中の間は、使えません。配信者が知らせを見られず、iPhoneでは映像も止まるためです。先に届いた答えは、そのまま読めます。
 5. 答えは「AIの参考回答」として、支援者の画面だけに、できた分から出ます。送った画像も並びます。
@@ -28,7 +28,22 @@
 3. 質問の選び方、送る範囲、答えの出方は、通話中と同じです。撮り直しても、前の答えは残ります。
 4. 画面を閉じると、写真も答えも消えます。
 
-いまはスマートフォンのカメラだけを使います。[スマートグラスのカメラに替える口](architecture-study.md#7-スマートグラスなど外部デバイスへの備え)は用意しました。声での質問と、答えの読み上げは、まだありません。
+いまはスマートフォンのカメラ、マイク、スピーカーだけを使います。[スマートグラスなどに替える口](architecture-study.md#7-スマートグラスなど外部デバイスへの備え)は用意しました。
+
+### 声で聞く
+
+「作業者が1人で聞く」ときは、質問を声でして、答えを声で聞けます。[設定](#声の設定)が要ります。通話中の「AIに聞く」では使えません。声がそのまま相手に届いてしまうためです。
+
+1. 写真を撮り、「声で聞く」を押して、「話してください」と出てから話します。長さは30秒までです。
+2. 「話し終えたら押す」を押すと、話した内容が文字になって画面に出て、写真と一緒にAIへ送られます。
+3. 答えは、文が1つできるたびに読み上げます。画面にも同じ文が出ます。もう一度聞くことも、止めることもできます。
+4. 聞き違えていたら、答えの途中でも「言い直す」で録り直せます。質問の欄で文字を直して送ることもできます。
+
+- 読み上げは、右上のスピーカーの印で切れます。切った後は、声も作りません。
+- 読み上げの間はマイクを開かず、話し始めると読み上げが止まります。読み上げた声が、質問に混ざることはありません。
+- 話している間にアプリを離れると、録音をやめて、それまでの声を捨てます。読み上げも止まります。
+- 作業の場面を選んでおくと、その場面の用語を手がかりにして聞き取ります。
+- アカン語とルワンダ語はAzureが聞き取れないので、文字で聞きます。読み上げは、答えと同じ日本語、英語、中国語です。
 
 ### 共通の決まり
 
@@ -38,7 +53,7 @@
 | 安全の判断 | 触ってよいか、電源を入れてよいかには答えず、現場の責任者に確かめるよう促すよう、AIに指示している |
 | 回数 | 通話中は1回の通話で30回まで。1人で使うときは1人1日100回まで（日本時間の0時に戻る） |
 | 待つ時間 | 答え始めるまで15秒、そこから15秒。手元のPCのAIだけは、それぞれ5分 |
-| 残すもの | 通話ごと、または人と日ごとの質問の回数、かかった時間、モデルの名前。**画像、質問、答えは、データベースにもログにも残さない** |
+| 残すもの | 通話ごと、または人と日ごとの質問の回数、声を文字にした回数、かかった時間、声の長さ、モデルの名前。**画像、声、質問、答えは、データベースにもログにも残さない**。読み上げの声は、鳴らす間だけ端末に置き、鳴り終わると消す |
 
 録画を残す通話でも、質問と答えは録画に入りません。Google側には、不正利用の監視のために一時的に残ることがあります（[検討書の6章](architecture-study.md#6-保存は国内のみを守る方法)）。
 
@@ -54,9 +69,19 @@
 | `azure` | GPT-6 Luna | Azure。処理はアジア太平洋の国のどこか |
 | `gemini` | Gemini Hydrogen | Google Cloud（国外）。国外に残りうるので、顧客の画像には使わない |
 
+### 声の設定
+
+`server/.env` の `ASSIST_VOICE` で切り替えます。`ASSIST_ENGINE` が `off` なら、声も使えません。
+
+| 値 | 聞き取りと読み上げ | 声の行き先 |
+|---|---|---|
+| `off`（初期設定） | 使わない（文字だけ） | − |
+| `fake` | テスト用。何を話しても決まった質問になり、答えの代わりに電子音が鳴る | どこにも送らない |
+| `azure` | Azureの音声認識と標準の読み上げ | Azureの東日本 |
+
 ### 会社ごとに有効にする
 
-External IDでサインインするサーバーでは、`ASSIST_ENGINE` に加えて、了承を得た会社を1社ずつ有効にします。**どの会社も、最初は無効です。**
+External IDでサインインするサーバーでは、`ASSIST_ENGINE` に加えて、了承を得た会社を1社ずつ有効にします。**どの会社も、最初は無効です。** 声を使うなら、画像だけでなく、**声をAzureで文字にすること**も了承を得ます。
 
 ```sh
 docker compose exec api python -m api.admin list                  # 会社のIDを調べる
@@ -92,6 +117,40 @@ docker compose exec api python -m api.admin assist-on <組織ID>    # 戻すと�
 [^az-cache]: [Prompt caching（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching)
 [^g-abuse]: [Abuse monitoring（Google Cloud）](https://docs.cloud.google.com/gemini/platform/models/safety/abuse-monitoring)
 [^g-tokyo]: [Gemini 3.8 Flash（Google Cloud）](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-flash)、[Data residency（Google Cloud）](https://docs.cloud.google.com/gemini-enterprise-agent-platform/resources/data-residency)
+
+### 声をどこで処理するか
+
+聞き取りと読み上げは、**どちらもAzureの東日本**で行います。次の使い方だけを選んだので、声も文もAzureに保存されません。
+
+| 使い方 | 処理 | 保存 |
+|---|---|---|
+| 高速文字起こし | 東日本[^sp-region] | しない[^sp-stt] |
+| 標準の声（ニューラル音声）での読み上げ | 東日本[^sp-region] | しない[^sp-tts] |
+| 一括の文字起こし | 東日本 | 結果が残る[^sp-stt]ので、使わない |
+| HDの声での読み上げ | 東日本の外でも処理しうる[^sp-region]ので、使わない | − |
+
+### 映像を見せながら話すAI
+
+「カメラがオンならGPT-Live 1.2、オフならGPT-Realtime-2.1」という案も調べました（2026-12-30時点）。**いまは採りません。** 国外に保存しない方針に合わないためです。
+
+| | GPT-Live 1.2 | GPT-Realtime-2.1 |
+|---|---|---|
+| 映像 | 動画をそのまま見る。同じ通話のまま、カメラを入り切りできる[^oa-live] | 動画は見られない。写真は見られる[^oa-rt] |
+| 料金（OpenAI） | 1分$0.05、カメラを使う間は$0.07[^oa-live] | 話した分だけ。10秒の質問と20秒の答えで約$0.03[^oa-rt] |
+| OpenAIと直接契約するとき | 監視の記録が最長30日残る[^oa-data]。保存先に日本を選べない[^oa-where] | 同じ |
+| Azureで使うとき | 置ける地域に日本がなく、1.2は一覧にまだない[^az-region] | 東日本の窓口から使えるが、処理は世界のどこか[^sp-region] |
+
+- 使うとしても、モデルは切り替えません。GPT-Live 1.2だけで、カメラを使うときも使わないときも足ります。切り替えると、つなぎ直しと、それまでの会話の引き継ぎが要ります。
+- 細かい文字は、高画質でも読み違えることがあると公式にあります[^oa-video]。銘板や計器は、写真を撮って聞く、いまの形に任せます。
+
+[^sp-region]: [Speech service supported regions（Microsoft）](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/regions)
+[^sp-stt]: [Data, privacy, and security for speech to text（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/speech-to-text/data-privacy-security)
+[^sp-tts]: [Data, privacy, and security for text to speech（Microsoft）](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/speech-service/text-to-speech/data-privacy-security)
+[^oa-live]: [GPT-Live 1.2（OpenAI）](https://developers.openai.com/api/docs/models/gpt-live-1.2)
+[^oa-rt]: [GPT-Realtime-2.1（OpenAI）](https://developers.openai.com/api/docs/models/gpt-realtime-2.1)
+[^oa-video]: [Voice over WebRTC（OpenAI）](https://developers.openai.com/api/docs/guides/voice-webrtc)
+[^oa-data]: [Your data（OpenAI）](https://developers.openai.com/api/docs/guides/your-data)。残さないためには、OpenAIの承認が要る
+[^oa-where]: [Data residency（OpenAI）](https://developers.openai.com/api/docs/guides/data-residency)
 
 ### Microsoftに確かめること
 
@@ -161,14 +220,28 @@ AIを置くだけなら費用はかからず、質問した分だけかかりま
    # ASSIST_MODEL=gpt-6.1-terra   # 何も書かなければ gpt-6-luna
    ```
 
-5. [Azureのサーバーで使う](#azureのサーバーで使う)に進みます。
+5. **声を試します。** `terraform output app` の `azure_speech` に出る2つの値と、声のためのトークンを `server/.env` に足します。トークンは2と同じく、人に見せないでください。
+
+   ```sh
+   az account get-access-token --scope https://cognitiveservices.azure.com/.default --query accessToken --output tsv
+   ```
+
+   ```sh
+   ASSIST_VOICE=azure
+   SPEECH_URL=https://（名前）.cognitiveservices.azure.com
+   SPEECH_RESOURCE_ID=（resource_id の値）
+   SPEECH_TOKEN=（上で出した値）
+   ```
+
+   **実際のAzureの声では、まだ動かしていません。** つながるか、現場の騒音の中で正しく聞き取れるか、型番や単位を正しく読み上げるかを、ここで確かめます。
+6. [Azureのサーバーで使う](#azureのサーバーで使う)に進みます。
 
 答えられないときは、`docker compose logs api` に理由の符号が出ます。`401` はトークンの期限切れ、`403` は権限がまだ行き渡っていない（数分待つ）、`404` はモデルの名前違い、`content_filter` はAzureの安全の仕組みに止められたことを表します。
 
 ## Azureのサーバーで使う
 
 1. [AzureのAIを置く手順](#azureのaiを使う)の1と、[Microsoftへの確認](#microsoftに確かめること)を済ませます。
-2. `infra/app/settings.auto.tfvars` の `assist_engine` を `"azure"` にして `main` に入れます。鍵の追加は要りません。
+2. `infra/app/settings.auto.tfvars` の `assist_engine` を `"azure"` にして `main` に入れます。声も使うなら、`assist_voice` も `"azure"` にします。鍵の追加は要りません。
 3. 了承を得た会社を有効にします。
 
    ```sh
@@ -176,6 +249,6 @@ AIを置くだけなら費用はかからず、質問した分だけかかりま
    python -m api.admin assist-on <組織ID>   # 開いた画面の中で実行する
    ```
 
-止めるときは `assist_engine` を `"off"` に戻します。1社だけ止めるなら `assist-off` を使います。
+止めるときは `assist_engine` を `"off"` に戻します。声だけ止めるなら `assist_voice` を `"off"` にします。1社だけ止めるなら `assist-off` を使います。
 
 Google CloudのGemini（`assist_engine = "gemini"`）でも動きますが、画像が国外に残りうるので、**顧客の画像には使わないでください。** [本物の翻訳に切り替える手順](setup-terraform.md#4-本物の翻訳に切り替える)で `google_project` を設定しておく必要があります。

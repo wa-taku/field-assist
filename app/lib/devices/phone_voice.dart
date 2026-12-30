@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File;
+import 'dart:io' show Directory, File;
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -109,6 +109,7 @@ double loudness(Uint8List pcm) {
 /// スマートフォンのスピーカーかイヤホンで、読み上げを鳴らす。
 class PhoneVoiceOutput implements VoiceOutput {
   Completer<void>? _ended;
+  late final Future<Directory> _folder = _emptyFolder();
 
   @override
   Future<void> play(Uint8List sound) async {
@@ -124,8 +125,8 @@ class PhoneVoiceOutput implements VoiceOutput {
       );
     } else {
       // iPhoneの再生の部品は、ファイルしか受け取れない。鳴り終わったら消す
-      final folder = await getTemporaryDirectory();
-      file = File('${folder.path}/answer_${identityHashCode(ended)}.${wav ? 'wav' : 'mp3'}');
+      final folder = await _folder;
+      file = File('${folder.path}/${identityHashCode(ended)}.${wav ? 'wav' : 'mp3'}');
       await file.writeAsBytes(sound);
       player = VideoPlayerController.file(file);
     }
@@ -153,5 +154,12 @@ class PhoneVoiceOutput implements VoiceOutput {
     final ended = _ended;
     _ended = null;
     if (ended != null && !ended.isCompleted) ended.complete();
+  }
+
+  /// 声を置く場所。鳴らしている間にアプリが終わって、残っていたものは、ここで消す。
+  static Future<Directory> _emptyFolder() async {
+    final folder = Directory('${(await getTemporaryDirectory()).path}/answers');
+    if (await folder.exists()) await folder.delete(recursive: true);
+    return folder.create();
   }
 }

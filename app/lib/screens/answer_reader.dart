@@ -1,14 +1,18 @@
 import 'dart:async';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../devices/devices.dart';
 
 /// 答えの声を、届いた順に鳴らす。
 class AnswerReader extends ChangeNotifier {
-  AnswerReader(this._output);
+  AnswerReader(this._output) {
+    _lifecycle = AppLifecycleListener(onHide: stop); // 離れている間は、鳴らさない
+  }
 
   final VoiceOutput _output;
+  late final AppLifecycleListener _lifecycle;
   final List<Uint8List> _sounds = [];
   int _next = 0;
   bool _reading = false, _failed = false, _disposed = false;
@@ -90,6 +94,7 @@ class AnswerReader extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _lifecycle.dispose();
     stop();
     super.dispose();
   }
