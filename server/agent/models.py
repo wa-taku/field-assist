@@ -159,11 +159,17 @@ def engine_name() -> str:
     return engine
 
 
-def create_model(source: str, target: str, glossary: Glossary,
-                 split: str | None = None) -> UtteranceModel:
-    split = split or os.environ.get("TRANSLATION_SPLIT", "").strip() or "live"
+def split_name() -> str:
+    """TRANSLATION_SPLIT の値。"""
+    split = os.environ.get("TRANSLATION_SPLIT", "").strip() or "live"
     if split not in SPLITS:
         raise RuntimeError(f"TRANSLATION_SPLIT には {'、'.join(SPLITS)} のどれかを設定してください")
+    return split
+
+
+def create_model(source: str, target: str, glossary: Glossary,
+                 split: str | None = None) -> UtteranceModel:
+    split = split or split_name()
     detector: MakeDetector = VoiceDetector
     if engine_name() == "fake":
         inner, detector = FakeTranslationModel(source_language=source,

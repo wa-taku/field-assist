@@ -10,7 +10,7 @@ from . import VERSION, google_federation
 from .archive import CaptionArchive, fetch_context
 from .glossary import GLOSSARY, Glossary
 from .interpreter import Interpreter
-from .models import create_model, engine_name
+from .models import create_model, engine_name, split_name
 
 # LiveKit Cloudの記録機能は、録音・字幕・ログを国外に保存する。プロジェクトの設定にかかわらず使わない
 NO_RECORDING = {"audio": False, "transcript": False, "traces": False, "logs": False}
@@ -60,7 +60,7 @@ async def translator(ctx: JobContext) -> None:
 
 
 if __name__ == "__main__":
-    engine_name()  # 設定の誤りは、最初の通話ではなく起動時に知らせる
+    engine_name(), split_name()  # 設定の誤りは、最初の通話ではなく起動時に知らせる
     Glossary.load(GLOSSARY)
     google_federation.configure()
     cli.run_app(server)

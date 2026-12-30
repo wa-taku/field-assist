@@ -41,6 +41,7 @@ class Person:
     identity: str
     language: str
     microphone: str | None  # マイクのトラックID。まだ公開していなければNone
+    heard: bool = True  # その声が、ここまで届いているか
 
 
 def required_pairs(people: list[Person]) -> set[Pair]:
@@ -89,7 +90,8 @@ class Interpreter:
         # LiveKitのサーバーが落ちて別のサーバーにつなぎ直すと、マイクのトラックIDが変わる。
         # そのときに届く合図は reconnected だけのことがある
         for event in ("participant_connected", "participant_disconnected", "track_published",
-                      "track_unpublished", "participant_attributes_changed", "reconnected"):
+                      "track_unpublished", "track_subscribed", "track_unsubscribed",
+                      "participant_attributes_changed", "reconnected"):
             self._room.on(event, lambda *_: self._changed.set())
         self._room.local_participant.register_rpc_method("set_translation", self._set_translation)
         self._changed.set()
@@ -137,9 +139,10 @@ class Interpreter:
             language = p.attributes.get("language")
             if p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_STANDARD or language not in languages.NAMES:
                 continue
-            mic = next((t.sid for t in p.track_publications.values()
+            mic = next((t for t in p.track_publications.values()
                         if t.source == rtc.TrackSource.SOURCE_MICROPHONE), None)
-            people.append(Person(p.identity, language, mic))
+            people.append(Person(p.identity, language, mic.sid, mic.subscribed) if mic
+                          else Person(p.identity, language, None))
         return people
 
     async def _report_missed(self) -> None:
@@ -188,7 +191,11 @@ class Interpreter:
         # 切ったことを知らない人が入ったら、訳のない通話にならないように戻す
         if any(p.identity not in self._off_for for p in people):
             self._enabled = True
-        wanted = required_pairs(people) if self._enabled else set()
+        # 声が届くまでは始めない。始めるとアプリは原音を止めるので、その間の発言は、訳も原音も
+        # 相手に届かなくなる。LiveKitにつなぎ直した後は、届くまでに数秒かかることがある
+        heard = {p.microphone for p in people if p.heard}
+        wanted = {p for p in required_pairs(people) if p.track_sid in heard} \
+            if self._enabled else set()
         for pair in [p for p in self._sessions if p not in wanted]:
             await self._sessions.pop(pair).aclose()
         # LiveKitの部品は、終わった翻訳の音声トラックを残す。残っているとアプリが訳を待ち続け、
@@ -290,13 +297,17 @@ class Interpreter:
 
     async def _publish_state(self) -> None:
         """アプリに表示する翻訳の状態。"""
+        # 切れている間に送ると、返事が来ないまま約5秒待ち、つながった後の翻訳の開始が遅れる。
+        # つながれば reconnected が届き、改めてここに来る
+        if self._room.connection_state != rtc.ConnectionState.CONN_CONNECTED:
+            return
         if not self._enabled:
             state = "off"
         elif self._waiting:
             state = "error"
-        elif self._sessions:
+        elif self._sessions and required_pairs(self._people()) <= self._sessions.keys():
             state = "on"
-        else:
+        else:  # 片方の声だけが届いている間も、準備中とする
             state = "idle"
         await self._room.local_participant.set_attributes(
             {"translation": state, "engine": self._engine})
