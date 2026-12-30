@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:intl/intl.dart' show Bidi;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api_client.dart';
+import '../core/languages.dart';
 import '../l10n/strings.dart';
 import 'answer_reader.dart';
 import 'errors.dart';
@@ -33,6 +35,7 @@ class AnswerCard extends StatelessWidget {
     required this.byVoice,
     required this.picture,
     required this.answer,
+    required this.language,
     required this.busy,
     required this.error,
     required this.reader,
@@ -44,6 +47,9 @@ class AnswerCard extends StatelessWidget {
   /// 送った画像（JPEG）。なければ、言葉だけで質問した。
   final Uint8List? picture;
   final String answer;
+
+  /// 答えの言語。
+  final String language;
   final bool busy;
   final String? error;
 
@@ -90,6 +96,9 @@ class AnswerCard extends StatelessWidget {
                       ],
                     ),
                     style: quiet,
+                    textDirection: Bidi.detectRtlDirectionality(asked)
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
                   ),
                 ),
               ],
@@ -111,7 +120,11 @@ class AnswerCard extends StatelessWidget {
               ],
             ),
             if (answer.isNotEmpty)
-              SelectableText(answer, style: theme.textTheme.bodyLarge)
+              SelectableText(
+                answer,
+                textDirection: textDirection(language),
+                style: theme.textTheme.bodyLarge?.copyWith(locale: textLocale(language)),
+              )
             else if (busy)
               Text(strings.aiThinking),
             if (reader?.failed ?? false) Text(strings.readingFailed, style: quiet),

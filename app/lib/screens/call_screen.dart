@@ -186,7 +186,7 @@ class _CallScreenState extends State<CallScreen> {
         _askRoute = ModalRoute.of(context);
         return FractionallySizedBox(
           heightFactor: 0.95,
-          child: AskSheet(capture: _call.captureVideo, ask: _call.ask),
+          child: AskSheet(capture: _call.captureVideo, ask: _call.ask, language: _call.language),
         );
       },
     ).whenComplete(() => _askRoute = null),

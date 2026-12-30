@@ -577,8 +577,8 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             body.turns()), say=aloud(request, body))
 
     def aloud(request: Request, body: Alone):
-        voices, language = request.app.state.voice, assistant.answer_language(body.language)
-        return (lambda text: voices.say(text, language)) if body.aloud and voices else None
+        voices = request.app.state.voice
+        return (lambda text: voices.say(text, body.language)) if body.aloud and voices else None
 
     async def hear(request: Request, body: Spoken, user: User) -> str:
         if request.app.state.voice is None or not await may_ask(request, user):

@@ -961,6 +961,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
+            language: 'ja',
             capture: () async => still.clone(),
             ask: (image, question) {
               sent.add((image, question));
@@ -1011,6 +1012,37 @@ void main() {
     unawaited(answers.close());
   });
 
+  testWidgets('右から左に書く言語の答えは、右から並べる', (tester) async {
+    Future<void> show(String asked, String answer, String language) => tester.pumpWidget(
+      app(
+        Scaffold(
+          body: AnswerCard(
+            asked: asked,
+            byVoice: false,
+            picture: null,
+            answer: answer,
+            language: language,
+            busy: false,
+            error: null,
+            reader: null,
+          ),
+        ),
+      ),
+    );
+    await show('ما رقم الطراز؟', 'ABC-1 هو رقم الطراز.', 'ar');
+    TextDirection? answer() =>
+        tester.widget<SelectableText>(find.byType(SelectableText)).textDirection;
+    TextDirection? asked(String text) =>
+        tester.widget<RichText>(find.textContaining(text, findRichText: true).first).textDirection;
+    expect(answer(), TextDirection.rtl);
+    expect(asked('ما رقم الطراز؟'), TextDirection.rtl);
+    // 用意した質問は、画面の言語で書いてある
+    await show('What is the model number?', 'ABC-1 هو رقم الطراز.', 'ar');
+    expect((asked('What is'), answer()), (TextDirection.ltr, TextDirection.rtl));
+    await show('Số kiểu máy là gì?', 'ABC-1', 'vi');
+    expect((asked('Số kiểu'), answer()), (TextDirection.ltr, TextDirection.ltr));
+  });
+
   testWidgets('映像を取り込めなければ、撮り直せる', (tester) async {
     final still = (await tester.runAsync(halves))!;
     var tries = 0;
@@ -1018,6 +1050,7 @@ void main() {
       app(
         Scaffold(
           body: AskSheet(
+            language: 'ja',
             capture: () async => tries++ == 0 ? throw StateError('no video') : still.clone(),
             ask: (_, _) => fail('送る画像がない'),
           ),
@@ -1043,7 +1076,11 @@ void main() {
     await tester.pumpWidget(
       app(
         Scaffold(
-          body: AskSheet(capture: () async => still.clone(), ask: (_, _) => const Stream.empty()),
+          body: AskSheet(
+            language: 'ja',
+            capture: () async => still.clone(),
+            ask: (_, _) => const Stream.empty(),
+          ),
         ),
       ),
     );
@@ -1207,6 +1244,7 @@ void main() {
       final answers = <StreamController<AnswerPart>>[];
       final voice = FakeVoice();
       final sheet = AskSheet(
+        language: 'ja',
         capture: () async => still.clone(),
         ask: (_, _) => (answers..add(StreamController())).last.stream,
         alone: true,
@@ -1670,11 +1708,16 @@ void main() {
         final still = (await tester.runAsync(halves))!;
         for (final screen in [
           Scaffold(
-            body: AskSheet(capture: () async => still.clone(), ask: (_, _) => const Stream.empty()),
+            body: AskSheet(
+              language: 'ja',
+              capture: () async => still.clone(),
+              ask: (_, _) => const Stream.empty(),
+            ),
           ),
           Scaffold(
             body: AskSheet(
               key: const Key('failed'),
+              language: 'ja',
               capture: () async => throw StateError('no video'),
               ask: (_, _) => const Stream.empty(),
             ),
@@ -1692,6 +1735,7 @@ void main() {
           Scaffold(
             body: AskSheet(
               key: const Key('alone'),
+              language: 'ja',
               capture: () async => still.clone(),
               ask: (_, _) => const Stream.empty(),
               alone: true,
@@ -1700,6 +1744,7 @@ void main() {
           Scaffold(
             body: AskSheet(
               key: const Key('voice'),
+              language: 'ja',
               capture: () async => still.clone(),
               ask: (_, _) => const Stream.empty(),
               alone: true,

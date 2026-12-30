@@ -58,8 +58,8 @@ def test_languages_match_the_official_list_and_the_app():
         ro ru rw sd si sk sl sq sr su sv sw ta te th tr uk ur uz vi zh-Hans zh-Hant zu""".split())
     assert {languages.gemini_code(c) for c in languages.CODES} == official and len(official) == 78
     app = Path(__file__).parents[2] / "app/lib/core/languages.dart"
-    assert set(re.findall(r"^  '([\w-]+)': Language\(", app.read_text("utf-8"), re.M)) == set(
-        languages.CODES)
+    in_app = re.findall(r"^  '([\w-]+)': Language\(.*?ja: '([^']+)'", app.read_text("utf-8"), re.M | re.S)
+    assert dict(in_app) == languages.IN_JAPANESE and set(languages.IN_JAPANESE) == set(languages.CODES)
 
 
 def test_every_language_name_is_written_in_its_own_script():

@@ -44,9 +44,37 @@ LOCALES = {
     "ta": "ta-IN", "te": "te-IN", "th": "th-TH", "tr": "tr-TR", "uk": "uk-UA", "ur": "ur-IN",
     "uz": "uz-UZ", "vi": "vi-VN", "zh": "zh-CN", "zh-Hant": "zh-TW", "zu": "zu-ZA"}
 
-# 答えを書く言語（assistant.LANGUAGES）ごとの声。「HD」の付く声は、地域の外で処理されるので使わない
-VOICES = {"ja": "ja-JP-NanamiNeural", "en": "en-US-AvaNeural", "zh": "zh-CN-XiaoxiaoNeural",
-          "zh-Hant": "zh-TW-HsiaoChenNeural"}
+# 読み上げる声。「HD」の付く声は、地域の外で処理されるので使わない。
+# アカン語、ベラルーシ語、ハウサ語、ルワンダ語、シンド語には標準の声がないので、文字だけで答える
+VOICES = {
+    "af": "af-ZA-AdriNeural", "am": "am-ET-MekdesNeural", "ar": "ar-EG-SalmaNeural",
+    "az": "az-AZ-BanuNeural", "bg": "bg-BG-KalinaNeural", "bn": "bn-BD-NabanitaNeural",
+    "ca": "ca-ES-JoanaNeural", "cs": "cs-CZ-VlastaNeural", "da": "da-DK-ChristelNeural",
+    "de": "de-DE-KatjaNeural", "el": "el-GR-AthinaNeural", "en": "en-US-AvaNeural",
+    "es": "es-MX-DaliaNeural", "et": "et-EE-AnuNeural", "eu": "eu-ES-AinhoaNeural",
+    "fa": "fa-IR-DilaraNeural", "fi": "fi-FI-SelmaNeural", "fil": "fil-PH-BlessicaNeural",
+    "fr": "fr-FR-DeniseNeural", "gl": "gl-ES-SabelaNeural", "gu": "gu-IN-DhwaniNeural",
+    "he": "he-IL-HilaNeural", "hi": "hi-IN-AnanyaNeural", "hr": "hr-HR-GabrijelaNeural",
+    "hu": "hu-HU-NoemiNeural", "hy": "hy-AM-AnahitNeural", "id": "id-ID-GadisNeural",
+    "is": "is-IS-GudrunNeural", "it": "it-IT-ElsaNeural", "ja": "ja-JP-NanamiNeural",
+    "jv": "jv-ID-SitiNeural", "ka": "ka-GE-EkaNeural", "kk": "kk-KZ-AigulNeural",
+    "km": "km-KH-SreymomNeural", "kn": "kn-IN-SapnaNeural", "ko": "ko-KR-SunHiNeural",
+    "lo": "lo-LA-KeomanyNeural", "lt": "lt-LT-OnaNeural", "lv": "lv-LV-EveritaNeural",
+    "mk": "mk-MK-MarijaNeural", "ml": "ml-IN-SobhanaNeural", "mn": "mn-MN-YesuiNeural",
+    "mr": "mr-IN-AarohiNeural", "ms": "ms-MY-YasminNeural", "my": "my-MM-NilarNeural",
+    "ne": "ne-NP-HemkalaNeural", "nl": "nl-NL-FennaNeural", "no": "nb-NO-PernilleNeural",
+    "pa": "pa-IN-VaaniNeural", "pl": "pl-PL-AgnieszkaNeural", "pt-BR": "pt-BR-FranciscaNeural",
+    "pt-PT": "pt-PT-RaquelNeural", "ro": "ro-RO-AlinaNeural", "ru": "ru-RU-SvetlanaNeural",
+    "si": "si-LK-ThiliniNeural", "sk": "sk-SK-ViktoriaNeural", "sl": "sl-SI-PetraNeural",
+    "sq": "sq-AL-AnilaNeural", "sr": "sr-RS-SophieNeural", "su": "su-ID-TutiNeural",
+    "sv": "sv-SE-SofieNeural", "sw": "sw-KE-ZuriNeural", "ta": "ta-IN-PallaviNeural",
+    "te": "te-IN-ShrutiNeural", "th": "th-TH-PremwadeeNeural", "tr": "tr-TR-EmelNeural",
+    "uk": "uk-UA-PolinaNeural", "ur": "ur-PK-UzmaNeural", "uz": "uz-UZ-MadinaNeural",
+    "vi": "vi-VN-HoaiMyNeural", "zh": "zh-CN-XiaoxiaoNeural", "zh-Hant": "zh-TW-HsiaoChenNeural",
+    "zu": "zu-ZA-ThandoNeural"}
+
+# 文の終わりの印。日本語、英語、インドの各言語、アラビア文字、ミャンマー、クメール、エチオピア、アルメニアの順
+ENDS = "。！？" "!?" "।॥" "؟۔" "။" "។" "።፧" "։"
 
 
 class VoiceError(Exception):
@@ -58,7 +86,7 @@ class Engine(Protocol):
         """話した内容を文字にする。何も聞き取れなければ空。wordsは、出てきそうな用語。"""
 
     async def say(self, text: str, language: str) -> bytes:
-        """読み上げた声。WAVかMP3で返す。"""
+        """読み上げた声。WAVかMP3で返す。languageは、VOICESにあるもの。"""
 
 
 def wav(sound: bytes, rate: int = RATE) -> bytes:
@@ -126,8 +154,9 @@ class AzureEngine:
     async def say(self, text: str, language: str) -> bytes:
         voice = VOICES[language]
         text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", text)  # XMLに書けない文字
-        ssml = (f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
-                f'xml:lang="{voice[:5]}"><voice name="{voice}">{escape(text)}</voice></speak>')
+        ssml = ('<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+                f'xml:lang="{voice.rpartition("-")[0]}">'
+                f'<voice name="{voice}">{escape(text)}</voice></speak>')
         async with aiohttp.ClientSession() as http:
             # 読み上げの窓口は、資源のIDを付けたトークンを求める
             token = f"aad#{self._config.resource_id}#{await self._token(http)}"
@@ -152,6 +181,8 @@ class Voice:
         return text if re.search(r"\w", text) else ""  # 雑音だけのときに、「。」などが返ることがある
 
     async def say(self, text: str, language: str) -> bytes:
+        if language not in VOICES:
+            raise VoiceError("no voice for the language")
         return await self._timed("said", self._engine.say(text, language))
 
     async def _timed[T](self, what: str, work: Awaitable[T]) -> T:
@@ -178,10 +209,11 @@ class Voice:
 def sentences(text: str) -> list[str]:
     """文ごとに分ける。最後の1つは、まだ続きがあるかもしれない分で、空のこともある。
 
-    「No. 3」のような短い区切りで声が途切れないよう、短いものは次とつなげる。
+    「No. 3」のような短い区切りで声が途切れないよう、短いものは次とつなげる。数字の後の「.」は、
+    「3. Januar」のような順番の印かもしれないので、区切りとみなさない。
     """
     done, start = [], 0
-    for end in re.finditer(r"[。！？!?\n]+|\.\s", text):
+    for end in re.finditer(rf"[{ENDS}\n]+|(?<!\d)\.\s", text):
         if len(text[start:end.end()].strip()) >= 8:
             done.append(text[start:end.end()].strip())
             start = end.end()

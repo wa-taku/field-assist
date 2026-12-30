@@ -23,6 +23,7 @@ class AskSheet extends StatefulWidget {
     super.key,
     required this.capture,
     required this.ask,
+    required this.language,
     this.alone = false,
     this.voice,
   });
@@ -35,6 +36,9 @@ class AskSheet extends StatefulWidget {
 
   /// JPEGと質問を送り、答えをできた分から受け取る。
   final Stream<AnswerPart> Function(Uint8List image, String question) ask;
+
+  /// 答えの言語。
+  final String language;
 
   /// nullなら、文字だけで聞く。
   final AskVoice? voice;
@@ -299,6 +303,7 @@ class _AskSheetState extends State<AskSheet> {
             byVoice: _byVoice,
             picture: _sent,
             answer: _answer,
+            language: widget.language,
             busy: _busy,
             error: _error,
             reader: _reader,

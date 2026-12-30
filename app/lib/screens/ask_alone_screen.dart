@@ -120,7 +120,13 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
           maintainState: true, // 撮り直すのをやめたときに、前の答えに戻れるようにする
           child: Scaffold(
             body: SafeArea(
-              child: AskSheet(capture: _shoot, ask: _ask, alone: true, voice: _voice),
+              child: AskSheet(
+                capture: _shoot,
+                ask: _ask,
+                language: widget.settings.language,
+                alone: true,
+                voice: _voice,
+              ),
             ),
           ),
         ),
@@ -330,6 +336,7 @@ class _ShutterState extends State<_Shutter> {
       byVoice: true,
       picture: hands.picture,
       answer: hands.answer,
+      language: widget.settings.language,
       busy: hands.answering,
       error: switch (hands.error) {
         null => null,

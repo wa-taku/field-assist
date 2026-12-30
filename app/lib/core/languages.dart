@@ -129,6 +129,10 @@ const languages = {
   'zu': Language('isiZulu', en: 'Zulu', ja: 'ズールー語', zh: '祖鲁语'),
 };
 
+/// 文を書く向き。
+TextDirection textDirection(String language) =>
+    languages[language]?.rtl ?? false ? TextDirection.rtl : TextDirection.ltr;
+
 /// 字幕の言語の呼び名。知らない言語なら、記号のまま返す。
 String languageName(String? code) => languages[code]?.own ?? code ?? '';
 

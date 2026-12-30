@@ -77,10 +77,8 @@ class CaptionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final strings = Strings.of(context), theme = Theme.of(context), scheme = theme.colorScheme;
     // 右から左に書く言語の文は、どちらの発言でも右にそろえる
-    TextDirection direction(String language) =>
-        languages[language]?.rtl ?? false ? TextDirection.rtl : TextDirection.ltr;
     TextAlign align(String language) =>
-        direction(language) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
+        textDirection(language) == TextDirection.rtl ? TextAlign.right : TextAlign.left;
     // 自分が読む言語の文を大きく出す。相手の発言なら訳、自分の発言なら聞き取られた原文
     final translation = caption.translation.isEmpty
         ? Text(
@@ -94,7 +92,7 @@ class CaptionTile extends StatelessWidget {
             maxLines: compact && mine ? 1 : null,
             overflow: compact && mine ? TextOverflow.ellipsis : null,
             textAlign: align(caption.language),
-            textDirection: direction(caption.language),
+            textDirection: textDirection(caption.language),
             style:
                 (mine
                         ? theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)
@@ -111,7 +109,7 @@ class CaptionTile extends StatelessWidget {
             maxLines: compact && !mine ? 1 : null,
             overflow: compact && !mine ? TextOverflow.ellipsis : null,
             textAlign: align(caption.sourceLanguage),
-            textDirection: direction(caption.sourceLanguage),
+            textDirection: textDirection(caption.sourceLanguage),
             style:
                 (mine
                         ? theme.textTheme.bodyLarge
