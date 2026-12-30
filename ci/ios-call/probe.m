@@ -145,13 +145,16 @@ static void interrupt(BOOL begin) {
 
 static void describe(NSString *when) {
   AVAudioSession *session = AVAudioSession.sharedInstance;
-  NSMutableArray *outputs = [NSMutableArray array];
+  NSMutableArray *inputs = [NSMutableArray array], *outputs = [NSMutableArray array];
+  for (AVAudioSessionPortDescription *port in session.currentRoute.inputs) {
+    [inputs addObject:[NSString stringWithFormat:@"%@（%@）", port.portName, port.portType]];
+  }
   for (AVAudioSessionPortDescription *port in session.currentRoute.outputs) {
     [outputs addObject:[NSString stringWithFormat:@"%@（%@）", port.portName, port.portType]];
   }
-  note([NSString stringWithFormat:@"%@: 種類 %@ モード %@ 指定 0x%lx %.0fHz 出力先 %@", when, session.category,
+  note([NSString stringWithFormat:@"%@: 種類 %@ モード %@ 指定 0x%lx %.0fHz 入力 %@ 出力先 %@", when, session.category,
                                   session.mode, (unsigned long)session.categoryOptions, session.sampleRate,
-                                  [outputs componentsJoinedByString:@" "]]);
+                                  [inputs componentsJoinedByString:@" "], [outputs componentsJoinedByString:@" "]]);
 }
 
 /// 答えの読み上げ（AVPlayer）が、本当に進んでいるか。この部品の音は、GitHubのMacではスピーカーの記録に残らない。

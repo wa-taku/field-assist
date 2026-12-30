@@ -19,7 +19,7 @@ sleep 300
 # 名前、試験、相手の役、音声の部品（engine＝実機と同じ、省くとシミュレーター用）
 scenario() {
   local name=$1 test=$2 role=$3 engine=${4:-}
-  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold" "${out:?}/quiet" "${out:?}/talk"
+  rm -f "${out:?}/${name:?}-steps.log" "${out:?}/${name:?}-probe.log" "${out:?}/${name:?}.bad" "${out:?}/${name:?}.again" "${out:?}/${name:?}"-stack-* "${out:?}/echo" "${out:?}/other" "${out:?}/hold" "${out:?}/quiet" "${out:?}/talk"
   echo "== $name"
   xcrun simctl terminate "$phone" $id 2>/dev/null
   # カメラの試験は、最初の許可の確認から始める。断った答えを残さないよう、終わった後にも消す
@@ -101,12 +101,23 @@ scenario() {
   fi
   # 圏外から戻って入り直した後に、iPhoneの声が相手に届いたか。届いていなくても、画面は「翻訳中」になる
   if [ "$test" = testOffline ] && grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log"; then
-    local back heard
-    back=$(grep -m1 "返事が来るようになった" "$out/$name-steps.log" | cut -d' ' -f1)
-    heard=$(sed -nE 's/^([0-9:]{8}) iPhoneから: .* 声 ([0-9.]+)秒 訳の声.*/\1 \2/p' "$out/$name-peer.log" |
-      awk -v back="$back" '$1 > back {sum += $2} END {print sum + 0}')
-    echo "戻った後に相手に届いた、iPhoneの声: ${heard}秒"
-    awk -v heard="$heard" 'BEGIN {exit !(heard >= 0.5)}' || { echo "戻った後の声が、相手に届いていない"; touch "$out/$name.bad"; }
+    local back next heard first picked
+    while read -r back next; do
+      read -r heard first < <(sed -nE 's/^([0-9:]{8}) iPhoneから: .* 声 ([0-9.]+)秒 訳の声.*/\1 \2/p' "$out/$name-peer.log" |
+        awk -v back="$back" -v next_="$next" '$1 > back && $1 <= next_ {sum += $2; if ($2 > 0 && !at) at = $1} END {print sum + 0, at ? at : "なし"}')
+      picked=$(awk -v back="$back" -v next_="$next" '/マイクの音: / && $1 > back && $1 <= next_ {if (seen && $6 > last) sum += $6 - last; last = $6; seen = 1} END {print sum + 0}' "$out/$name-probe.log")
+      echo "${back}に戻った後、相手に届いたiPhoneの声: ${heard}秒（最初は ${first}）、マイクに入った音の大きさ: ${picked}"
+      awk -v heard="$heard" 'BEGIN {exit !(heard >= 0.5)}' && continue
+      # シミュレーターは、重いMacで音声装置を開き直すとき、マイクの代わりにスピーカーの装置を開くことがある。
+      # 入れた声（1回で0.15ほど）は入らず、スピーカーから出た訳の声（1回で0.003ほど）だけが、マイクに入る
+      if awk -v picked="$picked" 'BEGIN {exit !(picked > 0.001 && picked < 0.03)}'; then
+        echo "シミュレーターが、マイクの代わりにスピーカーの装置を開いた"
+        touch "$out/$name.again"
+      else
+        echo "戻った後の声が、相手に届いていない"
+        touch "$out/$name.bad"
+      fi
+    done < <(awk '/返事が来るようになった/ {back = $1} back && (/返事が来なくなった/ || /押した: 終了/) {print back, $1; back = ""}' "$out/$name-steps.log")
   fi
   # アプリが異常終了していたら、止まる直前の知らせと、記録そのものを残す
   if find ~/Library/Logs/DiagnosticReports -name "Runner-*.ips" -newer "$out/$name.start" -exec cp {} "$out/" \; -print | grep .; then
@@ -115,14 +126,15 @@ scenario() {
   fi
 }
 
-# 通話が始まる前に止まったときだけ、2回までやり直す
+# 通話が始まる前に止まったときと、シミュレーターが装置を取り違えたときだけ、2回までやり直す
 try() {
   local _
   for _ in 1 2 3; do
     scenario "$@"
     if grep -q "TEST EXECUTE SUCCEEDED" "$out/$1-test.log"; then
-      [ -e "$out/$1.bad" ] && failed=1
-      return
+      [ -e "$out/$1.bad" ] && failed=1 && return
+      [ -e "$out/$1.again" ] || return
+      continue
     fi
     grep -q "通話が始まった" "$out/$1-steps.log" && break
   done
@@ -133,6 +145,9 @@ failed=0
 : >"$out/audio.log"
 python -u audio.py "$out" usual >>"$out/audio.log" 2>&1 &
 audio=$!
+# 重いMacでは、声を入れる道具の準備に15秒以上かかる。動かないまま試すと、アプリの不具合に見えてしまう
+for _ in $(seq 60); do grep -q "iPhoneのスピーカー" "$out/audio.log" && break; sleep 5; done
+grep -q "iPhoneのスピーカー" "$out/audio.log" || { echo "声を入れる道具が動かない"; cat "$out/audio.log"; exit 1; }
 # 5秒ごとの、CPUの空き。混んでいると、裏のアプリは優先度が低いので動けなくなる
 TZ=UTC top -l 0 -s 5 -n 0 | awk '/^20[0-9][0-9]\// {now = $2} /^CPU usage/ {print now, $7; fflush()}' >"$out/cpu.log" &
 cpu=$!

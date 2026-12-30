@@ -323,19 +323,22 @@ final class CallTests: XCTestCase {
     func testOffline() throws {
         let offline = "label BEGINSWITH 'You\u{2019}re offline'", waiting = "label CONTAINS 'Waiting for a connection'"
         try startWatching()
-        ask("サーバーを止める")
-        say("★ 返事が来なくなった")
-        expect(offline, shown: true, seconds: 25)
-        expect("label BEGINSWITH 'The video is frozen'", shown: true)
-        wait(8)
-        describe("圏外の通話")
-        ask("サーバーを動かす")
-        say("★ 返事が来るようになった")
-        expect(offline, shown: false, seconds: 40)
-        expect("label BEGINSWITH 'Translating'", shown: true, seconds: 40)
-        expect("label BEGINSWITH 'The video is frozen'", shown: false, seconds: 20)
-        wait(15)
-        describe("圏外から戻った後")
+        for round in 1...2 {
+            ask("サーバーを止める")
+            say("★ 返事が来なくなった（\(round)回目）")
+            expect(offline, shown: true, seconds: 25)
+            expect("label BEGINSWITH 'The video is frozen'", shown: true)
+            wait(8)
+            describe("圏外の通話")
+            ask("サーバーを動かす")
+            say("★ 返事が来るようになった（\(round)回目）")
+            expect(offline, shown: false, seconds: 40)
+            expect("label BEGINSWITH 'Translating'", shown: true, seconds: 40)
+            expect("label BEGINSWITH 'The video is frozen'", shown: false, seconds: 20)
+            wait(30) // iPhoneの声は8秒に1回。訳の再生と重なる回は届かないので、何回か待つ
+            describe("圏外から戻った後")
+            signal("describe")
+        }
         try end()
 
         try signIn()
