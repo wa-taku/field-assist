@@ -392,6 +392,29 @@ def expect_mic(used, seconds=10):
     say(f"○ マイクを{'開いている' if used else '放した'}")
 
 
+def expect_played(since):
+    """sinceの後に、スピーカーへ音が出たか。OSが残す、出した音の大きさの記録（無音の間は残らない）で見る。"""
+    mixer = adb("shell", "dumpsys", "media.audio_flinger")
+    loud, now = 0, ""
+    for line in mixer.splitlines():
+        if stamp := re.match(r"\s*(\d\d-\d\d \d\d:\d\d:\d\d\.\d+)", line):
+            now = stamp[1]
+        if now >= since and "[" in line:
+            loud += sum(float(x) > -60 for x in re.findall(r"-?\d+\.\d+", line.split("[", 1)[1].split("sum")[0]))
+    say(f"音の大きさの記録: {since} の後に、聞こえる大きさが{loud}個")
+    if loud < 10:
+        audio = adb("shell", "dumpsys", "audio")
+        print("\n".join(x for x in audio.splitlines() if "AudioPlaybackConfiguration" in x or "mode" in x.lower())[-3000:])
+        at = mixer.find("ignal power history")
+        print(mixer[max(at - 200, 0):at + 6000] if at >= 0 else "大きさの記録がない\n" + mixer[:6000])
+        raise Failed("読み上げの音が、スピーカーに出ていない")
+    say("○ 読み上げの音が、スピーカーに出た")
+
+
+def device_time():
+    return adb("shell", "date", "+'%m-%d %H:%M:%S.%3N'")
+
+
 def voice(_):
     """写真について声で聞き、答えの読み上げを鳴らす。"""
     start_app()
@@ -425,9 +448,14 @@ def voice(_):
     # 読み上げが終わると、聞き直すボタンに替わる
     expect("^Hear the answer again$", seconds=20)
     expect("^Could not read the answer aloud", shown=False)
+    time.sleep(1)
+    since = device_time()
     tap("^Hear the answer again$")
+    time.sleep(1)
+    print("\n".join(x for x in adb("shell", "dumpsys", "audio").splitlines() if "state:started" in x), flush=True)
     expect("^Hear the answer again$", seconds=20)
     expect("^Could not read the answer aloud", shown=False)
+    expect_played(since)
     describe("読み上げた後")
     tap("^Close$")
     expect("^Broadcast")
