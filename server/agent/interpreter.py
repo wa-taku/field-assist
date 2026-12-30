@@ -196,7 +196,12 @@ class Interpreter:
         自分が入る前の会話は、渡さない。
         """
         me = data.caller_identity
-        language = next((p.language for p in self._people() if p.identity == me), None)
+        # 入り直した直後は、本人がまだ見えていないことがある
+        for _ in range(30):
+            language = next((p.language for p in self._people() if p.identity == me), None)
+            if language:
+                break
+            await asyncio.sleep(0.1)
         arrived = self._arrived.get(me)
         if language is None or arrived is None:
             return "0"

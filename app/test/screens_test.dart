@@ -1204,12 +1204,16 @@ void main() {
       ),
     );
     await show('ما رقم الطراز؟', 'ABC-1 هو رقم الطراز.', 'ar');
-    TextDirection? answer() =>
-        tester.widget<SelectableText>(find.byType(SelectableText)).textDirection;
+    final shown = find.descendant(of: find.byType(SelectionArea), matching: find.byType(Text));
+    TextDirection? answer() => tester.widget<Text>(shown).textDirection;
     TextDirection? asked(String text) =>
         tester.widget<RichText>(find.textContaining(text, findRichText: true).first).textDirection;
     expect(answer(), TextDirection.rtl);
     expect(asked('ما رقم الطراز؟'), TextDirection.rtl);
+    // 画面の読み上げ機能には、入力欄ではなく、文字として伝える（ブラウザ版の入力欄は、押すまで中身が空）
+    final read = tester.getSemantics(shown);
+    expect(read.label, contains('ABC-1 هو رقم الطراز.'));
+    expect(read.flagsCollection.isTextField, isFalse);
     // 用意した質問は、画面の言語で書いてある
     await show('What is the model number?', 'ABC-1 هو رقم الطراز.', 'ar');
     expect((asked('What is'), answer()), (TextDirection.ltr, TextDirection.rtl));

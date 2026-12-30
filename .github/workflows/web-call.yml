@@ -1,0 +1,68 @@
+# ブラウザ版を作り、サーバーにつないで通話し、片方の回線だけを切って戻す
+name: ブラウザ版の通話
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - app/lib/**
+      - app/web/**
+      - app/pubspec.*
+      - server/**
+      - ci/web-call/**
+      - ci/android-call/server.sh
+      - ci/install-flutter.sh
+      - .github/workflows/web-call.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-call-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  call:
+    name: ブラウザ版の通話
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OUT: /tmp/web-call
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: サーバーを動かし、アプリを作る
+        run: |
+          mkdir -p "$OUT"
+          ci/android-call/server.sh "$OUT" >"$OUT/start.log" 2>&1 &
+          server=$!
+          ci/install-flutter.sh
+          export PATH="$RUNNER_TEMP/flutter/bin:$PATH"
+          (cd app && flutter pub get --enforce-lockfile && flutter build web --release --no-pub --no-web-resources-cdn)
+          wait $server || { tail -40 "$OUT/start.log"; exit 1; }
+
+      - name: 通話する
+        run: |
+          npm install --prefix /tmp/node --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.63.0
+          nohup python3 -m http.server 8080 --directory app/build/web >/dev/null 2>&1 &
+          sudo ci/web-call/net.sh setup
+          sudo env NODE_PATH=/tmp/node/node_modules "$(command -v node)" ci/web-call/call.js "$OUT"
+
+      - name: サーバーの記録
+        if: failure()
+        run: |
+          cd server
+          docker compose --file compose.yaml --env-file "$OUT/settings" logs --timestamps |
+            grep -vE 'GET /v1/broadcasts HTTP|utterance: |dcsctp' | cut -c1-500 | tail -n 300
+
+      - name: 記録を残す
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: web-call
+          path: |
+            ${{ env.OUT }}/*.log
+            ${{ env.OUT }}/*.png
+          retention-days: 7

@@ -30,7 +30,7 @@ class Phone:
         self.name, self.language = name, language
         self.http = httpx.AsyncClient(base_url=API, trust_env=False)
         self.room = rtc.Room()
-        self.captions, self.heard, self.voice = {}, {}, []
+        self.captions, self.missed, self.heard, self.voice = {}, {}, {}, []
         self.asked = 0
         self.talking = False
         self.tasks = []
@@ -76,6 +76,9 @@ class Phone:
         if packet.topic == "caption":
             c = json.loads(packet.data)
             self.captions[c["id"]] = c
+        elif packet.topic == "missed_caption":
+            c = json.loads(packet.data)
+            self.missed[c["id"]] = c
         elif packet.topic == "voice":
             v = json.loads(packet.data)
             self.voice.append((v["speaker"], v["language"], v["playing"]))
@@ -241,6 +244,32 @@ async def test_translation_follows_a_supporter_who_reconnects():
         await asyncio.sleep(1)
         await supporter.say()
         await until(lambda: worker.captions)
+
+
+async def test_words_missed_while_cut_off_arrive_as_text():
+    async with call() as (worker, supporter):
+        await until(lambda: supporter.state() == "on")
+        await asyncio.sleep(1)
+        await worker.say()
+        await until(lambda: any(c["translation"] for c in supporter.captions.values()))
+        old = set(supporter.captions)
+
+        # 電波が切れたときと同じく、抜けると告げずに消える。翻訳は、相手が抜けたと分かるまで続く
+        for task in supporter.tasks:
+            task.cancel()
+        supporter.room.off("data_received", supporter._on_data)
+        await worker.say()
+        await until(lambda: any(c["translation"] for i, c in worker.captions.items() if i not in old))
+        await supporter.room.disconnect()
+
+        supporter.room, supporter.tasks = rtc.Room(), []
+        await supporter.enter(f"/v1/broadcasts/{worker.broadcast}/join")
+        await until(lambda: supporter.interpreter)
+        await supporter.room.local_participant.perform_rpc(
+            destination_identity=supporter.interpreter.identity, method="missed_captions", payload="")
+        await until(lambda: supporter.missed.keys() - old)
+        assert all(c["speaker"] == worker.id and c["translation"] for c in supporter.missed.values())
+        assert worker.missed == {}  # 切れていない人には送らない
 
 
 def voices(phone):

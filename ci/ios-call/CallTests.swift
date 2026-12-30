@@ -319,6 +319,42 @@ final class CallTests: XCTestCase {
         expect("label BEGINSWITH 'Broadcast'", shown: true)
     }
 
+    /// 通話中と、1人で聞くときに、サーバーから返事が来なくなる。
+    func testOffline() throws {
+        let offline = "label BEGINSWITH 'You\u{2019}re offline'", waiting = "label BEGINSWITH 'Waiting for a connection'"
+        try startWatching()
+        ask("サーバーを止める")
+        say("★ 返事が来なくなった")
+        expect(offline, shown: true, seconds: 25)
+        expect("label BEGINSWITH 'The video is frozen'", shown: true)
+        wait(8)
+        describe("圏外の通話")
+        ask("サーバーを動かす")
+        say("★ 返事が来るようになった")
+        expect(offline, shown: false, seconds: 40)
+        expect("label BEGINSWITH 'Translating'", shown: true, seconds: 40)
+        expect("label BEGINSWITH 'The video is frozen'", shown: false, seconds: 20)
+        wait(15)
+        describe("圏外から戻った後")
+        try end()
+
+        try signIn()
+        try openCamera()
+        try tap("label == 'Take photo'", "撮影する")
+        expect("label == 'Read the gauge'", shown: true)
+        ask("サーバーを止める")
+        try tap("label == 'Read the gauge'", "質問")
+        expect(waiting, shown: true, seconds: 40)
+        expect(offline, shown: true)
+        describe("圏外で預かった質問")
+        ask("サーバーを動かす")
+        expect(waiting, shown: false, seconds: 40)
+        expect("label CONTAINS 'これはテスト用の答えです'", shown: true, seconds: 20) // テスト用のAIは、いつも日本語で答える
+        describe("戻った後に届いた答え")
+        try tap("label == 'Close'", "質問の画面を閉じる")
+        expect("label BEGINSWITH 'Broadcast'", shown: true)
+    }
+
     /// 「AIに聞く」を開く。カメラの後に、マイクの許可も聞かれる。
     private func openCamera() throws {
         try tap("label BEGINSWITH 'Ask AI'", "AIに聞く")
@@ -645,10 +681,10 @@ final class CallTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: format)).firstMatch
     }
 
-    /// 画面に出る、または消えるのを、10秒まで待つ。
-    private func expect(_ format: String, shown: Bool) {
+    /// 画面に出る、または消えるのを待つ。
+    private func expect(_ format: String, shown: Bool, seconds: Double = 10) {
         let element = find(format), what = shown ? "出た" : "消えた"
-        let limit = Date().addingTimeInterval(10)
+        let limit = Date().addingTimeInterval(seconds)
         while element.exists != shown {
             guard Date() < limit else {
                 describe("期待と違う")

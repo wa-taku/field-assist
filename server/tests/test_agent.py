@@ -654,9 +654,16 @@ async def test_captions_missed_while_offline_are_sent_again(monkeypatch):
     assert await ask("worker") == "2"
     assert [i for i, _ in sent] == ["b", "c"]  # 話した順
     assert await ask("ken") == "1"
-    assert await ask("stranger") == "0"
+    # 入り直した直後で、本人がまだ見えていなければ、見えるまで待つ
+    back = s.room.remote_participants.pop("worker")
+    asking = asyncio.create_task(ask("worker"))
+    await asyncio.sleep(0.05)
+    assert not asking.done()
+    s.room.remote_participants["worker"] = back
+    assert await asking == "2"
     await asyncio.sleep(0.25)
     assert await ask("worker") == "0"  # 古いものは送らない
+    assert await ask("stranger") == "0"
     await s.talk.aclose()
 
 

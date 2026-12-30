@@ -124,10 +124,13 @@ class AnswerCard extends StatelessWidget {
               ],
             ),
             if (answer.isNotEmpty)
-              SelectableText(
-                answer,
-                textDirection: textDirection(language),
-                style: theme.textTheme.bodyLarge?.copyWith(locale: textLocale(language)),
+              // SelectableTextは、ブラウザ版では、画面の読み上げ機能に中身が伝わらない
+              SelectionArea(
+                child: Text(
+                  answer,
+                  textDirection: textDirection(language),
+                  style: theme.textTheme.bodyLarge?.copyWith(locale: textLocale(language)),
+                ),
               )
             else if (onDrop case final onDrop?)
               WaitingForLink(onDrop: onDrop)

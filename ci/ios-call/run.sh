@@ -3,7 +3,7 @@
 # サーバーと音声装置は、先に用意しておく
 # 使い方: run.sh Runner.app 記録を置くフォルダ [試す場面]
 set -uo pipefail
-app=$1 out=$2 scenes=${3:-camera phone recall hold ask alone voice headset watch broadcast long}
+app=$1 out=$2 scenes=${3:-camera phone recall hold ask alone voice offline headset watch broadcast long}
 cd "$(dirname "$0")"
 id=com.example.remoteAssist
 
@@ -50,6 +50,7 @@ scenario() {
   sleep 4
   kill $peer $host $log $moved 2>/dev/null
   pkill -x yes
+  pkill -CONT -f "livekit-server|uvicorn"
   [ -n "$os" ] && sudo pkill -f lifecycle.py
   SwitchAudioSource -t input -s "BlackHole 2ch" >/dev/null
   SwitchAudioSource -t output -s "BlackHole 16ch" >/dev/null
@@ -142,6 +143,7 @@ for scene in $scenes; do
     alone) try alone testAlone none ;;                     # 通話をせずに、写真を撮ってAIに聞く
     voice) try voice testVoice none engine ;;              # 写真について声で聞き、答えの読み上げを鳴らす
     hands) try hands testHands none engine ;;              # 話すだけでAIに聞く。マイクには、Macが読み上げた言葉を入れる
+    offline) try offline testOffline broadcast engine ;;   # 通話中と、1人で聞くときに、サーバーから返事が来なくなる
     headset) try headset testHeadset broadcast engine ;;   # イヤホンの付け外しと、音の回り込み
     taps) try taps testTaps broadcast engine ;;            # 通話中に何度も押して、アプリに届くかを数える
     camera) try camera testCamera watch engine ;;          # カメラの許可、前後の切り替え、向き

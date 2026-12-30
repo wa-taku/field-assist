@@ -59,6 +59,41 @@ void main() {
     }, Strings.supportedLocales.toSet());
   });
 
+  test('どの言語の文言も、抜けがなく、差し込む値も日本語と同じ', () {
+    final files = Directory('lib/l10n')
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.arb'));
+    Map<String, String> read(File file) => {
+      for (final MapEntry(:key, :value)
+          in (jsonDecode(file.readAsStringSync()) as Map<String, dynamic>).entries)
+        if (!key.startsWith('@')) key: value as String,
+    };
+    Set<String> slots(String text) => {
+      for (final m in RegExp(r'\{(\w+)[,}]').allMatches(text)) m[1]!,
+    };
+    final base = read(File('lib/l10n/app_ja.arb'));
+    final wrong = <String>[];
+    for (final file in files) {
+      final name = file.uri.pathSegments.last, texts = read(file);
+      for (final MapEntry(:key, :value) in base.entries) {
+        final text = texts[key];
+        if (text == null || text.trim().isEmpty) {
+          wrong.add('$name: $key がない');
+        } else if (slots(text).difference(slots(value)).isNotEmpty ||
+            slots(value).difference(slots(text)).isNotEmpty) {
+          wrong.add('$name: $key の差し込む値が違う');
+        }
+      }
+      wrong.addAll([
+        for (final key in texts.keys)
+          if (!base.containsKey(key)) '$name: 使っていない $key',
+      ]);
+    }
+    expect(files.length, greaterThanOrEqualTo(languages.length));
+    expect(wrong, isEmpty);
+  });
+
   test('iPhoneの許可の説明も、選べるどの言語にもある', () {
     final texts =
         jsonDecode(File('ios/Runner/InfoPlist.xcstrings').readAsStringSync())['strings'] as Map;

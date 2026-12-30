@@ -14,6 +14,7 @@ import time
 
 steps, folder = map(pathlib.Path, sys.argv[1:])
 name = steps.name.removesuffix("-steps.log")
+SERVERS = "livekit-server|uvicorn"
 
 
 def run(*command):
@@ -108,6 +109,10 @@ def do(order):
             return voice_returned(28, slow=True)
         case "アプリの中を調べる":
             return look_inside()
+        case "サーバーを止める":  # 返事が来なくなる。シミュレーターの通信だけを切ることは、できない
+            return run("pkill", "-STOP", "-f", SERVERS)
+        case "サーバーを動かす":
+            return run("pkill", "-CONT", "-f", SERVERS)
         case "アプリを止める":
             return run("pkill", "-STOP", "-x", "Runner")
         case "アプリを動かす":
