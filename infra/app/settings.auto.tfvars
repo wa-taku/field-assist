@@ -18,6 +18,8 @@ summary_engine = "off"
 # ---- 映像を見て答える作業支援AI（先に docs/work-assistant.md の「Azureのサーバーで使う」を行う） ----
 # off = 使わない / fake = テスト用 / azure = 本物 / gemini = 本物。画像が国外に残りうるので、顧客の画像には使わない
 assist_engine = "off"
+# その質問を声でして、答えを声で聞く。上が off なら使えない。off = 使わない / fake = テスト用 / azure = 本物
+assist_voice = "off"
 
 # ---- 台数 ----
 running        = true # falseにすると止まる

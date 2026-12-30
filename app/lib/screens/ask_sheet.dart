@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../call/still.dart';
 import '../core/api_client.dart';
 import '../l10n/strings.dart';
+import 'answer_reader.dart';
+import 'ask_voice.dart';
 import 'errors.dart';
 import 'theme.dart';
 
@@ -16,7 +18,13 @@ const _coarse = 960;
 
 /// 映像の1枚か、撮った写真について、AIに質問する。答えは、質問した人だけに見える。
 class AskSheet extends StatefulWidget {
-  const AskSheet({super.key, required this.capture, required this.ask, this.alone = false});
+  const AskSheet({
+    super.key,
+    required this.capture,
+    required this.ask,
+    this.alone = false,
+    this.voice,
+  });
 
   /// 質問する1枚を取り込む。nullなら取りやめで、いまの1枚を残す。
   final Future<ui.Image?> Function() capture;
@@ -25,7 +33,10 @@ class AskSheet extends StatefulWidget {
   final bool alone;
 
   /// JPEGと質問を送り、答えをできた分から受け取る。
-  final Stream<String> Function(Uint8List image, String question) ask;
+  final Stream<AnswerPart> Function(Uint8List image, String question) ask;
+
+  /// nullなら、文字だけで聞く。
+  final AskVoice? voice;
 
   @override
   State<AskSheet> createState() => _AskSheetState();
@@ -45,7 +56,17 @@ class _AskSheetState extends State<AskSheet> {
   String _answer = '';
   String? _error;
   bool _busy = false;
-  StreamSubscription<String>? _answers;
+  StreamSubscription<AnswerPart>? _answers;
+
+  /// 声で質問している途中。
+  bool _speaking = false;
+
+  /// 最後の質問を、声でした。
+  bool _byVoice = false;
+  late final AnswerReader? _reader = switch (widget.voice) {
+    final voice? => AnswerReader(voice.output)..addListener(() => setState(() {})),
+    null => null,
+  };
 
   @override
   void initState() {
@@ -56,6 +77,7 @@ class _AskSheetState extends State<AskSheet> {
   @override
   void dispose() {
     unawaited(_answers?.cancel());
+    _reader?.dispose();
     _question.dispose();
     _view.dispose();
     _scroll.dispose();
@@ -93,13 +115,31 @@ class _AskSheetState extends State<AskSheet> {
     );
   }
 
-  Future<void> _send(String question) async {
+  /// 声で質問し直す前に、答えと読み上げを止める。途中までの答えは、誤解のもとなので消す。
+  void _stopAnswer() {
+    unawaited(_answers?.cancel());
+    _reader?.stop();
+    if (!_busy) return;
+    setState(() {
+      _busy = false;
+      _asked = _answer = '';
+    });
+  }
+
+  void _heard(String text) {
+    _question.text = text; // 聞き違いを、文字でも直せるようにする
+    unawaited(_send(text, byVoice: true));
+  }
+
+  Future<void> _send(String question, {bool byVoice = false}) async {
     final still = _still, text = question.trim();
     if (still == null || text.isEmpty || _busy) return;
     FocusScope.of(context).unfocus();
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    _reader?.clear();
     setState(() {
       _busy = true;
+      _byVoice = byVoice;
       _asked = text;
       _answer = '';
       _error = null;
@@ -117,7 +157,13 @@ class _AskSheetState extends State<AskSheet> {
     _answers = widget
         .ask(image, text)
         .listen(
-          (part) => setState(() => _answer += part),
+          (part) {
+            if (part.sound case final sound?) {
+              _reader?.add(sound, play: widget.voice!.settings.readAloud);
+            }
+            if (part.silent) _reader?.fail();
+            if (part.text.isNotEmpty) setState(() => _answer += part.text);
+          },
           onError: _fail,
           onDone: () => setState(() => _busy = false),
           cancelOnError: true,
@@ -127,6 +173,7 @@ class _AskSheetState extends State<AskSheet> {
   void _fail(Object error) {
     if (!mounted) return;
     final strings = Strings.of(context);
+    _reader?.stop();
     setState(() {
       _busy = false;
       _error = switch (error) {
@@ -155,9 +202,10 @@ class _AskSheetState extends State<AskSheet> {
                 Expanded(
                   child: Text(strings.askAi, style: Theme.of(context).textTheme.titleMedium),
                 ),
+                if (widget.voice case final voice?) _readAloudButton(strings, voice),
                 IconButton(
                   tooltip: strings.retake,
-                  onPressed: _busy ? null : _capture,
+                  onPressed: _busy || _speaking ? null : _capture,
                   icon: const Icon(Icons.photo_camera_outlined),
                 ),
                 IconButton(
@@ -172,7 +220,24 @@ class _AskSheetState extends State<AskSheet> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final still = _stillView(strings);
-                final talk = _talk(strings);
+                final voice = widget.voice;
+                // 文字を打つ間は、キーボードで狭くなるので出さない
+                final talk = voice == null || MediaQuery.viewInsetsOf(context).bottom > 0
+                    ? _talk(strings)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: _talk(strings)),
+                          VoiceBar(
+                            voice: voice,
+                            enabled: _still != null,
+                            again: _byVoice && _asked.isNotEmpty,
+                            onStart: _stopAnswer,
+                            onActive: (active) => setState(() => _speaking = active),
+                            onHeard: _heard,
+                          ),
+                        ],
+                      );
                 if (constraints.maxWidth > constraints.maxHeight && constraints.maxWidth > 600) {
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -195,6 +260,21 @@ class _AskSheetState extends State<AskSheet> {
       ),
     );
   }
+
+  Widget _readAloudButton(Strings strings, AskVoice voice) => ListenableBuilder(
+    listenable: voice.settings,
+    builder: (context, _) {
+      final on = voice.settings.readAloud;
+      return IconButton(
+        tooltip: on ? strings.readAloudOff : strings.readAloudOn,
+        onPressed: () {
+          if (on) _reader?.stop();
+          unawaited(voice.settings.setReadAloud(!on));
+        },
+        icon: Icon(on ? Icons.volume_up : Icons.volume_off),
+      );
+    },
+  );
 
   Widget _stillView(Strings strings) {
     final still = _still;
@@ -226,7 +306,7 @@ class _AskSheetState extends State<AskSheet> {
   }
 
   Widget _talk(Strings strings) {
-    final theme = Theme.of(context), ready = _still != null && !_busy;
+    final theme = Theme.of(context), ready = _still != null && !_busy && !_speaking;
     final quiet = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return ListView(
       controller: _scroll,
@@ -263,7 +343,7 @@ class _AskSheetState extends State<AskSheet> {
         const SizedBox(height: 12),
         TextField(
           controller: _question,
-          maxLength: 300,
+          maxLength: 600,
           minLines: 1,
           maxLines: 3,
           textInputAction: TextInputAction.send,
@@ -302,17 +382,47 @@ class _AskSheetState extends State<AskSheet> {
                   fit: BoxFit.contain,
                   semanticLabel: strings.askedPicture,
                 ),
-              Expanded(child: Text(_asked, style: quiet)),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      if (_byVoice)
+                        const WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Padding(
+                            padding: EdgeInsets.only(right: 4),
+                            child: Icon(Icons.mic, size: 16),
+                          ),
+                        ),
+                      TextSpan(text: _asked),
+                    ],
+                  ),
+                  style: quiet,
+                ),
+              ),
             ],
           ),
-          Text(
-            strings.aiAnswer,
-            style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  strings.aiAnswer,
+                  style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary),
+                ),
+              ),
+              if (_reader case final reader? when reader.hasSound)
+                IconButton(
+                  tooltip: reader.reading ? strings.stopReading : strings.readAgain,
+                  onPressed: reader.reading ? reader.stop : reader.replay,
+                  icon: Icon(reader.reading ? Icons.stop_circle_outlined : Icons.replay),
+                ),
+            ],
           ),
           if (_answer.isNotEmpty)
             SelectableText(_answer, style: theme.textTheme.bodyLarge)
           else if (_busy)
             Text(strings.aiThinking),
+          if (_reader?.failed ?? false) Text(strings.readingFailed, style: quiet),
           if (_error case final error?)
             Text(error, style: TextStyle(color: theme.colorScheme.error))
           else if (!_busy)

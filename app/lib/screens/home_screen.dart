@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/settings.dart';
 import '../devices/phone.dart';
+import '../devices/phone_voice.dart';
 import '../l10n/strings.dart';
 import 'ask_alone_screen.dart';
 import 'broadcast_list_screen.dart';
@@ -90,8 +91,13 @@ class HomeScreen extends StatelessWidget {
                           foreground: scheme.onSecondaryContainer,
                           small: true,
                           onTap: () => open(
-                            // 外部機器に対応するときは、ここで使うカメラを選ぶ
-                            AskAloneScreen(settings: settings, camera: PhonePhoto()),
+                            // 外部機器に対応するときは、ここで使うカメラやマイクを選ぶ
+                            AskAloneScreen(
+                              settings: settings,
+                              camera: PhonePhoto(),
+                              voiceInput: PhoneVoiceInput(),
+                              voiceOutput: PhoneVoiceOutput(),
+                            ),
                           ),
                         ),
                       const SizedBox(height: 8),

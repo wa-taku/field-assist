@@ -140,7 +140,7 @@ run "google_trusts_only_the_server" {
 
 run "azure_ai_is_optional" {
   assert {
-    condition     = output.app.azure_ai_url == null && length(azurerm_cognitive_account.ai) == 0 && length(azurerm_role_assignment.ai) == 0
+    condition     = output.app.azure_ai_url == null && output.app.azure_speech == null && length(azurerm_cognitive_account.ai) == 0 && length(azurerm_role_assignment.ai) == 0
     error_message = "azure_ai を指定しないときに、AIを置こうとしています"
   }
 }
@@ -158,12 +158,16 @@ run "azure_ai_stays_in_asia_pacific_without_keys" {
     error_message = "画像をアジア太平洋の外で処理する設定になっています"
   }
   assert {
-    condition     = toset([for r in azurerm_role_assignment.ai : r.role_definition_name]) == toset(["Cognitive Services OpenAI User"])
-    error_message = "AIに質問する以外の権限を与えています"
+    condition     = toset([for r in azurerm_role_assignment.ai : r.role_definition_name]) == toset(["Cognitive Services OpenAI User", "Cognitive Services Speech User"])
+    error_message = "AIに質問する、声を使う、のほかの権限を与えています"
   }
   assert {
     condition     = startswith(output.app.azure_ai_url, "https://assist-") && endswith(output.app.azure_ai_url, ".openai.azure.com/openai/v1")
     error_message = "サーバーに渡す接続先が違います"
+  }
+  assert {
+    condition     = endswith(output.app.azure_speech.url, ".cognitiveservices.azure.com") && output.app.azure_speech.resource_id == azurerm_cognitive_account.ai[0].id
+    error_message = "声の接続先が違います"
   }
 }
 

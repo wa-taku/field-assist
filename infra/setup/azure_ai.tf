@@ -38,14 +38,17 @@ resource "azurerm_cognitive_deployment" "ai" {
   }
 }
 
+# 写真について聞く権限と、声を文字にして答えを読み上げる権限。設定を変える権限は与えない
 resource "azurerm_role_assignment" "ai" {
   for_each = var.azure_ai ? {
-    server = { id = azurerm_user_assigned_identity.server.principal_id, type = "ServicePrincipal" }
-    owner  = { id = data.azurerm_client_config.current.object_id, type = null } # 写真で比べるとき
+    server        = { id = azurerm_user_assigned_identity.server.principal_id, type = "ServicePrincipal", role = "Cognitive Services OpenAI User" }
+    server_speech = { id = azurerm_user_assigned_identity.server.principal_id, type = "ServicePrincipal", role = "Cognitive Services Speech User" }
+    owner         = { id = data.azurerm_client_config.current.object_id, type = null, role = "Cognitive Services OpenAI User" } # 手元のPCから試すとき
+    owner_speech  = { id = data.azurerm_client_config.current.object_id, type = null, role = "Cognitive Services Speech User" }
   } : {}
 
   scope                = azurerm_cognitive_account.ai[0].id
-  role_definition_name = "Cognitive Services OpenAI User"
+  role_definition_name = each.value.role
   principal_id         = each.value.id
   principal_type       = each.value.type
 }

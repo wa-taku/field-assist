@@ -77,6 +77,12 @@ locals {
       ASSIST_URL      = local.azure_ai_url
       AZURE_CLIENT_ID = local.setup.server_identity.client_id
     } : {},
+    { ASSIST_VOICE = var.assist_voice },
+    var.assist_voice == "azure" ? {
+      SPEECH_URL         = try(local.azure_speech.url, null)
+      SPEECH_RESOURCE_ID = try(local.azure_speech.resource_id, null)
+      AZURE_CLIENT_ID    = local.setup.server_identity.client_id
+    } : {},
     length(var.allowed_origins) == 0 ? {} : { ALLOWED_ORIGINS = join(",", var.allowed_origins) },
   )
   api_secret_env = merge(
@@ -89,6 +95,7 @@ locals {
   )
 
   azure_ai_url = try(local.setup.azure_ai_url, null) # この項目ができる前に infra/setup を動かしたままなら、ない
+  azure_speech = try(local.setup.azure_speech, null)
 
   google = local.setup.google
   google_env = local.google == null ? {} : {
@@ -203,6 +210,10 @@ resource "azurerm_container_app" "api" {
     precondition {
       condition     = var.assist_engine != "azure" || local.azure_ai_url != null
       error_message = "AzureのAIを使うには、infra/setup の azure_ai を true にして、もう一度動かしてください。"
+    }
+    precondition {
+      condition     = var.assist_voice != "azure" || local.azure_speech != null
+      error_message = "Azureの声を使うには、infra/setup の azure_ai を true にして、もう一度動かしてください。"
     }
   }
 }

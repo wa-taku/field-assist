@@ -4,6 +4,7 @@
 /// 外部機器に対応するときは、機器ごとの実装を追加して [CallDevices] に渡す。
 library;
 
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:livekit_client/livekit_client.dart';
@@ -67,6 +68,29 @@ abstract interface class AudioOutput {
 
   Future<void> start();
   Future<void> dispose();
+}
+
+/// 声の質問を録る音。16ビット、1チャンネル。サーバーと同じ値にする。
+const voiceRate = 16000;
+const voiceLimit = Duration(seconds: 30);
+
+/// 声の質問を録る入り口。通話をせずにAIに聞くときに使う。
+abstract interface class VoiceInput {
+  /// 録り始める。実際に音が届き始めてから終わる。[onLevel] には、声の大きさを0〜1で知らせる。
+  Future<void> start(void Function(double level) onLevel);
+
+  /// 録り終えて、[voiceRate] のPCMを返す。長くても [voiceLimit] まで。
+  Future<Uint8List> stop();
+
+  /// 録った音を捨てて、マイクを放す。録っていなければ何もしない。
+  Future<void> cancel();
+}
+
+/// 答えの読み上げを鳴らす出口。
+abstract interface class VoiceOutput {
+  /// WAVかMP3を1つ鳴らし、鳴り終わるか [stop] されるまで待つ。
+  Future<void> play(Uint8List sound);
+  Future<void> stop();
 }
 
 /// 表示先が対応している範囲。文字の形は機器に内蔵されたものを使うため、

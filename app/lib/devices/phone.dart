@@ -182,7 +182,6 @@ bool isHeadset(MediaDevice device) {
 ///
 /// カメラの確認に答えた直後は、その窓がまだ閉じきっていない。続けてマイクを開くと、
 /// livekit_clientは確認を出さずに「許可されていない」と返す。
-@visibleForTesting
 Future<void> untilPromptCanShow({Duration patience = const Duration(seconds: 5)}) async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return;
   final state = WidgetsBinding.instance.lifecycleState;

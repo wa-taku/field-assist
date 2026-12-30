@@ -9,7 +9,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Protocol
@@ -21,6 +21,7 @@ from agent.google_federation import configure
 
 from . import azure_identity
 from .config import AssistConfig
+from .voice import aloud
 
 log = logging.getLogger("assistant")
 
@@ -65,8 +66,12 @@ class Model(Protocol):
     async def aclose(self) -> None: ...
 
 
+def answer_language(language: str) -> str:
+    return language if language in LANGUAGES else "en"
+
+
 def instruction(language: str, scene: str | None) -> str:
-    code = language if language in LANGUAGES else "en"
+    code = answer_language(language)
     lines = [INSTRUCTION.format(language=LANGUAGES[code])]
     if code != "ja":
         lines.append("- 「読めません」と「判断できません」も、答える言語に訳して書く。")
@@ -226,8 +231,19 @@ class Assistant:
         self._model = model or create_model(config)
         self._seconds = LOCAL_SECONDS if config.engine == "local" else FIRST_SECONDS
 
-    async def answer(self, question: Question, broadcast_id: str = "no call") -> AsyncIterator[str]:
-        """答えを1行ずつのJSONで返す。{"text"} が続き、最後は {"done"} か {"error"}。"""
+    async def answer(self, question: Question, broadcast_id: str = "no call",
+                     say: Callable[[str], Awaitable[bytes]] | None = None) -> AsyncIterator[str]:
+        """答えを1行ずつのJSONで返す。{"text"} が続き、最後は {"done"} か {"error"}。
+
+        文を声にする say を渡すと、1文ごとの声を {"sound"}（base64のWAVかMP3）で足す。
+        """
+        parts = self._answer(question, broadcast_id)
+        async for part in aloud(parts, say) if say else parts:
+            if "sound" in part:
+                part = {"sound": base64.b64encode(part["sound"]).decode()}
+            yield json.dumps(part, ensure_ascii=False) + "\n"
+
+    async def _answer(self, question: Question, broadcast_id: str) -> AsyncIterator[dict]:
         began, first, state = time.monotonic(), None, "canceled"
         clock = asyncio.get_running_loop().time
         try:
@@ -236,20 +252,20 @@ class Assistant:
                     if first is None:
                         first = time.monotonic() - began
                         limit.reschedule(clock() + max(REST_SECONDS, self._seconds))
-                    yield _line(text=text)
+                    yield {"text": text}
             if first is None:
                 raise AssistError("the answer was empty")
             state = "answered"
-            yield _line(done=True)
+            yield {"done": True}
         except TimeoutError:
             state = "timeout"
-            yield _line(error="assist_timeout")
+            yield {"error": "assist_timeout"}
         except AssistError as e:
             state = str(e)
-            yield _line(error="assist_failed")
+            yield {"error": "assist_failed"}
         except Exception as e:  # 例外の文には質問の内容が入りうるので、種類だけを記録する
             state = type(e).__name__
-            yield _line(error="assist_failed")
+            yield {"error": "assist_failed"}
         finally:
             log.log(logging.INFO if state in ("answered", "canceled") else logging.ERROR,
                     "question in %s to %s: %s (first %s, total %.1fs)", broadcast_id,
@@ -258,7 +274,3 @@ class Assistant:
 
     async def aclose(self) -> None:
         await self._model.aclose()
-
-
-def _line(**body) -> str:
-    return json.dumps(body, ensure_ascii=False) + "\n"

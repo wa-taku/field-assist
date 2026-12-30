@@ -84,6 +84,7 @@ class Me {
     required this.name,
     required this.organization,
     this.assist = false,
+    this.voice = false,
   });
 
   final String userId;
@@ -94,6 +95,22 @@ class Me {
 
   /// 通話をせずに、写真についてAIに質問できるか。
   final bool assist;
+
+  /// その質問を声でして、答えを声で聞けるか。
+  final bool voice;
+}
+
+/// AIの答えの一部。
+class AnswerPart {
+  const AnswerPart({this.text = '', this.sound, this.silent = false});
+
+  final String text;
+
+  /// 1文を読み上げた声。WAVかMP3。
+  final Uint8List? sound;
+
+  /// 声を作れなかった。この後は、文字だけが届く。
+  final bool silent;
 }
 
 /// 録画と字幕を残すか、終了から何日残すか。日数がnullなら自動では消さない。
@@ -353,6 +370,7 @@ class ApiClient {
       name: body['name'] as String,
       organization: body['organization'] as String?,
       assist: body['assist'] as bool? ?? false, // 古いサーバーは返さない
+      voice: body['voice'] as bool? ?? false,
     );
   }
 
@@ -456,23 +474,36 @@ class ApiClient {
   );
 
   /// 映像の1枚（JPEG）について、AIに質問する。答えは、できた分から届く。
-  Stream<String> ask(String id, {required Uint8List image, required String question}) =>
+  Stream<AnswerPart> ask(String id, {required Uint8List image, required String question}) =>
       _answer('/v1/broadcasts/$id/questions', {'image': base64Encode(image), 'question': question});
 
-  /// 通話をせずに、写真1枚（JPEG）について、AIに質問する。
-  Stream<String> askAlone({
+  /// 通話をせずに、写真1枚（JPEG）について、AIに質問する。[aloud] なら、答えの声も届く。
+  Stream<AnswerPart> askAlone({
     required Uint8List image,
     required String question,
     required String language,
     String? scene,
+    bool aloud = false,
   }) => _answer('/v1/questions', {
     'image': base64Encode(image),
     'question': question,
     'language': language,
     'scene': scene,
+    'aloud': aloud,
   });
 
-  Stream<String> _answer(String path, Object question) async* {
+  /// 声の質問を文字にする。何も聞き取れなければ空。
+  Future<String> hear({required Uint8List sound, required String language, String? scene}) async {
+    final body = await _send(
+      'POST',
+      '/v1/questions/voice',
+      body: {'sound': base64Encode(sound), 'language': language, 'scene': scene},
+      patience: const Duration(seconds: 30), // 音を送り終えるまで
+    );
+    return body['text'] as String;
+  }
+
+  Stream<AnswerPart> _answer(String path, Object question) async* {
     final response = await _open(
       'POST',
       path,
@@ -494,7 +525,14 @@ class ApiClient {
         final part = jsonDecode(line) as Map<String, dynamic>;
         if (part['error'] case final String code) throw ApiException(code);
         if (part['done'] == true) return;
-        yield part['text'] as String;
+        yield AnswerPart(
+          text: part['text'] as String? ?? '',
+          sound: switch (part['sound']) {
+            final String sound => base64Decode(sound),
+            _ => null,
+          },
+          silent: part['silent'] == true,
+        );
       }
     } on TimeoutException {
       throw const ApiException('assist_timeout');
@@ -504,11 +542,17 @@ class ApiClient {
     throw const ApiException('offline'); // 答えの途中で切れた
   }
 
-  Future<dynamic> _send(String method, String path, {Object? body, bool authorized = true}) async {
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Object? body,
+    bool authorized = true,
+    Duration patience = const Duration(seconds: 15),
+  }) async {
     final http.Response response;
     try {
       response = await http.Response.fromStream(
-        await _open(method, path, body: body, authorized: authorized),
+        await _open(method, path, body: body, authorized: authorized, patience: patience),
       );
     } on http.ClientException {
       throw const ApiException('offline');

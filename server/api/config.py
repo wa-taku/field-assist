@@ -100,6 +100,35 @@ def assist_config(env: Mapping[str, str]) -> AssistConfig | None:
 
 
 @dataclass(frozen=True)
+class VoiceConfig:
+    """「1人で聞く」の、声での質問と答えの読み上げ。"""
+
+    engine: str = "fake"  # fake か azure
+    url: str = ""         # azure の窓口。https://（名前）.cognitiveservices.azure.com
+    resource_id: str = ""  # azure の資源のID。読み上げの窓口が求める
+    client_id: str = ""   # azure につなぐ、サーバーのID
+    token: str = field(default="", repr=False)  # 手元のPCからazureを試すときの、一時的なトークン
+
+
+def voice_config(env: Mapping[str, str]) -> VoiceConfig | None:
+    get = lambda name: env.get(name, "").strip()
+    engine = get("ASSIST_VOICE") or "off"
+    if engine not in ("off", "fake", "azure"):
+        raise RuntimeError("ASSIST_VOICE には off、fake、azure のどれかを設定してください")
+    if engine == "off" or assist_config(env) is None:
+        return None
+    if engine == "azure":
+        if not get("SPEECH_URL").startswith("https://") or not get("SPEECH_RESOURCE_ID"):
+            raise RuntimeError("Azureの声を使うには、https:// で始まる SPEECH_URL と "
+                               "SPEECH_RESOURCE_ID が必要です")
+        if not (get("AZURE_CLIENT_ID") or get("SPEECH_TOKEN")):
+            raise RuntimeError("Azureの声を使うには AZURE_CLIENT_ID か SPEECH_TOKEN が必要です")
+    return VoiceConfig(engine=engine, url=get("SPEECH_URL").rstrip("/"),
+                       resource_id=get("SPEECH_RESOURCE_ID"), client_id=get("AZURE_CLIENT_ID"),
+                       token=get("SPEECH_TOKEN"))
+
+
+@dataclass(frozen=True)
 class Config:
     database_url: str
     livekit_url: str       # アプリが接続するURL (wss://...)
@@ -117,6 +146,7 @@ class Config:
     identity_client_id: str = ""
     summary: SummaryConfig | None = None  # なければ、要約と作業報告を作らない
     assist: AssistConfig | None = None  # なければ、「AIに聞く」を使えない
+    voice: VoiceConfig | None = None    # なければ、「1人で聞く」で声を使えない
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
     # 同時に翻訳できる通話の数。Geminiの同時接続の上限を超えると、通話中の全員の訳が抜けるため。0なら制限しない
     max_translated_calls: int = 0
@@ -161,6 +191,7 @@ class Config:
             identity_client_id=need("AZURE_CLIENT_ID") if get("RECORDER_JOB") else "",
             summary=summary_config(os.environ),
             assist=assist_config(os.environ),
+            voice=voice_config(os.environ),
             max_supporters=int(get("MAX_SUPPORTERS") or 1),
             max_translated_calls=int(get("MAX_TRANSLATED_CALLS") or 0),
             allowed_origins=tuple(

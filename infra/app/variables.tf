@@ -104,6 +104,17 @@ variable "assist_engine" {
   }
 }
 
+variable "assist_voice" {
+  description = "写真についての質問を声でして、答えを声で聞く。off = 使わない / fake = テスト用 / azure = 本物"
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "fake", "azure"], var.assist_voice)
+    error_message = "off、fake、azure のどれかにしてください。"
+  }
+}
+
 variable "allowed_origins" {
   description = "APIを使えるブラウザ版の置き場所。スマートフォンのアプリには関係しない"
   type        = list(string)

@@ -6,18 +6,28 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart' show openAppSettings;
 
+import '../core/api_client.dart';
 import '../core/settings.dart';
 import '../devices/devices.dart';
 import '../l10n/strings.dart';
 import 'ask_sheet.dart';
+import 'ask_voice.dart';
 import 'theme.dart';
 
 /// 通話をせずに、写真を撮ってAIに聞く。
 class AskAloneScreen extends StatefulWidget {
-  const AskAloneScreen({super.key, required this.settings, required this.camera});
+  const AskAloneScreen({
+    super.key,
+    required this.settings,
+    required this.camera,
+    required this.voiceInput,
+    required this.voiceOutput,
+  });
 
   final Settings settings;
   final PhotoInput camera;
+  final VoiceInput voiceInput;
+  final VoiceOutput voiceOutput;
 
   @override
   State<AskAloneScreen> createState() => _AskAloneScreenState();
@@ -48,12 +58,28 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
     });
   }
 
-  Stream<String> _ask(Uint8List image, String question) => widget.settings.api.askAlone(
+  Stream<AnswerPart> _ask(Uint8List image, String question) => widget.settings.api.askAlone(
     image: image,
     question: question,
     language: widget.settings.language,
     scene: widget.settings.scene,
+    aloud: widget.settings.canAskByVoice && widget.settings.readAloud,
   );
+
+  Future<String> _hear(Uint8List sound) => widget.settings.api.hear(
+    sound: sound,
+    language: widget.settings.language,
+    scene: widget.settings.scene,
+  );
+
+  late final _voice = widget.settings.canAskByVoice
+      ? AskVoice(
+          input: widget.voiceInput,
+          output: widget.voiceOutput,
+          hear: _hear,
+          settings: widget.settings,
+        )
+      : null;
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -68,7 +94,7 @@ class _AskAloneScreenState extends State<AskAloneScreen> {
           maintainState: true, // 撮り直すのをやめたときに、前の答えに戻れるようにする
           child: Scaffold(
             body: SafeArea(
-              child: AskSheet(capture: _shoot, ask: _ask, alone: true),
+              child: AskSheet(capture: _shoot, ask: _ask, alone: true, voice: _voice),
             ),
           ),
         ),

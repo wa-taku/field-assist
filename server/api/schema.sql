@@ -49,6 +49,9 @@ CREATE TABLE IF NOT EXISTS solo_questions (
     count   integer NOT NULL
 );
 
+-- その日、声の質問を文字にした回数
+ALTER TABLE solo_questions ADD COLUMN IF NOT EXISTS heard integer NOT NULL DEFAULT 0;
+
 -- 1人が同時に行える配信は1つ
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_broadcast_per_user
     ON broadcasts (broadcaster_id) WHERE ended_at IS NULL;
