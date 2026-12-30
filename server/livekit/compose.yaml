@@ -39,6 +39,7 @@ services:
           enabled: true
           domain: ${DOMAIN}
           tls_port: 5349 # 外には443番と知らせる。外からの接続はCaddyが受けて渡す
+          bind_addresses: ["127.0.0.1"]
           external_tls: true
           proxy_protocol: true # つないだ人のIPアドレスをCaddyから受け取る
           allow_restricted_peer_cidrs: ["${PRIVATE_IP}/32"] # 社内向けアドレスのうち、このVMにだけ届けてよい
