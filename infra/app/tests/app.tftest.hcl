@@ -356,3 +356,19 @@ run "own_livekit_server" {
     error_message = "VMに渡す設定が違います"
   }
 }
+
+run "own_livekit_server_without_livekit_cloud" {
+  variables {
+    recording     = { storage_account = "examplerecordings" } # 録画の保存先は、作ると消せない
+    livekit_cloud = null
+    livekit_server = {
+      dns_label        = "example-livekit"
+      admin_public_key = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDAlmfXMELrm1AYB94exvNTYG+KZUWwqlSqp/mNi8WLhPqtXasea89ILLpUb8g5Wz42mGN1O6DQtAboPogkELzbVWsBHKfiU0yziG6zVVpYD4K/2BsKVFSoeSAtWZ4iOZrvkzrRVGEeZ+vnOL6lx+mdMxaevpCGctPY5V75ecXZKGmEdir51oSTpNWmLw+RO35e55b8BqtApX26UlKoZQetab5WxG5f1yet49vM4CjmYH+pX93Ht9IcP+vXbkqifRgyzB3Ks11rsOaa/acuUd/W1tvP1plqv95KaDv66DnAab43XTnI2G+fr6lI3I9tZ6skjsFKZPd8VIleYl9EZxyn example"
+      domain           = "livekit.example.co.jp"
+    }
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.agent.template[0].container[0].env : e.value if e.name == "LIVEKIT_URL"]) == "wss://livekit.example.co.jp"
+    error_message = "LiveKit Cloudなしで、自社のホスト名につながりません"
+  }
+}

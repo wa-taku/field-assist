@@ -142,6 +142,8 @@ AndroidでAPKを開くとき、「この提供元のアプリを許可」を求�
 
 ### LiveKit Cloudにつなぐ
 
+会社でLiveKit Cloudを契約できないときは、[自社のVMで動かしたLiveKit](setup-livekit-vm.md#4-b-用意されたvmに手で入れる)にも同じようにつなげます。
+
 1. [LiveKit Cloud](https://cloud.livekit.io/) でプロジェクトを作ります。
 2. プロジェクトの設定で、**エージェントの監視機能（Agent observability）を無効にします。** 有効のままだと、録音や字幕が国外に保存されることがあります（エージェントのコードでも止めています）。
 3. `.env` の `COMPOSE_PROFILES`、`HOST_IP`、`LIVEKIT_API_SECRET` を消し、Cloudの `LIVEKIT_URL`、`LIVEKIT_API_KEY`、`LIVEKIT_API_SECRET` を入れて起動し直します。

@@ -146,7 +146,7 @@ resource "azurerm_linux_virtual_machine" "main" {
   }
 
   lifecycle {
-    # 設定ファイルが変わっても、通話中のVMを勝手に作り直さない。作り直し方は docs/setup-terraform.md
+    # 設定ファイルが変わっても、通話中のVMを勝手に作り直さない。作り直し方は docs/setup-livekit-vm.md
     ignore_changes = [custom_data]
   }
 }

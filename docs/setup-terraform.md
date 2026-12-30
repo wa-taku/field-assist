@@ -2,7 +2,7 @@
 
 モバイル回線や別の拠点から使えるように、サーバーをAzureに置く手順です。最初の準備を1回だけ手で行い、その後は[CI/CD](ci-cd.md)が反映します。先に、同じWi-Fiの中で[通話と翻訳](trial.md)を確かめてから進めてください。
 
-> 2026年12月28日に、4章までを実際のAzureで行い、LiveKit CloudとGeminiで、訳が出ることを確かめました。**6章（録画と、自社のVM）は、実際のAzureではまだ試していません。**
+> 2026年12月28日に、4章までを実際のAzureで行い、LiveKit CloudとGeminiで、訳が出ることを確かめました。**6章（録画）と、LiveKitを自社のVMで動かす構成は、実際のAzureではまだ試していません。**
 
 ## 構成
 
@@ -34,7 +34,7 @@
 ## 1. 用意するもの
 
 - Azureのサブスクリプション（従量課金）と、その**所有者**の権限
-- LiveKit Cloudのプロジェクト。設定で**エージェントの監視機能（Agent observability）を無効**にします
+- LiveKit Cloudのプロジェクト。設定で**エージェントの監視機能（Agent observability）を無効**にします。会社で契約できないときは、代わりに[自社のVMでLiveKitを動かします](setup-livekit-vm.md)
 - 本物の翻訳を使うときは、課金を有効にしたGoogle Cloudのプロジェクト
 
 作業は[Azure Cloud Shell](https://shell.azure.com/)のBashでできます。PCに入れるものはありません。GitHubの「Code」→「Download ZIP」で保存したZIPを、「ファイルの管理」→「アップロード」で送ります。
@@ -61,7 +61,7 @@
 
    `403` や `AuthorizationFailed` と出たら、権限が行き渡るまで数分待って、同じコマンドをもう一度実行します。続くときは `az login` をしてから試します。
 
-3. LiveKit Cloudのシークレットを、Key Vaultに入れます。**次の1行だけを先に実行**し、シークレットを貼り付けてEnterを押します。打った文字は画面に出ません。続きの行とまとめて貼ると、次の行がシークレットとして読まれてしまうことがあります。
+3. LiveKit Cloudのシークレットを、Key Vaultに入れます。[自社のVMをAzureに作る](setup-livekit-vm.md#3-a-azureにterraformで作る)なら、この3と次の4は飛ばします。**次の1行だけを先に実行**し、シークレットを貼り付けてEnterを押します。打った文字は画面に出ません。続きの行とまとめて貼ると、次の行がシークレットとして読まれてしまうことがあります。
 
    ```sh
    read -rsp 'LiveKitのシークレット: ' SECRET; echo
@@ -150,7 +150,7 @@ az keyvault secret show --vault-name "$(az keyvault list --resource-group remote
 | External IDでサインインする | `entra` の4つ（[手順](setup-entra.md)） |
 | PCのブラウザから試す | `allowed_origins`。最初は、`--web-port 8080` で動かしたものだけを許可している。本番では消す |
 | 録画を使う | `recording`（下の6章）。**先に `infra/setup` をもう一度動かす** |
-| LiveKitを自社のVMで動かす | `livekit_server`（[6章の後半](#livekitを自社のvmで動かす)） |
+| LiveKitを自社のVMで動かす | `livekit_server`（[手順](setup-livekit-vm.md)） |
 
 データベースは、サーバーを止めた後に止め、サーバーを動かす前に動かします。止めても[7日たつと自動で動き出します](https://learn.microsoft.com/en-us/answers/questions/2223469/shut-down-azure-postgresql-without-azure-restartin)。
 
@@ -195,60 +195,6 @@ az containerapp job execution list --resource-group remote-assist --name recorde
 - 反映でサーバーを新しくしても、録画中のものは前の版のまま最後まで録る見込みです（Azureでは未確認）。
 - 録画の保存先は、設定を消しても削除されません。誤って消さないように、Terraformが止めます。
 
-### LiveKitを自社のVMで動かす
-
-**いまは必要ありません。** LiveKit Cloudから替えると決めたとき（[条件](production.md#4-決めたことと替える時期)）の、最初の試し用です。録画の有無には関係しません。
-
-**商用にはこのまま使えません。** VMが1台だけで、443番しか通さない社内ネットワークからは映像と音声がつながらないためです。2台、共通のRedis、443番のTURNを加える必要があります。
-
-**費用：** 2コアのVMは約$0.12/時、つけたままなら約$90/月です。ディスクとIPアドレスに、止めている間も約$6/月かかります。通信量は別です（単価の出典は[費用](#費用)と同じ）。
-
-**自社のドメインのホスト名**（例：`livekit.example.co.jp`）の用意をお勧めします。Azureが付ける名前だけでも動きますが、多くの利用者が同じドメインを使うため、[証明書の発行数の上限に当たって、接続できないことがあります](https://community.letsencrypt.org/t/rate-limit-issue-with-cloudapp-azure-com/217156)。
-
-1. 管理用のSSH鍵を作ります。SSHのポートは開けませんが、VMを作るのに必要です。`ssh-keygen -t rsa -b 4096 -f ~/.ssh/livekit` を実行し、`~/.ssh/livekit.pub` の中身を使います。
-2. `settings.auto.tfvars` の `livekit_server` の `#` を外して値を入れ、`main` に入れます。
-3. 自社のホスト名を使うなら、DNSにCNAMEレコードを加えます。向ける先は `（dns_labelの値）.japaneast.cloudapp.azure.com` です。
-
-LiveKitの秘密の値と、LiveKitからの通知は、自動でつながります。数分待ってから `curl https://livekit.example.co.jp/` を実行し、`OK` と出れば動いています。2台で通話して確かめてください。
-
-#### 使わない間は止める
-
-止めると、続いている通話は途切れます。
-
-```sh
-az vm deallocate --resource-group remote-assist --name livekit   # 止める
-az vm start --resource-group remote-assist --name livekit        # 動かす
-```
-
-#### VMを作り直す
-
-VMの中の設定ファイルは、最初に1回だけ書き込まれます。版を上げるなど `server/livekit/` を変えたときは、VMを作り直します。続いている通話は途切れます。リポジトリの一番上のフォルダで実行します。
-
-```sh
-export TF_VAR_state_storage_account=$STATE_STORAGE_ACCOUNT
-export TF_VAR_image_tag=$(az containerapp show --resource-group remote-assist --name api \
-  --query 'properties.template.containers[0].image' --output tsv | cut -d: -f2)
-terraform -chdir=infra/app init -backend-config="storage_account_name=$STATE_STORAGE_ACCOUNT"
-terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtual_machine.main'
-```
-
-#### 知っておくこと
-
-| 受信するポート | 用途 |
-|---|---|
-| 443/TCP、80/TCP | 接続の開始（HTTPS/WSS）。80は証明書の取得に使う |
-| 7882/UDP | 映像と音声 |
-| 7881/TCP | UDPが通らない回線での、映像と音声 |
-
-- VMが壊れたり更新で再起動したりすると、その間は通話できません。1台で何組まで同時に通話できるかは、まだ測っていません。
-- 中の様子は、次のように見ます。
-
-  ```sh
-  az vm run-command invoke --resource-group remote-assist --name livekit --command-id RunShellScript \
-    --scripts 'docker compose --project-directory /opt/livekit ps; docker compose --project-directory /opt/livekit logs --tail 50' \
-    --query 'value[0].message' --output tsv
-  ```
-
 ## 7. 課金をなくす
 
 しばらく使わないときに、費用がかかるものだけを消します。**字幕の履歴と参加の記録は消え、元に戻せません。** Key Vaultの値、GitHubとGoogle Cloudの許可、stateは残すので、最初の準備をやり直さずに再開できます。残したものの費用は、月に数円ほどの見込みです。
@@ -274,6 +220,15 @@ terraform -chdir=infra/app apply -replace='module.livekit[0].azurerm_linux_virtu
    az network private-dns link vnet delete --resource-group $GROUP --zone-name assist.private.postgres.database.azure.com --name assist --yes
    az network private-dns zone delete --resource-group $GROUP --name assist.private.postgres.database.azure.com --yes
    az acr delete --resource-group $GROUP --name $REGISTRY --yes
+   ```
+
+   [自社のVMでLiveKitを動かしていた](setup-livekit-vm.md)ときは、VM、IPアドレス、ディスクも消します。
+
+   ```sh
+   az vm delete --resource-group $GROUP --name livekit --yes
+   az network nic delete --resource-group $GROUP --name livekit
+   az network public-ip delete --resource-group $GROUP --name livekit
+   az disk list --resource-group $GROUP --query "[?starts_with(name, 'livekit')].id" --output tsv | xargs -r az disk delete --yes --ids
    ```
 
 4. 残ったものを確かめます。Key Vault、マネージドID 3つ、仮想ネットワーク、Log Analytics（録画を使っていたときは、保存先のストレージも）だけになり、最後に `false` と出れば終わりです。

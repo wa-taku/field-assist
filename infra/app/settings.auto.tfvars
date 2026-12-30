@@ -39,7 +39,7 @@ allowed_origins = ["http://localhost:8080"]
 #   storage_account = "examplerecordings" # 小文字と数字。Azure全体で重複できない
 # }
 
-# ---- LiveKit Cloudの代わりに、LiveKitを自社のVMで動かすとき ----
+# ---- LiveKit Cloudの代わりに、LiveKitを自社のVMで動かすとき（docs/setup-livekit-vm.md） ----
 # livekit_server = {
 #   dns_label        = "example-livekit"
 #   admin_public_key = "ssh-rsa ..."
