@@ -125,8 +125,9 @@ az containerapp logs show --resource-group remote-assist --name livekit --contai
 
 - 通話と翻訳のテスト12件に合格（録画のテストは除く）
 - ブラウザ版のアプリで、通話、訳、圏外から戻る動き。映像と音声は、すべて7881番のTCPを通った
+- AndroidとiPhoneのアプリ（GitHubの仮想端末）で、配信、見る、圏外から戻る動き。端末の映像と音声は、すべてTCPを通った。iPhoneの配信は、試験用のMacが混んでいた1回目に「接続できませんでした」と出て、2回目に通った
 - 通話の開始の接続が15秒ごとに切られても、声は途切れず、訳もすべて届いた。Azureの入り口には[240秒の時間切れ](https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview)があるので、通話の接続も切られる場合に備えて試した
 
-**まだのこと**：実際のAzureでの反映と通話、本物のGeminiとの組み合わせ、スマートフォンのアプリ、モバイル回線での30分の通話。
+**まだのこと**：実際のAzureでの反映と通話、本物のGeminiとの組み合わせ、スマートフォンの実機、モバイル回線での30分の通話。
 
 しくみは[`infra/app/demo.tf`](../infra/app/demo.tf)にあります。Terraformの部品（azurerm）が、Container Appsの[2つ目のTCPポート](https://learn.microsoft.com/en-us/azure/container-apps/ingress-overview#additional-tcp-ports)にまだ対応していないので、LiveKitのアプリだけはAzureのテンプレート（ARM）で作ります。
