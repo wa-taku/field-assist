@@ -150,6 +150,9 @@ class Config:
     max_supporters: int = 1        # 1配信あたりの支援者の上限。複数対応のときに上げる
     # 同時に翻訳できる通話の数。Geminiの同時接続の上限を超えると、通話中の全員の訳が抜けるため。0なら制限しない
     max_translated_calls: int = 0
+    # Geminiに同時に開ける接続の数。余裕がなくなると、翻訳エージェントが次の発言のための接続を待たせなくなる。
+    # 0なら、いつも待たせる
+    gemini_connections: int = 0
     allowed_origins: tuple[str, ...] = ()
     agent_name: str = "translator"
     reserve_seconds: int = 60      # 入室トークンを渡してから接続するまで席を確保する時間
@@ -194,6 +197,7 @@ class Config:
             voice=voice_config(os.environ),
             max_supporters=int(get("MAX_SUPPORTERS") or 1),
             max_translated_calls=int(get("MAX_TRANSLATED_CALLS") or 0),
+            gemini_connections=int(get("GEMINI_CONNECTIONS") or 0),
             allowed_origins=tuple(
                 o.strip() for o in get("ALLOWED_ORIGINS").split(",") if o.strip()),
             sweep_seconds=float(get("SWEEP_SECONDS") or 10),

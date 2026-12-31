@@ -3,8 +3,11 @@
 import asyncio
 import math
 import os
+import threading
 from array import array
 
+import google.auth
+from google.auth.credentials import Credentials
 from google.genai import types
 from livekit import rtc
 from livekit.agents.beta.translation import (
@@ -180,9 +183,40 @@ def create_model(source: str, target: str, glossary: Glossary,
                           detector=detector, whole=split == "whole")
 
 
+def model_name() -> str:
+    return os.environ.get("TRANSLATION_MODEL", "gemini-4-live-translate")
+
+
+class _SharedCredentials(Credentials):
+    """どの接続でも使い回す、Google Cloudの権限。
+
+    渡さなければ、部品が接続のたびに取り直し、そのやり取りの分だけ訳が遅れる。期限が近づいたときは、
+    部品が、翻訳を止めない別のスレッドで refresh を呼ぶ。
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lock, self._found = threading.Lock(), None
+
+    def refresh(self, request) -> None:
+        with self._lock:
+            if self.token and not self.expired:
+                return  # 待っている間に、ほかの接続が取り直した
+            if self._found is None:
+                self._found, _ = google.auth.default(
+                    scopes=["https://www.googleapis.com/auth/cloud-platform"])
+            self._found.refresh(request)
+            self._quota_project_id = self._found.quota_project_id
+            self.expiry, self.token = self._found.expiry, self._found.token
+
+
+_CREDENTIALS = _SharedCredentials()
+
+
 def _gemini(source: str, target: str, glossary: Glossary) -> GlossaryTranslationModel:
     return GlossaryTranslationModel(
-        model=os.environ.get("TRANSLATION_MODEL", "gemini-4-live-translate"),
+        model=model_name(),
+        credentials=_CREDENTIALS,
         target_language=languages.gemini_code(target),
         # 訳す必要のない言葉を、復唱させない。オンにすると、相手のマイクが拾った自分の声が復唱されて
         # 戻ってくる。Googleも、周りの音で訳の音声に雑音が混ざることがあるとしている。

@@ -130,6 +130,10 @@ class Context(BaseModel):
     topic: str
 
 
+class Room(BaseModel):
+    roomy: bool
+
+
 class Connection(BaseModel):
     broadcast_id: str
     role: Literal["broadcaster", "supporter"]
@@ -773,6 +777,12 @@ def create_app(config: Config, livekit: LiveKitGateway | None = None,
             return Context(**await request.app.state.store.context(broadcast_id))
         except NotFound:
             raise HTTPException(404) from None
+
+    @app.get("/v1/internal/broadcasts/{broadcast_id}/connections")
+    async def connections(request: Request, broadcast_id: Id) -> Room:
+        """翻訳エージェントが、次の発言のための接続を待たせておいてよいか。"""
+        check_agent(request, broadcast_id, "connections")
+        return Room(roomy=await request.app.state.store.has_room())
 
     @app.post("/v1/internal/broadcasts/{broadcast_id}/captions", status_code=204)
     async def save_captions(request: Request, broadcast_id: Id,

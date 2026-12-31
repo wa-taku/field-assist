@@ -29,10 +29,11 @@ locals {
   # 1コアで測ると、5組でCPUを7割使い、7組では上限で待たされる時間が半分を超えた
   calls_per_agent = 5
 
-  # 同時に翻訳できる通話の数。Geminiは1組で6本つなぐ。超えると全員の訳が抜けるので、APIが断る
+  # 同時に翻訳できる通話の数。Geminiにつなぐのは、混んでいれば1組で平均1本ほど。話す時が重なっても
+  # 足りるように、初めは2本で見積もる。超えると全員の訳が抜けるので、APIが断る
   translated_calls = min(
     var.agent_replicas * local.calls_per_agent,
-    var.translation_engine == "gemini" ? floor(var.gemini_connections / 6) : 1000,
+    var.translation_engine == "gemini" ? floor(var.gemini_connections / var.gemini_connections_per_call) : 1000,
   )
 
   # コンテナの秘密の値の名前 = Key Vaultの中の名前。中身はコンテナがKey Vaultから直接読む
@@ -57,6 +58,9 @@ locals {
       SWEEP_SECONDS = "2" # LiveKitからの通知が届かなくても動くように、短い間隔で様子を見る
 
       MAX_TRANSLATED_CALLS = tostring(local.translated_calls)
+
+      # 余裕がある間だけ、次の発言のための接続を待たせて、訳を早く出す
+      GEMINI_CONNECTIONS = tostring(var.translation_engine == "gemini" ? var.gemini_connections : 0)
     },
     var.entra == null ? {} : {
       ENTRA_TENANT_ID        = var.entra.tenant_id

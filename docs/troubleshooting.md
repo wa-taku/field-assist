@@ -81,7 +81,7 @@ docker compose logs agent | Select-String '(speech was not transcribed|no transl
 
 ## 混雑で断られている
 
-ログに `RESOURCE_EXHAUSTED` と出るときは、Geminiに同時に開ける接続の数を超えています。上限は、Google Cloudのプロジェクトごとに決まっています。1つの通話で、話していない間は2本、2人が続けて話すと6本ほど使います。上限が20本なら、同時に3組までが目安です。断られた発言は自動でやり直しますが、混雑が続くと抜けます。
+ログに `RESOURCE_EXHAUSTED` と出るときは、Geminiに同時に開ける接続の数を超えています。上限は、Google Cloudのプロジェクトごとに決まっています。上限が20本なら、同時に10組までが目安です（[使う接続の数](hosting.md#geminiに同時に開ける接続)）。サーバーに設定した数（`GEMINI_CONNECTIONS`、Azureでは `gemini_connections`）が、認められた数より大きくないかも確かめます。断られた発言は自動でやり直しますが、混雑が続くと抜けます。
 
 上限は、Google Cloudの画面の「IAMと管理」→「割り当てとシステム上限」で確かめます。見るのは、サービスが **Agent Platform API**、名前が「Bidi generate content concurrent requests …」、対象が `gemini-4-live-translate` の行です。足りなければ、その行から引き上げを申請してください。「Gemini API」の行は別の窓口のもので、関係しません。
 

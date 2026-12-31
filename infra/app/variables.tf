@@ -170,7 +170,18 @@ variable "gemini_connections" {
 
   validation {
     condition     = var.gemini_connections >= 6
-    error_message = "1組の通話で6本使うので、6以上にしてください。"
+    error_message = "1組だけの通話でも6本ほど使うので、6以上にしてください。"
+  }
+}
+
+variable "gemini_connections_per_call" {
+  description = "1組の通話に見込むGeminiの接続の数。6にすると受け付ける通話が減り、いつも接続を待たせて訳を早く出せる"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.gemini_connections_per_call >= 2 && var.gemini_connections_per_call <= 6
+    error_message = "2から6にしてください。2より少ないと、混んだときに訳が抜けます。"
   }
 }
 

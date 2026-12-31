@@ -3,14 +3,16 @@
 Geminiは、同じ接続の中で前の発言を覚えている。似た文が続くと、前の訳をもう一度話したり、名前を前の発言の
 ものに置き換えたりすることがある。発言ごとに接続を替えて、前の発言の影響をなくす。
 
-- 次の発言のための接続を、先に1つ用意しておく。つなぐ時間の分だけ訳が遅れることを防ぐ
+- 次の発言のための接続を、先に1つ用意しておく。つなぐ時間の分だけ訳が遅れることを防ぐ。Geminiに同時に開ける
+  数に余裕がないときは、用意せず、話し始めてからつなぐ。その間の声はためておくので、失われない
 - 訳は話した順に流す。前の訳が終わるまで、次の訳は待たせる
 - 訳す先の言語で話した発言の声は流さない。相手のマイクが拾った、聞く人自身の声であることが多い
 - マイクが拾った訳の声は、訳も字幕も出さない（pickup.py）
 - 訳す先の言語で聞こえた言葉が、ほかの声と重なっていれば、拾った声とみなして字幕も出さない。Geminiが別の言葉と
   聞き違えることがあるので、文字ではなく時刻で決める
 - 原文の文字が届かない発言は、訳の声も流さない。せきや物音にも、Geminiが声を返すことがある
-- 接続が切れたり、混んでいて断られたりしたら、その発言だけを新しい接続でやり直す
+- 接続が切れたり、混んでいて断られたりしたら、その発言だけを新しい接続でやり直す。混んでいて、やり直しても
+  断られたら、その発言だけを諦めて、翻訳は続ける
 """
 
 import asyncio
@@ -65,6 +67,9 @@ WHOLE_LIMIT = 10.0  # 話し終えるまで待つ方式でも、この長さを�
 REFRESH_SECONDS = 120.0  # 使わないまま時間がたった接続は、切れていることがあるので替える
 STARTUP_SECONDS = 30.0  # つないですぐの失敗は、設定や認証の誤りとみなして上に伝える
 RETRY_SECONDS = 3.0  # 待機中の接続が断られたら、この時間を置いてつなぎ直す
+PROBE_SECONDS = 10.0  # 接続の数に余裕がなくても、通話の始めの接続はこの時間残し、設定の誤りを早く見つける
+LINGER = 6.0  # 訳し終えた接続を、遅れて届く続きのために残す時間
+SHORT_LINGER = 2.5  # 接続の数に余裕がないときに残す時間
 
 
 def spoken_in_target(text: str, source: str, target: str, detected: str | None = None,
@@ -228,6 +233,8 @@ class UtteranceModel(TranslationModel):
         self.voices_end: Callable[[], float] = lambda: 0.0  # いまの訳が鳴り終わる時刻
         # この時刻の間に、ほかの人の声か訳が鳴っていたか
         self.overlapped: Callable[[float, float], bool] = lambda *_: False
+        # 次の発言のための接続を、先に開いておいてよいか。Geminiに同時に開ける数に余裕がなければFalse
+        self.roomy: Callable[[], bool] = lambda: True
 
     def session(self) -> "UtteranceSession":
         return UtteranceSession(self)
@@ -254,6 +261,7 @@ class _Utterance:
     waiting: bool  # 話し終えるまで、音声を送らずに待つ
     frames: list[rtc.AudioFrame] | None = field(default_factory=list)  # やり直すときのための音声
     retried: bool = False
+    failed: bool = False  # 混んでいて、やり直しても断られた
     sound: Sound = field(default_factory=Sound)
     started_at: float = 0.0
     seconds: float = 0.0  # 話した長さ
@@ -294,7 +302,8 @@ class UtteranceSession(TranslationModelSession):
         self._worked = False  # 一度でも文字か訳が届いた。その後の失敗は、設定の誤りではない
         self._plays_until = self._loud_until = 0.0  # 流した訳が鳴り終わる時刻
         self._tasks: set[asyncio.Task] = set()
-        self._standby = self._connect()
+        self._refused = 0  # 混んでいて訳せなかった発言が、続いた数
+        self._standby: _Connection | None = self._connect()
         self._detector = model.detector(self._on_speech, self._on_end, self._on_quiet)
         self._spawn(self._run())
 
@@ -309,7 +318,9 @@ class UtteranceSession(TranslationModelSession):
     async def aclose(self) -> None:
         self._closing = True
         await self._detector.aclose()
-        connections = [self._standby, *(u.connection for u in self._queue)]
+        connections = [u.connection for u in self._queue]
+        if self._standby is not None:
+            connections.append(self._standby)
         self._queue.clear()
         await asyncio.gather(*(c.session.aclose() for c in connections), return_exceptions=True)
         await aio.cancel_and_wait(*self._tasks)
@@ -326,9 +337,36 @@ class UtteranceSession(TranslationModelSession):
         self._spawn(self._listen(connection))
         return connection
 
+    def _drop_standby(self) -> None:
+        if (old := self._standby) is not None:
+            self._standby = None
+            self._spawn(old.session.aclose())
+
     def _replace_standby(self) -> None:
-        old, self._standby = self._standby, self._connect()
-        self._spawn(old.session.aclose())
+        self._drop_standby()
+        self._standby = self._connect()
+
+    def _tend_standby(self) -> None:
+        """次の発言のための接続を、余裕があれば開いておき、なければ閉じる。"""
+        spare, now = self._standby, self._now()
+        if spare is None:
+            if self._model.roomy():
+                self._standby = self._connect()
+        elif not self._model.roomy():
+            if spare.failed_at is not None or now - spare.opened_at > PROBE_SECONDS:
+                self._drop_standby()
+        elif (now - spare.opened_at > REFRESH_SECONDS
+              or (spare.failed_at is not None and now - spare.failed_at > RETRY_SECONDS)):
+            self._replace_standby()
+
+    def _take_connection(self) -> _Connection:
+        """新しい発言に使う接続。待たせてあれば使い、なければいま開く。その間の声は、部品がためておく。"""
+        if self._standby is not None and self._standby.failed_at is not None:
+            self._drop_standby()
+        connection, self._standby = self._standby or self._connect(), None
+        if self._model.roomy():
+            self._standby = self._connect()
+        return connection
 
     def _on_error(self, connection: _Connection, error: TranslationModelError) -> None:
         if self._closing:
@@ -343,7 +381,8 @@ class UtteranceSession(TranslationModelSession):
             if u not in self._queue or u.connection is not connection or u.dropped:
                 return  # もう使っていない
             u.active_at = self._now()  # つなぎ直しを待つ
-        if self._worked and not error.recoverable:
+        full = "RESOURCE_EXHAUSTED" in str(error.error)  # 混んでいるだけで、設定の誤りではない
+        if (self._worked or full) and not error.recoverable:
             if u is None:
                 log.warning("a spare connection was refused: %s", error.error)
                 connection.failed_at = self._now()
@@ -351,6 +390,11 @@ class UtteranceSession(TranslationModelSession):
             if u.frames is not None and not u.source and not u.retried:
                 log.warning("a connection was refused; trying the utterance again: %s", error.error)
                 self._retry(u)
+                return
+            if full and self._refused == 0:
+                # 1つの発言のために、翻訳の全体を止めない。話した人には「もう一度」と知らせる
+                log.warning("gave up an utterance: %s", error.error)
+                self._refused, u.failed = 1, True
                 return
         self.emit("error", error)
 
@@ -381,13 +425,10 @@ class UtteranceSession(TranslationModelSession):
             u = None
         if u is None:
             self._count += 1
-            if self._standby.failed_at is not None:
-                self._replace_standby()
-            u = _Utterance(self._count, self._standby, self._model.whole)
+            u = _Utterance(self._count, self._take_connection(), self._model.whole)
             u.started_at = self._now() - frame.duration
             u.connection.utterance = self._speaking = u
             self._queue.append(u)
-            self._standby = self._connect()
         u.sound.push(frame, u.started_at + u.seconds)
         u.seconds += frame.duration
         if u.frames is not None:
@@ -433,7 +474,7 @@ class UtteranceSession(TranslationModelSession):
     def _heard_output(self, u: _Utterance) -> None:
         u.active_at = self._now()
         u.first_at = u.first_at or u.active_at
-        self._worked = True
+        self._worked, self._refused = True, 0
         if not u.dropped:
             u.frames = None
 
@@ -442,7 +483,7 @@ class UtteranceSession(TranslationModelSession):
             return
         u.source = f"{u.before} {event.text}".strip()
         u.source_at = u.active_at = self._now()
-        self._worked = True
+        self._worked, self._refused = True, 0
         u.language = event.language or u.language
         if event.is_final:
             u.before = u.source
@@ -538,10 +579,7 @@ class UtteranceSession(TranslationModelSession):
                 self._report(u := self._queue.popleft())
                 self._spawn(u.connection.session.aclose())
                 self._play()
-            failed_at = self._standby.failed_at
-            if (now - self._standby.opened_at > REFRESH_SECONDS
-                    or (failed_at is not None and now - failed_at > RETRY_SECONDS)):
-                self._replace_standby()
+            self._tend_standby()
 
     def _report(self, u: _Utterance) -> None:
         """聞こえ方を後から調べるための記録。話した内容は残さない。"""
@@ -557,7 +595,7 @@ class UtteranceSession(TranslationModelSession):
         """訳し終えたか。次の訳が待っていなければ、遅れて届く続きのために長めに待つ。"""
         if u.ended_at is None:
             return False
-        if u.dropped:
+        if u.dropped or u.failed:
             return True
         if self._muted(u):
             # 文字にならなければ、声ではなかったとみなす
@@ -569,7 +607,8 @@ class UtteranceSession(TranslationModelSession):
         else:
             limit = 2.5  # 文の途中でも、1秒以上空くことがある
         if not any(other.first_at for other in list(self._queue)[1:]):
-            limit = max(limit, 6.0)
+            # 何も届いていない間は縮めない。つなぐのに時間がかかり、返事が遅れているだけのことがある
+            limit = max(limit, LINGER if u.first_at is None or self._model.roomy() else SHORT_LINGER)
         return self._now() - max(u.active_at, u.ended_at) >= limit
 
     def _spawn(self, coro) -> None:

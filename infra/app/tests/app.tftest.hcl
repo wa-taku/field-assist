@@ -148,8 +148,12 @@ run "gemini" {
     error_message = "Google Cloudへの接続の設定が渡っていません"
   }
   assert {
-    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "3"
-    error_message = "Geminiが20本までなら、通話は3組までです"
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "5"
+    error_message = "翻訳エージェントが1つなら、通話は5組までです"
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "GEMINI_CONNECTIONS"]) == "20"
+    error_message = "Geminiの同時接続の上限が、APIに渡っていません"
   }
 }
 
@@ -163,6 +167,31 @@ run "more_connections_than_agents" {
   assert {
     condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "10"
     error_message = "翻訳エージェントで受けられる数を超えて、通話を受け付けています"
+  }
+}
+
+run "more_agents_than_connections" {
+  command = plan
+  variables {
+    translation_engine = "gemini"
+    gemini_connections = 20
+    agent_replicas     = 4
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "10"
+    error_message = "Geminiにつなげる数を超えて、通話を受け付けています"
+  }
+}
+
+run "always_keep_spare_connections" {
+  command = plan
+  variables {
+    translation_engine          = "gemini"
+    gemini_connections_per_call = 6
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "MAX_TRANSLATED_CALLS"]) == "3"
+    error_message = "接続をいつも待たせておける数を超えて、通話を受け付けています"
   }
 }
 

@@ -34,7 +34,7 @@ from . import VERSION, hearing, languages
 from .captions import Caption, CaptionBuilder, UtteranceCaptions, tidy
 from .glossary import GLOSSARY, Glossary, load_scenes
 from .hearing import HearingCheck
-from .models import create_model, engine_name
+from .models import create_model, engine_name, model_name
 
 T = TypeVar("T")
 
@@ -98,6 +98,8 @@ SIMILAR = {
 ROUND_TRIP = ["これから点検を始めます。", "圧力は0.35メガパスカルです。", "まだ電源を入れないでください。",
               "右側のバルブだけ閉めてください。", "ボルトを3番から順に締めてください。"]
 FIRST_LANGUAGES = ("vi", "th", "id", "fil", "my", "km")  # 言語を指定しないときに調べる
+SPARE_NAMES = {True: "接続を待たせておく", False: "話し始めてからつなぐ"}
+OPENINGS = 10  # つなぐ時間を測る回数
 SPLIT_NAMES = {"live": "話しながら訳す", "whole": "話し終えてから訳す"}
 DIRECTIONS = [("ja", "en"), ("en", "ja"), ("zh", "ja")]
 ROUNDS = 2
@@ -345,9 +347,9 @@ def lay_out(lines: list[tuple[float, str]],
 
 async def measure(source: str, target: str, lines: list[tuple[float, str]],
                   voices: dict[str, np.ndarray], glossary: Glossary, noise: int = NOISE,
-                  split: str | None = None,
+                  split: str | None = None, spare: bool = True,
                   mix: Callable[[np.ndarray], np.ndarray] | None = None) -> Result:
-    """mixは、並べた声に現場の騒音を重ねる処理（field.py）。"""
+    """spareは、次の発言のための接続を待たせておくか。mixは、並べた声に現場の騒音を重ねる処理（field.py）。"""
     loop, result = asyncio.get_running_loop(), Result()
     samples, result.lines = lay_out(lines, voices)
     if mix:
@@ -356,6 +358,7 @@ async def measure(source: str, target: str, lines: list[tuple[float, str]],
                       -32768, 32767).astype(np.int16)
 
     model = create_model(source, target, glossary, split)
+    model.roomy = lambda: spare
     CONNECTIONS.watch(model.inner)
     began = loop.time()
     now = lambda: loop.time() - began
@@ -592,6 +595,30 @@ async def check_splits(voice: Voice) -> None:
     print(_hide("\n".join([*out, "\n===== 復唱しないか =====", _echoed(echo), str(CONNECTIONS)])))
 
 
+async def check_connections(voice: Voice, client: genai.Client) -> None:
+    """接続を待たせず、話し始めてからつなぐと、訳がどれだけ遅れ、抜けるかを調べる。"""
+    voices = await voice.say_all([t for lines in SIMILAR.values() for t, _ in lines])
+    config = types.LiveConnectConfig(
+        response_modalities=[types.Modality.AUDIO],
+        translation_config=types.TranslationConfig(target_language_code=languages.gemini_code("ja")))
+    times = []
+    for _ in range(OPENINGS):
+        began = asyncio.get_running_loop().time()
+        async with client.aio.live.connect(model=model_name(), config=config):
+            times.append(asyncio.get_running_loop().time() - began)
+    print(f"\nGeminiにつなぐ時間: 普段 {statistics.median(times):.2f}秒、最長 {max(times):.2f}秒"
+          f"（{OPENINGS}回）\n翻訳しています（約1分半）…", flush=True)
+    plain = Glossary.load(GLOSSARY)
+    runs = [(pair, spare) for pair in SIMILAR for spare in SPARE_NAMES]
+    found = dict(zip(runs, await in_turn(
+        measure(*pair, _spaced(SIMILAR[pair], 5), voices, plain, spare=spare) for pair, spare in runs)))
+    out = []
+    for (source, target), lines in SIMILAR.items():
+        out += [f"\n===== {source} → {target} =====", compare(lines, {
+            name: found[(source, target), spare] for spare, name in SPARE_NAMES.items()})]
+    print(_hide("\n".join([*out, str(CONNECTIONS)])))
+
+
 async def round_trip(voice: Voice, language: str, voices: dict[str, np.ndarray],
                      glossary: Glossary) -> str:
     """日本語をほかの言語へ訳し、その声を日本語へ訳し戻す。その言語の文を用意しなくても調べられる。"""
@@ -649,14 +676,16 @@ def _spaced(expected: list[tuple[str, tuple[str, ...]]], gap: float) -> list[tup
 async def main() -> None:
     what = " ".join(sys.argv[1:])
     codes = _chosen_languages(sys.argv[2:]) if sys.argv[1:2] == ["lang"] else []
-    if not codes and what not in ("", "scene", "split"):
-        sys.exit(f"「{what}」という測定はありません。何も付けないか、scene、split、lang のどれかを付けてください")
+    if not codes and what not in ("", "scene", "split", "connect"):
+        sys.exit(f"「{what}」という測定はありません。何も付けないか、scene、split、connect、lang の"
+                 "どれかを付けてください")
     print(f"翻訳エージェントの版: {VERSION}")
     if engine_name() != "gemini":
         sys.exit(".env の TRANSLATION_ENGINE を gemini にしてください")
     glossary = Glossary.load(GLOSSARY)
-    voice = Voice(genai.Client(vertexai=True, project=os.environ["GOOGLE_CLOUD_PROJECT"],
-                               location="global"))
+    client = genai.Client(vertexai=True, project=os.environ["GOOGLE_CLOUD_PROJECT"],
+                          location="global")
+    voice = Voice(client)
     print("声を合成しています…", flush=True)
     if codes:
         return await check_languages(voice, codes)
@@ -664,6 +693,8 @@ async def main() -> None:
         return await check_scenes(voice)
     if sys.argv[1:] == ["split"]:
         return await check_splits(voice)
+    if sys.argv[1:] == ["connect"]:
+        return await check_connections(voice, client)
     voices = await voice.say_all(text for source, _ in DIRECTIONS for _, text in LINES[source])
     results: list[list[Result]] = [[] for _ in DIRECTIONS]
     for n in range(ROUNDS):
