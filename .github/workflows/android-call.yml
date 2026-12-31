@@ -108,7 +108,8 @@ jobs:
         run: |
           host=$(sed -n 's/^HOST_IP=//p' "$OUT/settings")
           for turn in $(seq 12); do
-            if adb shell curl -s -m 5 "http://$host:7880/" | grep -q OK; then
+            # 仮想端末にはcurlが入っていない
+            if adb shell "printf 'GET / HTTP/1.0\r\n\r\n' | nc -w 5 $host 7880" | grep "^HTTP/1"; then
               echo "届いた（${turn}回目）"
               exit 0
             fi
