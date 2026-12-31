@@ -66,13 +66,13 @@ scenario() {
     [ -n "$os" ] && grep -E "^[0-9:]{8}" "$out/$name-os.log" | sed 's/^\([0-9:]*\) /\1 [OS] /'
     grep -v libwebrtc "$out/$name-peer.log" | grep -E "^[0-9:]{8}" | sed 's/^\([0-9:]*\) /\1 [相手] /'
     first=$(head -1 "$out/$name-steps.log" | cut -d' ' -f1)
-    awk -v first="${first:-99}" '$1 >= first {print $1, "[Mac] CPUの空き", $2}' "$out/cpu.log"
+    awk -v first="${first:-99}" '$1 >= first {now = $1; $1 = ""; print now, "[Mac] CPUの空き" $0}' "$out/cpu.log"
     awk -v first="${first:-99}" '$1 >= first' "$out/audio.log" | sed 's/^\([0-9:]*\) /\1 [音] /'
   } | sort -s -k1,1 | tee "$out/$name.txt"
   grep -E "error:|Traceback|Error" "$out/$name-test.log" "$out/$name-peer.log" "$out/$name-host.log" | cut -c1-300 | head -10
   grep -q Traceback "$out/$name-peer.log" && tail -3 "$out/$name-peer.log"
-  # 入室の手続きで止まったときは、アプリの記録に何も残らない。サーバーに届いたかを見る
-  grep -q "翻訳が始まらない" "$out/$name-steps.log" && { echo "--- サーバーへの問い合わせ"; tail -20 "$out/api.log"; }
+  # アプリの記録には、サーバーを待っていたことが残らない。サーバーに届いたかを見る
+  grep -q "TEST EXECUTE SUCCEEDED" "$out/$name-test.log" || { echo "--- サーバーへの問い合わせ"; tail -20 "$out/api.log"; }
   local stack
   for _ in $(seq 60); do pgrep -x spindump >/dev/null || break; sleep 1; done
   for stack in "$out/$name"-stack-*; do
@@ -133,16 +133,18 @@ scenario() {
   fi
 }
 
-# 通話が始まる前に止まったときだけ、2回までやり直す
+# 動き始めのMacが重くて、試し始める前に止まったときだけ、2回までやり直す。
+# 試し始めた後の失敗は、やり直して通っても、不具合を隠すことになる
 try() {
-  local _
-  for _ in 1 2 3; do
+  local turn
+  for turn in 1 2 3; do
+    [ "$turn" = 1 ] || echo "::warning::$1 は、試し始める前に止まったので、やり直した（${turn}回目）"
     scenario "$@"
     if grep -q "TEST EXECUTE SUCCEEDED" "$out/$1-test.log"; then
       [ -e "$out/$1.bad" ] && failed=1
       return
     fi
-    grep -q "通話が始まった" "$out/$1-steps.log" && break
+    grep -qE "★ (通話が始まった|試し始めた)" "$out/$1-steps.log" && break
   done
   failed=1
 }
@@ -154,8 +156,11 @@ audio=$!
 # 重いMacでは、声を入れる道具の準備に15秒以上かかる。動かないまま試すと、アプリの不具合に見えてしまう
 for _ in $(seq 60); do grep -q "iPhoneのスピーカー" "$out/audio.log" && break; sleep 5; done
 grep -q "iPhoneのスピーカー" "$out/audio.log" || { echo "声を入れる道具が動かない"; cat "$out/audio.log"; exit 1; }
-# 5秒ごとの、CPUの空き。混んでいると、裏のアプリは優先度が低いので動けなくなる
-TZ=UTC top -l 0 -s 5 -n 0 | awk '/^20[0-9][0-9]\// {now = $2} /^CPU usage/ {print now, $7; fflush()}' >"$out/cpu.log" &
+# 5秒ごとの、CPUの空きと、使っている処理の上位3つ。混んでいると、裏のアプリは優先度が低いので動けなくなる
+TZ=UTC top -l 0 -s 5 -n 3 -o cpu -stats cpu,command | awk '
+  /^20[0-9][0-9]\// {if (now) print now, idle used; fflush(); now = $2; used = ""}
+  /^CPU usage/ {idle = $7}
+  /^[0-9]+\.[0-9]+ / {cpu = int($1); $1 = ""; used = used " /" $0 " " cpu "%"}' >"$out/cpu.log" &
 cpu=$!
 trap 'kill $audio $cpu 2>/dev/null; pkill -x top' EXIT
 
