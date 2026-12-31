@@ -113,7 +113,7 @@ jobs:
         run: |
           sudo iptables -L OUTPUT -v -n | grep 7882 || true
           docker compose --file server/compose.yaml --env-file "$OUT/settings" logs livekit |
-            grep -oE '"connectionType": "[a-z]+"' | sort | uniq -c
+            sed -nE 's/.*"participant": "(u|agent)[^"]*".*"connectionType": "([a-z]+)".*/\1 \2/p' | sort | uniq -c  # u は端末、agent は同じPCの中の翻訳エージェント
 
       - name: サーバーの記録
         if: failure()

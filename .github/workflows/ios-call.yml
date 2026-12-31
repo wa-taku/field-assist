@@ -124,7 +124,7 @@ jobs:
       - name: 映像と音声が、どの道を通ったか
         if: always()
         run: |
-          grep -oE '"connectionType": "[a-z]+"' "$OUT/livekit.log" | sort | uniq -c
+          sed -nE 's/.*"participant": "(u|agent)[^"]*".*"connectionType": "([a-z]+)".*/\1 \2/p' "$OUT/livekit.log" | sort | uniq -c  # u は端末、agent は同じMacの中の翻訳エージェント
 
       - name: 記録を残す
         if: always()
