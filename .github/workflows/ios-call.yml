@@ -123,7 +123,8 @@ jobs:
 
       - name: 映像と音声が、どの道を通ったか
         if: always()
-        run: grep -oE '"connectionType": "[a-z]+"' "$OUT/livekit.log" | sort | uniq -c
+        run: |
+          grep -oE '"connectionType": "[a-z]+"' "$OUT/livekit.log" | sort | uniq -c
 
       - name: 記録を残す
         if: always()
