@@ -17,7 +17,7 @@ from livekit import rtc
 
 from agent import (check, glossary, google_federation, interpreter, languages, listening, models,
                    utterances)
-from agent.archive import CaptionArchive, fetch_context
+from agent.archive import CaptionArchive
 from agent.captions import Caption, CaptionBuilder, already_in, encode, same_words, tidy
 from agent.glossary import Glossary
 from agent.hearing import HearingCheck, SpeechGate, overlaps

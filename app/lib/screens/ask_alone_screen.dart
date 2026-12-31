@@ -198,13 +198,11 @@ class _ShutterState extends State<_Shutter> {
     onHide: () {
       _hidden = true;
       _hands?.close();
-      if (!_ready || _busy) return;
-      setState(() => _ready = false);
-      unawaited(widget.camera.close());
+      _release();
     },
     onShow: () {
       _hidden = false;
-      if (!_ready) unawaited(_open());
+      _ready ? _listen() : unawaited(_open());
     },
   );
 
@@ -224,6 +222,18 @@ class _ShutterState extends State<_Shutter> {
     super.dispose();
   }
 
+  /// カメラを放す。撮影か切り替えの途中なら、それが終わってから放す。
+  void _release() {
+    if (!_ready || _busy) return;
+    setState(() => _ready = false);
+    unawaited(widget.camera.close());
+  }
+
+  /// マイクの許可を長く待つことがあるので、カメラの準備とは分けて進める。
+  void _listen() {
+    if (widget.settings.handsFree) unawaited(_hands?.open(widget.camera.take));
+  }
+
   Future<void> _open() async {
     if (_opening) return;
     _opening = true;
@@ -235,12 +245,14 @@ class _ShutterState extends State<_Shutter> {
         _finder = finder;
         _ready = true;
       });
-      if (widget.settings.handsFree) await _hands?.open(widget.camera.take);
+      _listen();
     } on Object catch (error) {
       debugPrint('could not open the camera: $error');
       if (mounted) setState(() => _unavailable = true);
     } finally {
       _opening = false;
+      // 離れている間に開いたカメラを放し終える前に、戻ってきた
+      if (mounted && !_hidden && !_ready && !_unavailable) unawaited(_open());
     }
   }
 
@@ -275,7 +287,9 @@ class _ShutterState extends State<_Shutter> {
       debugPrint('could not use the camera: $error');
       if (mounted) setState(() => _missed = true);
     }
-    if (mounted) setState(() => _busy = false);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (_hidden) _release();
   }
 
   @override

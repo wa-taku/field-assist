@@ -788,7 +788,8 @@ class _Header extends StatelessWidget {
     // 名前は長ければ省く。状態の知らせは、長い言語でも最後まで読めるようにする
     final (title, isName) = switch (call.phase) {
       CallPhase.reconnecting => (strings.reconnecting, false),
-      CallPhase.talking => (peer!.name, true),
+      // 相手が抜けると、そうと知らされる少し前に、一覧から消える
+      CallPhase.talking when peer != null => (peer.name, true),
       _ when call.isBroadcaster => (strings.waitingForSupporter, false),
       _ => (broadcasterName ?? strings.waitingForBroadcaster, broadcasterName != null),
     };

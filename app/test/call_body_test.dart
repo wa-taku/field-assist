@@ -249,6 +249,30 @@ void main() {
       expect(find.text('字幕を保存'), kept, reason: '$translation');
     }
   });
+
+  testWidgets('相手が抜けたと知らされる直前に描いても、画面が壊れない', (tester) async {
+    // 部品は、相手を一覧から外してから、音と映像を止め終わるまで、抜けたことを知らせない
+    final call = _Call(talking: false);
+    addTearDown(call.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const ui.Locale('ja'),
+        localizationsDelegates: Strings.localizationsDelegates,
+        supportedLocales: Strings.supportedLocales,
+        home: Scaffold(
+          body: CallBody(
+            call: call,
+            preview: null,
+            broadcasterName: null,
+            onHangUp: () {},
+            onAsk: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('終了'), findsOneWidget);
+  });
 }
 
 /// 指定した状態のままの通話。相手は w、前の相手は old。

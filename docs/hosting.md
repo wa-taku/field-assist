@@ -110,6 +110,8 @@ LiveKit Cloudは月$50からで、運用の手間がほとんどありません�
 
 台数は `infra/app/settings.auto.tfvars` の `agent_replicas` と `api_replicas` で変えます。100台を超えるときは、設定ファイルと、Azureの1か所あたりの上限を見直します。
 
+**APIは3つまでです。** 1つで最大10本の接続をデータベースに開き、いまのデータベース（B1ms）で使えるのは35本までのためです[^pg-limit]。増やすときは、`infra/app/main.tf` のデータベースも大きくします（B2sなら414本）。
+
 **台数は自動では増減させません。** 自動で減らすと、通話の途中の翻訳エージェントが止まることがあるためです。混む時間が決まってきたら、時間を決めて増やす方法を加えます。
 
 ### 1,000通話の規模にするとき
@@ -160,3 +162,4 @@ Gemini APIに替えても、無制限にはなりません（Gemini APIの値は
 [^gem-dev-log]: [Does the Gemini API store your API prompts?（第三者のまとめ）](https://www.developersdigest.tech/models/data-retention/google)、[Gemini Developer API, paid tier: terms and exceptions（第三者のまとめ）](https://zdr.dev/e/gemini-api-paid)（検索結果の抜粋で確認。Googleの公式ページでは未確認）
 [^gem-circumvent]: Google APIs利用規約 2(d)。[開発者フォーラムでの引用](https://discuss.ai.google.dev/t/clarification-on-tos-section-2d-multi-account-free-tier-api-key-failover-vs-byok/205827)で確認し、規約の本文は未確認
 [^az-price]: [Azure Retail Prices API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices) で2026-12-27に確認した単価から計算
+[^pg-limit]: [Microsoft: Limits in Azure Database for PostgreSQL](https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-limits)

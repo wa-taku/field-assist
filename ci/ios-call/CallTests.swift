@@ -298,7 +298,8 @@ final class CallTests: XCTestCase {
         describe("話している間")
         wait(9)
         try tap("label == 'Press when you finish'", "話し終える")
-        expect("label CONTAINS 'This is a test transcript'", shown: true) // 声が入っていなければ、出ない
+        // 声が入っていなければ、出ない。Macが混むと、サーバーの返事に20秒かかることがある
+        expect("label CONTAINS 'This is a test transcript'", shown: true, seconds: 40)
         expect("label == 'Hear the answer again'", shown: true) // 読み上げが終わると出る
         expect("label BEGINSWITH 'Could not read the answer aloud'", shown: false)
         describe("声で聞いた答え")
@@ -366,6 +367,7 @@ final class CallTests: XCTestCase {
         // Macが重いと、マイクの許可の確認は、カメラの許可の10秒以上後に出ることがある
         let limit = Date().addingTimeInterval(60)
         while !find("label BEGINSWITH 'Just start talking'").exists && Date() < limit { answer(["Allow", "OK"]) }
+        say("★ 試し始めた") // この後の失敗は、run.sh がやり直さない
     }
 
     /// 画面を開き、話すだけでAIに聞く。マイクには、頼んだときだけ、Macが読み上げた英語が1回入る。
@@ -453,8 +455,10 @@ final class CallTests: XCTestCase {
             try tap("label BEGINSWITH 'Broadcast'", "配信する")
         } else {
             describe("許可しなかったのに、使えないと表示されない")
+            throw NSError(domain: "許可しなかったのに、使えないと表示されない", code: 1)
         }
         allow()
+        say("★ 試し始めた")
         wait(3)
         describe("背面カメラの確認画面")
         try tap("label == 'Switch camera'", "カメラを切り替える")
@@ -614,6 +618,7 @@ final class CallTests: XCTestCase {
             sleep(1)
         }
         say("Macの側での操作が終わらない: \(order)")
+        XCTFail("Macの側での操作が終わらない: \(order)") // 起きるはずのことが起きていないので、続けても確かめられない
         return ""
     }
 
@@ -684,10 +689,10 @@ final class CallTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: format)).firstMatch
     }
 
-    /// 画面に出る、または消えるのを待つ。
+    /// 画面に出る、または消えるのを待つ。遅かったときは、かかった秒数も残す。
     private func expect(_ format: String, shown: Bool, seconds: Double = 10) {
         let element = find(format), what = shown ? "出た" : "消えた"
-        let limit = Date().addingTimeInterval(seconds)
+        let start = Date(), limit = start.addingTimeInterval(seconds)
         while element.exists != shown {
             guard Date() < limit else {
                 describe("期待と違う")
@@ -696,7 +701,8 @@ final class CallTests: XCTestCase {
             }
             usleep(300_000)
         }
-        say("○ \(format) が\(what)")
+        let took = Int(Date().timeIntervalSince(start))
+        say("○ \(format) が\(what)\(took > 5 ? "（遅い \(took)秒）" : "")")
     }
 
     private func press(_ element: XCUIElement) {

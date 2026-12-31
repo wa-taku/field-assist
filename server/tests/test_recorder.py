@@ -137,6 +137,8 @@ def test_voice_waits_until_it_can_flow_and_does_not_lag():
 
 
 class FakeBlob:
+    delete_failures = 0
+
     def __init__(self):
         self.staged, self.data, self.failures, self.deleted = {}, None, 0, False
 
@@ -151,6 +153,9 @@ class FakeBlob:
         self.data = b"".join(self.staged[b.id] for b in blocks)
 
     async def delete_blob(self):
+        if self.delete_failures:
+            self.delete_failures -= 1
+            raise ServiceRequestError("offline")
         self.deleted = True
 
     async def close(self):
@@ -257,7 +262,10 @@ async def test_failed_recording_is_reported_and_the_next_one_goes_on(studio):
     assert all(blob.data is None for blob in studio.blobs)
 
 
-async def test_deleted_recording_does_not_stay_in_the_storage(studio):
+@pytest.mark.parametrize("failures", [0, 2])
+async def test_deleted_recording_does_not_stay_in_the_storage(studio, monkeypatch, failures):
+    monkeypatch.setattr(FakeBlob, "delete_failures", failures)
+    monkeypatch.setattr(main, "RETRY_SECONDS", 0.05)
     api = FakeApi(studio.work("r1"))
     api.deleted = True
     async with asyncio.timeout(20):

@@ -272,6 +272,7 @@ def test_an_answer_right_after_the_translation_is_heard_from_its_start():
         await call.sound(1)
         answer = call.service.connections[1]
         assert 1.0 <= answer.speech < 1.25  # 話し始める直前の、短い無音も含む
+        assert call.service.connections[0].silence < 1.0  # 捨てた接続に、無音を送り続けない
         answer.hear("Got it.")
         answer.say("分かりました。", 0.2)
         await call.sound(1)

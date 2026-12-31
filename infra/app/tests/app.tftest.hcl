@@ -271,6 +271,14 @@ run "browser" {
   }
 }
 
+run "rejects_more_apis_than_the_database_can_serve" {
+  command = plan
+  variables {
+    api_replicas = 4
+  }
+  expect_failures = [var.api_replicas]
+}
+
 run "rejects_any_origin" {
   command = plan
   variables {

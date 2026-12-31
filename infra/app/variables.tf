@@ -139,8 +139,8 @@ variable "api_replicas" {
   default     = 1
 
   validation {
-    condition     = var.api_replicas >= 1 && var.api_replicas <= 10
-    error_message = "1から10にしてください。"
+    condition     = var.api_replicas >= 1 && var.api_replicas <= 3
+    error_message = "1から3にしてください。APIは1つで最大10本の接続を使い、いまのデータベース（B1ms）で使えるのは35本までです。増やすときは、main.tfのデータベースも大きくしてください。"
   }
 }
 

@@ -68,6 +68,9 @@ class _AskSheetState extends State<AskSheet> {
   String? _error;
   bool _busy = false;
 
+  /// 送るか、言い直すたびに変わる。言い直した後に、前の質問を送らない。
+  int _turn = 0;
+
   /// 質問を預かって、つながるのを待っている。
   bool _waiting = false;
   StreamSubscription<AnswerPart>? _answers;
@@ -131,6 +134,7 @@ class _AskSheetState extends State<AskSheet> {
 
   /// 声で質問し直す前に、答えと読み上げを止める。途中までの答えは、誤解のもとなので消す。
   void _stopAnswer() {
+    _turn++;
     unawaited(_answers?.cancel());
     _reader?.stop();
     if (!_busy) return;
@@ -151,6 +155,7 @@ class _AskSheetState extends State<AskSheet> {
     FocusScope.of(context).unfocus();
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _reader?.clear();
+    final turn = ++_turn;
     setState(() {
       _busy = true;
       _byVoice = byVoice;
@@ -164,9 +169,10 @@ class _AskSheetState extends State<AskSheet> {
       image = await encodeStill(still, _visible);
     } on Object catch (error) {
       debugPrint('could not encode the frame: $error');
-      return _fail(const ApiException('assist_failed'));
+      if (turn == _turn) _fail(const ApiException('assist_failed'));
+      return;
     }
-    if (!mounted) return;
+    if (!mounted || turn != _turn) return; // 用意している間に、言い直した
     setState(() => _sent = image);
     _answers = widget.link
         .keep(() => widget.ask(image, text), onWait: _onWait)

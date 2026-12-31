@@ -321,30 +321,39 @@ async def admit(store: Store, livekit: LiveKitGateway, broadcast_id: str, user_i
         await livekit.remove(broadcast_id, user_id)
 
 
+@contextlib.contextmanager
+def keep_going(work: str):
+    """1つがうまくいかなくても、残りの見回りを続ける。次の回で、もう一度試す。"""
+    try:
+        yield
+    except Exception:
+        log.exception("failed to %s", work)
+
+
 async def sweep(store: Store, livekit: LiveKitGateway, recorder: Recorder) -> None:
     """LiveKitの実際の様子に、こちらの記録を合わせる。通知が届かない環境でも、これだけで動く。"""
     rooms = await livekit.rooms()
     for broadcast_id, seats in (await store.seats()).items():
-        present = await livekit.participants(broadcast_id) if broadcast_id in rooms else {}
-        here = 0
-        for seat in seats:
-            user_id, state = seat["user_id"], seat["state"]
-            if user_id in present:
-                here += 1
-                # 退出の直後は、まだルームに残っていることがある
-                if state == "reserved" or (state == "left" and seat["settled"]):
-                    await admit(store, livekit, broadcast_id, user_id, present[user_id])
-            elif state == "joined" and seat["settled"]:
-                await store.leave(broadcast_id, user_id)
-        if here > 1:
-            try:
+        with keep_going("look at a call"):
+            present = await livekit.participants(broadcast_id) if broadcast_id in rooms else {}
+            here = 0
+            for seat in seats:
+                user_id, state = seat["user_id"], seat["state"]
+                if user_id in present:
+                    here += 1
+                    # 退出の直後は、まだルームに残っていることがある
+                    if state == "reserved" or (state == "left" and seat["settled"]):
+                        await admit(store, livekit, broadcast_id, user_id, present[user_id])
+                elif state == "joined" and seat["settled"]:
+                    await store.leave(broadcast_id, user_id)
+            if here > 1:
                 await call_translator(store, livekit, broadcast_id)
-            except Exception:
-                log.exception("failed to dispatch the translator")
-    for broadcast_id in await store.abandoned():
-        if await store.end(broadcast_id, "abandoned"):
-            await livekit.delete_room(broadcast_id)
-    await close_ended(store, livekit, rooms)
+    with keep_going("end abandoned calls"):
+        for broadcast_id in await store.abandoned():
+            if await store.end(broadcast_id, "abandoned"):
+                await livekit.delete_room(broadcast_id)
+    with keep_going("close ended calls"):
+        await close_ended(store, livekit, rooms)
     await recorder.sweep()
 
 

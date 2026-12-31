@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_appauth/flutter_appauth.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -99,7 +98,7 @@ class EntraAuth {
       );
     } on FlutterAppAuthUserCancelledException {
       return null;
-    } on PlatformException catch (error) {
+    } on Object catch (error) {
       debugPrint('could not sign in: $error');
       throw const ApiException('sign_in_failed');
     }
@@ -130,6 +129,9 @@ class EntraAuth {
             ? 'sign_in_required'
             : 'offline',
       );
+    } on Object catch (error) {
+      debugPrint('could not renew the session: $error');
+      throw const ApiException('sign_in_failed');
     }
   }
 
@@ -154,9 +156,14 @@ class SessionKeeper {
 
   bool get signedIn => _tokens != null;
 
+  /// 端末に保存できなくても、アプリを開いている間は使える。
   Future<void> set(Tokens? tokens) async {
     _tokens = tokens;
-    await _vault.write(tokens);
+    try {
+      await _vault.write(tokens);
+    } on Object catch (error) {
+      debugPrint('could not keep the session: $error');
+    }
   }
 
   Future<String> token() async {

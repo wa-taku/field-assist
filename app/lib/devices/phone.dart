@@ -75,27 +75,44 @@ class PhonePhoto implements PhotoInput {
   /// 一部だけを広げて送っても文字が読めるよう、通話の映像より細かくする。
   final _camera = PhoneCamera(size: VideoParametersPresets.h1080_169);
   LocalVideoTrack? _track;
+  Future<void> _last = Future.value();
 
   @override
   bool get canSwitch => _camera.canSwitch;
 
-  @override
-  Future<VideoTrack?> open() async {
-    // ブラウザとiPhoneは、カメラを開くときに自分で確認を出す
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      if (!await Permission.camera.request().isGranted) throw StateError('the camera is denied');
-    }
-    return _track = await _camera.open();
+  /// 頼まれた順に、1つずつ行う。開く途中や切り替える途中で閉じても、カメラを開いたままにしない。
+  Future<T> _inOrder<T>(Future<T> Function() work) {
+    final done = _last.then((_) => work());
+    _last = done.then((_) {}, onError: (_) {});
+    return done;
   }
 
   @override
-  Future<VideoTrack?> switchCamera() async => _track = await _camera.switchCamera();
+  Future<VideoTrack?> open() => _inOrder(() async {
+    // ブラウザとiPhoneは、カメラを開くときに自分で確認を出す
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (!await askPermission(Permission.camera)) throw StateError('the camera is denied');
+    }
+    await _release();
+    return _track = await _camera.open();
+  });
+
+  @override
+  Future<VideoTrack?> switchCamera() => _inOrder(() async {
+    final before = _track;
+    if (before == null) throw StateError('the camera is closed');
+    final after = _track = await _camera.switchCamera();
+    if (after != before) await before.dispose();
+    return after;
+  });
 
   @override
   Future<ui.Image> take() => captureStill(_track!);
 
   @override
-  Future<void> close() async {
+  Future<void> close() => _inOrder(_release);
+
+  Future<void> _release() async {
     final track = _track;
     _track = null;
     await track?.stop();
@@ -158,11 +175,13 @@ class PhoneSpeaker implements AudioOutput {
 
   @override
   Future<void> start() async {
-    _subscription = Hardware.instance.onDeviceChange.stream.listen(_update);
+    if (_changes.isClosed) return;
+    _subscription ??= Hardware.instance.onDeviceChange.stream.listen(_update);
     _update(await Hardware.instance.enumerateDevices());
   }
 
   void _update(List<MediaDevice> devices) {
+    if (_changes.isClosed) return; // 調べている間に、通話が終わった
     final headset = playsOnHeadset(devices);
     if (headset == _headset) return;
     _headset = headset;
@@ -209,6 +228,19 @@ Future<void> untilPromptCanShow({Duration patience = const Duration(seconds: 5)}
   final listener = AppLifecycleListener(onResume: shown.complete);
   await shown.future.timeout(patience, onTimeout: () {});
   listener.dispose();
+}
+
+final _asking = <Permission, Future<bool>>{};
+
+/// カメラかマイクの使用許可を、1つだけ求める。
+///
+/// 確認の窓が出ている間にまた求めると、部品は失敗を返す。アプリを離れて戻ったときに起きるので、
+/// 許可済みなら求めず、答えを待っている間なら同じ答えを待つ。
+Future<bool> askPermission(Permission permission) async {
+  if (await permission.isGranted) return true;
+  return _asking[permission] ??= permission.request().isGranted.whenComplete(() {
+    _asking.remove(permission);
+  });
 }
 
 /// カメラとマイクの使用許可を求める。
