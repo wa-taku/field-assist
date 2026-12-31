@@ -103,6 +103,25 @@ jobs:
           adb reverse tcp:8000 tcp:8000
           adb reverse tcp:7880 tcp:7880
 
+      # 仮想端末のWi-Fiが、起動した後につながらないことがある。アプリの不具合に見えないように、先に確かめる
+      - name: 仮想端末から、サーバーに届くか
+        run: |
+          host=$(sed -n 's/^HOST_IP=//p' "$OUT/settings")
+          for turn in $(seq 12); do
+            if adb shell curl -s -m 5 "http://$host:7880/" | grep -q OK; then
+              echo "届いた（${turn}回目）"
+              exit 0
+            fi
+            if [ $((turn % 4)) = 0 ]; then
+              echo "::warning::仮想端末のWi-Fiがつながらないので、入れ直す"
+              adb shell svc wifi disable && sleep 2 && adb shell svc wifi enable
+            fi
+            sleep 5
+          done
+          echo "::error::仮想端末のWi-Fiがつながらない"
+          adb shell "ip addr; dumpsys connectivity | head -40"
+          exit 1
+
       - name: 通話する
         env:
           SCENES: ${{ inputs.scenes || 'broadcast watch alone voice offline' }}
