@@ -7,6 +7,9 @@ on:
       scenes:
         description: 試す場面（broadcast＝配信する側、watch＝見る側、alone＝1人でAIに聞く、voice＝声で聞く、offline＝圏外）
         default: broadcast watch alone voice offline
+      tcp_only:
+        description: UDPを止めて、映像と音声がTCPだけでも通話できるかを試す（docs/setup-livekit-demo.md）
+        type: boolean
   push:
     paths:
       - app/android/**
@@ -21,7 +24,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-call-${{ github.ref }}-${{ inputs.scenes }} # 場面を分けて、同時に動かせる
+  group: android-call-${{ github.ref }}-${{ inputs.scenes }}-${{ inputs.tcp_only }} # 場面を分けて、同時に動かせる
   cancel-in-progress: true
 
 jobs:
@@ -55,6 +58,10 @@ jobs:
           /tmp/python/bin/pip install --quiet livekit==1.3.0 httpx numpy uiautomator2 &
           ci/android-call/server.sh "$OUT"
           wait $!
+
+      - name: UDPを止める
+        if: inputs.tcp_only
+        run: sudo iptables -I OUTPUT -p udp --dport 7882 -j DROP
 
       - name: 前に作ったアプリがあれば使う
         id: cache
@@ -100,6 +107,13 @@ jobs:
         env:
           SCENES: ${{ inputs.scenes || 'broadcast watch alone voice offline' }}
         run: /tmp/python/bin/python -u ci/android-call/call.py "$OUT" "$SCENES"
+
+      - name: 映像と音声が、どの道を通ったか
+        if: always()
+        run: |
+          sudo iptables -L OUTPUT -v -n | grep 7882 || true
+          docker compose --file server/compose.yaml --env-file "$OUT/settings" logs livekit |
+            grep -oE '"connectionType": "[a-z]+"' | sort | uniq -c
 
       - name: サーバーの記録
         if: failure()

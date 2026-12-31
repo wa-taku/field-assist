@@ -8,12 +8,15 @@ on:
       scenes:
         description: 試す場面（camera＝カメラ、phone＝着信、recall＝裏での短い着信のくり返し、recalls＝それを30回、busy＝それを混んだMacで、hold＝保留の表示、ask＝AIに聞くと、履歴の要約、alone＝1人でAIに聞く、voice＝声で聞く、hands＝話すだけで聞く、offline＝圏外、headset＝イヤホン、watch＝見る側、broadcast＝配信する側、long＝画面を閉じて5分半、taps＝押した操作が届くか）
         default: camera phone recall hold ask alone voice hands offline headset watch broadcast long
+      tcp_only:
+        description: UDPを使わず、映像と音声がTCPだけでも通話できるかを試す（docs/setup-livekit-demo.md）
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-call-${{ github.ref }}-${{ inputs.scenes }} # 場面を分けて、同時に動かせる
+  group: ios-call-${{ github.ref }}-${{ inputs.scenes }}-${{ inputs.tcp_only }} # 場面を分けて、同時に動かせる
   cancel-in-progress: true
 
 defaults:
@@ -82,6 +85,8 @@ jobs:
           grep -q "iPhoneのスピーカー" "$OUT/check-usual.log"
 
       - name: サーバーを動かす
+        env:
+          TCP_ONLY: ${{ inputs.tcp_only || false }}
         run: ci/ios-call/server.sh "$OUT"
 
       - name: 前に作ったアプリがあれば使う
@@ -115,6 +120,10 @@ jobs:
         env:
           SCENES: ${{ inputs.scenes }}
         run: ci/ios-call/run.sh "$RUNNER_TEMP/Runner.app" "$OUT" "$SCENES"
+
+      - name: 映像と音声が、どの道を通ったか
+        if: always()
+        run: grep -oE '"connectionType": "[a-z]+"' "$OUT/livekit.log" | sort | uniq -c
 
       - name: 記録を残す
         if: always()

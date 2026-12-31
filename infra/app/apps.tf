@@ -200,6 +200,10 @@ resource "azurerm_container_app" "api" {
 
   lifecycle {
     precondition {
+      condition     = var.translation_engine != "gemini" || local.google != null
+      error_message = "本物の翻訳を使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
+    }
+    precondition {
       condition     = var.summary_engine != "gemini" || local.google != null
       error_message = "要約と作業報告を使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
     }
@@ -220,7 +224,10 @@ resource "azurerm_container_app" "api" {
 
 # ---- 翻訳エージェント ----
 
+# デモ用の構成では、LiveKitと同じアプリの中で動かす（demo.tf）
 resource "azurerm_container_app" "agent" {
+  count = var.livekit_demo ? 0 : 1
+
   name                         = "agent"
   resource_group_name          = local.setup.resource_group
   container_app_environment_id = azurerm_container_app_environment.main.id
@@ -276,13 +283,6 @@ resource "azurerm_container_app" "agent" {
         port          = 8081
         initial_delay = 10
       }
-    }
-  }
-
-  lifecycle {
-    precondition {
-      condition     = var.translation_engine == "fake" || local.google != null
-      error_message = "本物の翻訳を使うには、infra/setup の google_project を指定して、もう一度動かしてください。"
     }
   }
 }

@@ -47,6 +47,10 @@ allowed_origins = ["http://localhost:8080"]
 #   certificate      = "livekit" # domain のために購入したApp Service証明書の名前
 # }
 
+# ---- デモのときだけ：LiveKitもContainer Appsで動かす。ドメインも証明書も要らない（docs/setup-livekit-demo.md） ----
+# 録画と、443番しか通さないネットワークからの通話はできない
+# livekit_demo = true
+
 # ---- Microsoft Entra External ID（docs/setup-entra.md） ----
 # entra = {
 #   tenant_id        = ""

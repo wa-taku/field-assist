@@ -43,8 +43,27 @@ variable "livekit_server" {
   default = null
 
   validation {
-    condition     = var.livekit_server != null || var.livekit_cloud != null
-    error_message = "livekit_cloud か livekit_server のどちらかを指定してください。"
+    condition     = var.livekit_server != null || var.livekit_cloud != null || var.livekit_demo
+    error_message = "livekit_cloud、livekit_server、livekit_demo のどれかを指定してください。"
+  }
+  validation {
+    condition     = !var.livekit_demo || var.livekit_server == null
+    error_message = "livekit_demo と livekit_server は、どちらか1つにしてください。"
+  }
+}
+
+variable "livekit_demo" {
+  description = "LiveKitもContainer Appsで動かす。証明書は要らないが、443番しか通さないネットワークからは通話できない。デモ専用"
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.livekit_demo || var.recording == null
+    error_message = "デモ用の構成（livekit_demo）では、録画を使えません。recording を消してください。"
+  }
+  validation {
+    condition     = !var.livekit_demo || var.agent_replicas == 1
+    error_message = "デモ用の構成（livekit_demo）では、LiveKitも翻訳エージェントも1つだけです。agent_replicas を1にしてください。"
   }
 }
 

@@ -20,7 +20,11 @@ mock_provider "azurerm" {
     defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.OperationalInsights/workspaces/assist" }
   }
   mock_resource "azurerm_container_app_environment" {
-    defaults = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.App/managedEnvironments/assist" }
+    defaults = {
+      id                = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.App/managedEnvironments/assist"
+      default_domain    = "example.japaneast.azurecontainerapps.io"
+      static_ip_address = "203.0.113.20"
+    }
   }
   mock_resource "azurerm_container_app" {
     defaults = {
@@ -130,7 +134,7 @@ run "livekit_cloud" {
     error_message = "データベースがインターネットに公開されます"
   }
   assert {
-    condition     = one([for e in azurerm_container_app.agent.template[0].container[0].env : e.value if e.name == "TRANSLATION_ENGINE"]) == "fake"
+    condition     = one([for e in azurerm_container_app.agent[0].template[0].container[0].env : e.value if e.name == "TRANSLATION_ENGINE"]) == "fake"
     error_message = "指定した翻訳の種類が渡っていません"
   }
 }
@@ -140,7 +144,7 @@ run "gemini" {
     translation_engine = "gemini"
   }
   assert {
-    condition     = one([for e in azurerm_container_app.agent.template[0].container[0].env : e.value if e.name == "GOOGLE_FEDERATION_PROVIDER"]) == "projects/1/locations/global/workloadIdentityPools/azure/providers/azure"
+    condition     = one([for e in azurerm_container_app.agent[0].template[0].container[0].env : e.value if e.name == "GOOGLE_FEDERATION_PROVIDER"]) == "projects/1/locations/global/workloadIdentityPools/azure/providers/azure"
     error_message = "Google Cloudへの接続の設定が渡っていません"
   }
   assert {
@@ -241,7 +245,7 @@ run "stopped" {
     running = false
   }
   assert {
-    condition     = azurerm_container_app.api.template[0].min_replicas == 0 && azurerm_container_app.agent.template[0].min_replicas == 0
+    condition     = azurerm_container_app.api.template[0].min_replicas == 0 && azurerm_container_app.agent[0].template[0].min_replicas == 0
     error_message = "running = false で止まりません"
   }
 }
@@ -285,6 +289,83 @@ run "rejects_any_origin" {
     allowed_origins = ["*"]
   }
   expect_failures = [var.allowed_origins]
+}
+
+run "livekit_demo" {
+  variables {
+    livekit_demo  = true
+    livekit_cloud = null
+  }
+  assert {
+    condition     = length(azurerm_container_app.agent) + length(module.livekit) == 0 && output.apps == ["api", "livekit"]
+    error_message = "翻訳エージェントは、LiveKitと同じアプリの中だけで動かします"
+  }
+  assert {
+    condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "LIVEKIT_URL"]) == "wss://livekit.example.japaneast.azurecontainerapps.io"
+    error_message = "アプリに、デモ用のLiveKitの場所を伝えていません"
+  }
+  assert {
+    condition     = one([for s in azurerm_container_app.api.secret : s.key_vault_secret_id if s.name == "livekit-api-secret"]) == "https://assist-abcd1234.vault.azure.net/secrets/livekit-server-secret"
+    error_message = "LiveKit Cloudの秘密の値を使おうとしています"
+  }
+  assert {
+    condition = [
+      for app in jsondecode(azurerm_resource_group_template_deployment.livekit_demo[0].template_content).resources :
+      [app.name, app.properties.configuration.ingress.targetPort, app.properties.configuration.ingress.additionalPortMappings]
+    ] == [["livekit", 7880, [{ external = true, targetPort = 7881, exposedPort = 7881 }]]]
+    error_message = "通話の開始か、映像と音声のポートが、外から届きません"
+  }
+  assert {
+    condition = [
+      for app in jsondecode(azurerm_resource_group_template_deployment.livekit_demo[0].template_content).resources : {
+        for c in app.properties.template.containers : c.name => {
+          for e in c.env : e.name => try(e.value, "秘密の値: ${e.secretRef}") if contains(["LIVEKIT_URL", "LIVEKIT_API_SECRET", "API_URL"], e.name)
+        }
+      }
+      ] == [{
+        livekit = { LIVEKIT_API_SECRET = "秘密の値: livekit-api-secret" }
+        agent = {
+          API_URL            = "https://api.example.japaneast.azurecontainerapps.io"
+          LIVEKIT_API_SECRET = "秘密の値: livekit-api-secret"
+          LIVEKIT_URL        = "ws://localhost:7880"
+        }
+    }]
+    error_message = "LiveKitか翻訳エージェントに渡す値が違います"
+  }
+  assert {
+    condition = yamldecode(one([
+      for e in jsondecode(azurerm_resource_group_template_deployment.livekit_demo[0].template_content).resources[0].properties.template.containers[0].env : e.value if e.name == "LIVEKIT_CONFIG"
+      ])) == {
+      port = 7880
+      rtc  = { tcp_port = 7881, force_tcp = true, node_ip = "203.0.113.20", advertise_internal_ip = true }
+      webhook = {
+        api_key = "assist"
+        urls    = ["https://api.example.japaneast.azurecontainerapps.io/v1/livekit/webhook"]
+      }
+    }
+    error_message = "LiveKitの設定が違います"
+  }
+}
+
+run "livekit_demo_can_be_stopped" {
+  variables {
+    livekit_demo = true
+    running      = false
+  }
+  assert {
+    condition     = jsondecode(azurerm_resource_group_template_deployment.livekit_demo[0].template_content).resources[0].properties.template.scale == { minReplicas = 0, maxReplicas = 1 }
+    error_message = "止めても、デモ用のLiveKitが動き続けます"
+  }
+}
+
+run "livekit_demo_has_no_recording_and_one_agent" {
+  command = plan
+  variables {
+    livekit_demo   = true
+    recording      = { storage_account = "examplerecordings" }
+    agent_replicas = 2
+  }
+  expect_failures = [var.livekit_demo]
 }
 
 run "needs_livekit" {
@@ -425,7 +506,7 @@ run "own_livekit_server_without_livekit_cloud" {
     }
   }
   assert {
-    condition     = one([for e in azurerm_container_app.agent.template[0].container[0].env : e.value if e.name == "LIVEKIT_URL"]) == "wss://livekit.example.co.jp"
+    condition     = one([for e in azurerm_container_app.agent[0].template[0].container[0].env : e.value if e.name == "LIVEKIT_URL"]) == "wss://livekit.example.co.jp"
     error_message = "LiveKit Cloudなしで、自社のホスト名につながりません"
   }
 }
