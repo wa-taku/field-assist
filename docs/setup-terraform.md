@@ -151,6 +151,7 @@ az keyvault secret show --vault-name "$(az keyvault list --resource-group remote
 | PCのブラウザから試す | `allowed_origins`。最初は、`--web-port 8080` で動かしたものだけを許可している。本番では消す |
 | 録画を使う | `recording`（下の6章）。**先に `infra/setup` をもう一度動かす** |
 | LiveKitを自社のVMで動かす | `livekit_server`（[手順](setup-livekit-vm.md)） |
+| 証明書もLiveKit Cloudもなしにデモをする | `livekit_demo`（[手順](setup-livekit-demo.md)）。デモ専用 |
 
 データベースは、サーバーを止めた後に止め、サーバーを動かす前に動かします。止めても[7日たつと自動で動き出します](https://learn.microsoft.com/en-us/answers/questions/2223469/shut-down-azure-postgresql-without-azure-restartin)。
 
@@ -221,6 +222,8 @@ az containerapp job execution list --resource-group remote-assist --name recorde
    az network private-dns zone delete --resource-group $GROUP --name assist.private.postgres.database.azure.com --yes
    az acr delete --resource-group $GROUP --name $REGISTRY --yes
    ```
+
+   [デモ用の構成](setup-livekit-demo.md#5-終わったら片付ける)を使っていたときは、`agent` の代わりに `livekit` を消します。
 
    [自社のVMでLiveKitを動かしていた](setup-livekit-vm.md)ときは、VM、IPアドレス、ディスクも消します。証明書は1年分を払い終えているので、残しておきます。更新の時期まで使わないなら、自動更新を止めます。
 

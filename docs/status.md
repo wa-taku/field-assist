@@ -17,6 +17,7 @@
 | AIに聞く | テスト用のAIと、手元のPCで動かすAI（[結果](work-assistant-study.md#5-写真で聞いた結果2026-12-29)） | **AzureのAIと声**、実際の写真での正しさ |
 | サインイン | 共通のコード。Entraは模擬環境だけ | 本物の[Entra External ID](setup-entra.md) |
 | 自社のVMでのLiveKit（1台） | 手元で、VMと同じ設定での通話と翻訳。443番だけのネットワークからも確認（[手順](setup-livekit-vm.md)） | **実際のAzureのVM**、購入した本物の証明書、スマートフォンからの接続。2台の構成は未作成 |
+| 証明書なしのデモ用の構成 | 手元で、Container Appsと同じ通信の制限での通話と翻訳（[手順](setup-livekit-demo.md)）。**使うかは未決定** | **実際のAzure**、スマートフォンの実機 |
 | Azureへの反映 | [Terraform](setup-terraform.md)での作成、[GitHub Actions](ci-cd.md)での自動の反映 | Azure Pipelines、複数の通話での負荷 |
 
 **Azureへの自動の反映は、いま止めています。** 費用がかからないように、[課金をなくす手順](setup-terraform.md#7-課金をなくす)を用意しました。もう一度使うときは、同じ章の「再開するとき」に従います。リポジトリの名前を変えたので、`infra/setup` での `terraform apply` が必ず要ります。
