@@ -44,7 +44,12 @@ def say(*words):
 def screen():
     """画面にある言葉と、その真ん中の位置、押せるか。"""
     found = []
-    for node in re.findall(r"<node [^>]*>", phone.dump_hierarchy()):
+    try:
+        shown = phone.dump_hierarchy()
+    except uiautomator2.exceptions.HTTPError:  # 端末の電波を切り替えると、画面を読む道具との接続も切れることがある
+        time.sleep(2)
+        shown = phone.dump_hierarchy()
+    for node in re.findall(r"<node [^>]*>", shown):
         part = dict(re.findall(r'([\w-]+)="([^"]*)"', node))
         words = " ".join(filter(None, (part.get("text"), part.get("content-desc"), part.get("hint"))))
         if words:
@@ -511,8 +516,11 @@ def offline(peer):
         link.cut()
         expect(OFFLINE, seconds=20)
         describe("圏外の通話")
-        if APP not in adb("shell", "dumpsys", "vibrator_manager"):
-            raise Failed("切れたことを、振動で知らせていない")
+        limit = time.time() + 10  # アプリは、一瞬の途切れで鳴らさないように、少し待ってから知らせる
+        while APP not in adb("shell", "dumpsys", "vibrator_manager"):
+            if time.time() > limit:
+                raise Failed("切れたことを、振動で知らせていない")
+            time.sleep(0.5)
         say("○ 切れたことを、振動で知らせた")
         back = link.heal(after=25)
         expect(OFFLINE, shown=False, seconds=30)

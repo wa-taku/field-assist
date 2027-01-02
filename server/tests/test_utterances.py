@@ -367,9 +367,9 @@ def test_only_connections_in_use_can_fail_the_translation():
     run(scenario)
 
 
-def refuse(remote: Remote) -> None:
+def refuse(remote: Remote, reason: str = "RESOURCE_EXHAUSTED") -> None:
     remote.emit("error", TranslationModelError(
-        timestamp=0, label="x", error=RuntimeError("RESOURCE_EXHAUSTED"), recoverable=False))
+        timestamp=0, label="x", error=RuntimeError(reason), recoverable=False))
 
 
 def test_an_utterance_is_tried_again_when_its_connection_is_refused():
@@ -394,8 +394,110 @@ def test_an_utterance_is_tried_again_when_its_connection_is_refused():
         assert call.played == [0.1, 0.2]
 
         await call.speak()  # 待機していた2番の接続を使う
-        refuse(connections[2])
-        refuse(connections[-1])  # やり直しても断られたら、上に伝える
+        refuse(connections[2], "network is unreachable")
+        refuse(connections[-1], "network is unreachable")  # やり直してもつながらなければ、上に伝える
+        assert len(call.errors) == 1
+        await call.close()
+    run(scenario)
+
+
+def test_only_one_utterance_is_given_up_when_gemini_is_full():
+    async def scenario():
+        call = Call()
+        connections = call.service.connections
+
+        async def refused_twice():
+            spare = call.session._standby.session
+            await call.speak()
+            refuse(spare)
+            refuse(connections[-1])  # やり直し
+
+        await refused_twice()  # まだ一度も訳せていなくても、設定の誤りとはみなさない
+        assert not call.errors
+        await call.speak()  # 諦めた発言を待たずに、次の訳を流す
+        used = next(c for c in connections if c.speech and not c.closed and c is not connections[2])
+        used.hear("Please call me Sato.")
+        used.say("サトウと呼んでください。", 0.2)
+        await call.sound(1)
+        assert call.played == [0.2] and not call.errors
+        await call.sound(8)
+
+        await refused_twice()
+        assert not call.errors  # 訳せた後なので、また1つ目から数える
+        await call.sound(1)
+        await refused_twice()
+        assert len(call.errors) == 1  # 続けて訳せなければ、翻訳できないことを画面に出す
+        await call.close()
+    run(scenario)
+
+
+def test_connections_are_opened_only_when_needed_if_there_is_no_room():
+    async def scenario():
+        call = Call()
+        connections, roomy = call.service.connections, False
+        call.model.roomy = lambda: roomy
+        opened = lambda: [i for i, c in enumerate(connections) if not c.closed]
+        assert opened() == [0]
+        await call.sound(utterances.PROBE_SECONDS + 1)
+        assert opened() == []  # 話していない間は、1つも使わない
+
+        await call.speak()
+        assert opened() == [1]
+        assert connections[1].speech == pytest.approx(1.0, abs=0.05)  # 出だしから届く
+        connections[1].hear("Please wait.")
+        connections[1].say("待ってください。", 0.1)
+        await call.sound(1.5)
+        assert opened() == [1]  # 遅れて届く続きを待つ
+        await call.sound(utterances.SHORT_LINGER)
+        assert opened() == [] and call.played == [0.1]
+
+        roomy = True
+        await call.sound(0.5)
+        assert opened() == [2]  # 余裕ができたら、次の発言の前に開いておく
+        await call.sound(60)
+        assert opened() == [2]
+        roomy = False
+        await call.sound(0.5)
+        assert opened() == []
+        assert len(connections) == 3 and not call.errors
+        await call.close()
+    run(scenario)
+
+
+def test_a_spare_connection_is_used_even_after_the_room_runs_out():
+    async def scenario():
+        call = Call()
+        connections = call.service.connections
+        call.model.roomy = lambda: False
+        await call.speak()  # 通話の始めの接続が、まだ残っている
+        assert len(connections) == 1 and connections[0].speech > 0.9
+        await call.close()
+        assert all(c.closed for c in connections)
+    run(scenario)
+
+
+def test_a_late_answer_to_a_short_word_is_waited_for_without_room():
+    async def scenario():
+        call = Call()
+        connections = call.service.connections
+        call.model.roomy = lambda: False
+        await call.sound(utterances.PROBE_SECONDS + 1)
+        await call.sound(0.3, 0.3)
+        await call.sound(4.5)  # つなぐのに時間がかかり、返事が遅れている
+        connections[1].hear("Yes.")
+        connections[1].say("はい。", 0.1)
+        await call.sound(1)
+        assert call.played == [0.1]
+        await call.close()
+    run(scenario)
+
+
+def test_wrong_settings_are_told_before_anyone_speaks_even_without_room():
+    async def scenario():
+        call = Call()
+        call.model.roomy = lambda: False
+        await call.sound(1)
+        refuse(call.service.connections[0], "permission denied")
         assert len(call.errors) == 1
         await call.close()
     run(scenario)

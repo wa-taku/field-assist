@@ -4,6 +4,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qsl
@@ -13,11 +15,12 @@ import jwt
 import numpy as np
 import pytest
 from aiohttp import test_utils, web
+from google.auth.credentials import Credentials
 from livekit import rtc
 
 from agent import (check, glossary, google_federation, interpreter, languages, listening, models,
                    utterances)
-from agent.archive import CaptionArchive
+from agent.archive import CaptionArchive, RoomWatch
 from agent.captions import Caption, CaptionBuilder, already_in, encode, same_words, tidy
 from agent.glossary import Glossary
 from agent.hearing import HearingCheck, SpeechGate, overlaps
@@ -472,6 +475,74 @@ async def test_archive_sends_the_latest_captions_and_retries(monkeypatch):
     assert [(c["id"], c["source"], c["translation"]) for c in batch] == [
         ("k-1", "配電盤", "Distribution board"), ("k-2", "Yes", "")]
     assert all(c["spoken_at"] > 1_700_000_000 for c in batch)
+
+
+async def test_agent_learns_whether_there_is_room_for_connections(monkeypatch):
+    monkeypatch.setattr("agent.archive.ROOM_SECONDS", 0.01)
+    answers, asked = {"status": 200, "data": {"roomy": True}}, []
+
+    async def handler(request):
+        claims = jwt.decode(request.headers["authorization"].removeprefix("Bearer "), "s" * 32,
+                            algorithms=["HS256"], audience="connections")
+        asked.append(claims["sub"])
+        return web.json_response(**answers)
+
+    async def becomes(expected):
+        async with asyncio.timeout(5):
+            while watch() is not expected:
+                await asyncio.sleep(0.01)
+
+    app = web.Application()
+    app.router.add_get("/v1/internal/broadcasts/{room}/connections", handler)
+    server = test_utils.TestServer(app)
+    await server.start_server()
+    watch = RoomWatch(str(server.make_url("/")), "s" * 32, "b_1")
+    try:
+        assert not watch()  # 分かるまでは、余裕がないとみなす
+        monkeypatch.setattr("agent.archive.ROOM_SECONDS", 1)
+        await becomes(True)
+        monkeypatch.setattr("agent.archive.ROOM_SECONDS", 0.01)
+        for trouble in ({"data": {"roomy": False}}, {"status": 503}, {"data": {}}, {"data": []}):
+            answers = {"status": 200} | trouble
+            await becomes(False)
+            answers = {"data": {"roomy": True}}
+            await becomes(True)  # 失敗しても、たずね続ける
+        assert set(asked) == {"b_1"}
+    finally:
+        await watch.aclose()
+        await server.close()
+
+
+async def test_every_connection_shares_one_google_sign_in(monkeypatch):
+    """発言ごとに権限を取り直すと、その分だけ訳が遅れる。"""
+    monkeypatch.setenv("TRANSLATION_ENGINE", "gemini")
+    monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "demo")
+    monkeypatch.setattr(models, "_CREDENTIALS", models._SharedCredentials())
+    found, refreshed = [], []
+
+    class Account(Credentials):
+        def refresh(self, request):
+            time.sleep(0.05)
+            refreshed.append(1)
+            self.token = f"token-{len(refreshed)}"
+            self.expiry = datetime.now(UTC).replace(tzinfo=None) + timedelta(hours=1)
+
+    def default(scopes):
+        found.append(scopes)
+        account = Account()
+        account._quota_project_id = "billed"
+        return account, "demo"
+
+    monkeypatch.setattr(google.auth, "default", default)
+    shared = [models.create_model(*pair, GLOSSARY).inner._opts.credentials
+              for pair in (("en", "ja"), ("ja", "en"))]
+    assert shared[0] is shared[1] is not None and not found  # 始めるだけでは、取りに行かない
+    await asyncio.gather(*(asyncio.to_thread(c.refresh, None) for c in shared * 3))
+    assert (shared[0].token, len(found), len(refreshed)) == ("token-1", 1, 1)
+    assert shared[0].quota_project_id == "billed"  # 手元のPCの認証では、費用を付ける先に使う
+    shared[0].expiry = datetime.now(UTC).replace(tzinfo=None)  # 1時間たった
+    shared[1].refresh(None)
+    assert (shared[0].token, len(found)) == ("token-2", 1)
 
 
 async def test_a_refused_caption_does_not_hold_back_the_others(monkeypatch):

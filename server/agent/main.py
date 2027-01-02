@@ -7,7 +7,7 @@ import os
 from livekit.agents import AgentServer, AutoSubscribe, JobContext, cli
 
 from . import VERSION, google_federation
-from .archive import CaptionArchive, fetch_context
+from .archive import CaptionArchive, RoomWatch, fetch_context
 from .glossary import GLOSSARY, Glossary
 from .interpreter import Interpreter
 from .models import create_model, engine_name, split_name
@@ -47,13 +47,16 @@ server = AgentServer(load_fnc=load, load_threshold=0.99, shutdown_process_timeou
 async def translator(ctx: JobContext) -> None:
     ctx.init_recording(NO_RECORDING)
     await ctx.connect(auto_subscribe=AutoSubscribe.AUDIO_ONLY)
-    context = {}
+    context, options = {}, {}
     if api_url := os.environ.get("API_URL"):
-        context = await fetch_context(api_url, os.environ["LIVEKIT_API_SECRET"], ctx.room.name)
+        secret = os.environ["LIVEKIT_API_SECRET"]
+        options["roomy"] = room_watch = RoomWatch(api_url, secret, ctx.room.name)
+        ctx.add_shutdown_callback(room_watch.aclose)
+        context = await fetch_context(api_url, secret, ctx.room.name)
     glossary = Glossary.load(GLOSSARY, context.get("scene"), context.get("topic", ""))
     interpreter = Interpreter(ctx.room, glossary, engine_name(), create_model,
                               leave=lambda: ctx.shutdown("duplicate"),
-                              archive=create_archive(ctx))
+                              archive=create_archive(ctx), **options)
     ctx.add_shutdown_callback(interpreter.aclose)
     interpreter.start()
     log.info("translator version %s", VERSION)

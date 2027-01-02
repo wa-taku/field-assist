@@ -70,7 +70,7 @@ tf apply -lock-timeout=10m "$plan"
 hide_url
 url=$(tf output -raw url)
 if [ "$(tf output -raw running)" = true ]; then
-  for app in api agent; do
+  for app in $(tf output -json apps | jq --raw-output '.[]'); do
     ready=false
     for _ in $(seq 60); do
       if az containerapp show --resource-group "$group" --name "$app" --output json |

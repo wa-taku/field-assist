@@ -31,7 +31,7 @@
 
 どちらも、動かすもの（[`server/livekit/`](../server/livekit/)）は同じです。迷ったらAをお勧めします。
 
-同じWi-Fiの中で試すだけなら、VMは要りません。LiveKitもPCの中で動きます（[手元のPCで動かして試す](trial.md)）。
+証明書を用意する前にデモだけしたいなら、[証明書なしの手順](setup-livekit-demo.md)があります。同じWi-Fiの中で試すだけなら、VMは要りません。LiveKitもPCの中で動きます（[手元のPCで動かして試す](trial.md)）。
 
 ## 2. 用意するもの
 

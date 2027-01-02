@@ -21,7 +21,7 @@ createdb -h 127.0.0.1 -U assist assist
 
 cat >"$out/livekit.yaml" <<EOF
 port: 7880
-rtc: {tcp_port: 7881, udp_port: 7882, use_external_ip: false}
+rtc: {tcp_port: 7881, udp_port: 7882, use_external_ip: false, force_tcp: ${TCP_ONLY:-false}}
 keys: {devkey: $secret}
 webhook: {api_key: devkey, urls: ["http://127.0.0.1:8000/v1/livekit/webhook"]}
 EOF

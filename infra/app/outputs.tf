@@ -12,6 +12,11 @@ output "running" {
   value = var.running
 }
 
+output "apps" {
+  description = "動き出すのを待つコンテナーアプリ"
+  value       = ["api", var.livekit_demo ? local.livekit_demo_app : "agent"]
+}
+
 output "livekit_public_host" {
   description = "自社のドメインを使うとき、CNAMEで向ける先"
   value       = one(module.livekit[*].public_host)

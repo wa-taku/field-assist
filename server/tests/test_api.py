@@ -504,6 +504,33 @@ async def test_translated_calls_never_exceed_the_limit(world, monkeypatch):
     assert {r.json()["detail"] for r in results if r.status_code == 409} == {"translation_full"}
 
 
+@pytest.mark.parametrize("world", [{"gemini_connections": 12}], indirect=True)
+async def test_agents_are_told_when_connections_run_short(world):
+    async def ask(room, aud="connections"):
+        r = await world.client.get(f"/v1/internal/broadcasts/{first}/connections",
+                                   headers=authorization("s" * 32, room, aud))
+        return r.json()["roomy"] if r.status_code == 200 else r.status_code
+
+    (first, _, a), (second, _, b), (third, _, c), (local, _, d) = await calls(world, 4)
+    await a.join(first)
+    await b.join(second)
+    await d.join(local, "ja")  # 同じ言語の通話は、Geminiを使わない
+    assert await ask(first) is True
+    await c.join(third)
+    assert await ask(first) is False
+    await c.post(f"/v1/broadcasts/{third}/leave")
+    assert await ask(first) is True
+    assert (await ask("b_other"), await ask(first, "context")) == (403, 401)
+
+
+async def test_there_is_always_room_without_a_limit(world):
+    [(first, _, a)] = await calls(world, 1)
+    await a.join(first)
+    r = await world.client.get(f"/v1/internal/broadcasts/{first}/connections",
+                               headers=authorization("s" * 32, first, "connections"))
+    assert r.json() == {"roomy": True}
+
+
 @pytest.mark.parametrize("world", [{"max_translated_calls": 1}], indirect=True)
 async def test_same_language_calls_are_not_limited(world):
     (first, _, a), (second, _, b), (third, _, _) = await calls(world, 3)

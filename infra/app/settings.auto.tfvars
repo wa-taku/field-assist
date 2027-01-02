@@ -24,10 +24,11 @@ assist_voice = "off"
 # ---- 台数 ----
 running        = true # falseにすると止まる
 api_replicas   = 1    # 2にすると、1つが落ちても使える
-agent_replicas = 1    # 1つで同時に5組まで。Geminiの同時接続の上限も引き上げる（1組につき6本）
+agent_replicas = 1    # 1つで同時に5組まで。Geminiの同時接続の上限も合わせて引き上げる（1組につき2本）
 
 # Geminiの同時接続の上限。Google Cloudで引き上げが認められたら、その数に直す
-# 20本なら同時に3組まで。超える通話は「混み合っています」と断り、通話中の人の訳を守る
+# 20本なら同時に10組まで（翻訳エージェントが1つなら5組）。超える通話は「混み合っています」と断る
+# 6で割った数の組までは、次の発言のための接続を待たせておき、訳を早く出す
 gemini_connections = 20
 
 # ---- ブラウザ版 ----
@@ -46,6 +47,10 @@ allowed_origins = ["http://localhost:8080"]
 #   domain           = "livekit.example.co.jp"
 #   certificate      = "livekit" # domain のために購入したApp Service証明書の名前
 # }
+
+# ---- デモのときだけ：LiveKitもContainer Appsで動かす。ドメインも証明書も要らない（docs/setup-livekit-demo.md） ----
+# 録画と、443番しか通さないネットワークからの通話はできない
+# livekit_demo = true
 
 # ---- Microsoft Entra External ID（docs/setup-entra.md） ----
 # entra = {

@@ -144,13 +144,21 @@ module "livekit" {
 }
 
 locals {
-  livekit = var.livekit_server == null ? {
-    url     = var.livekit_cloud.url
-    api_key = var.livekit_cloud.api_key
-    secret  = "livekit-api-secret"
-    } : {
-    url     = module.livekit[0].url
-    api_key = module.livekit[0].api_key
-    secret  = "livekit-server-secret"
-  }
+  livekit = (
+    var.livekit_demo ? {
+      url     = "wss://${local.livekit_demo_host}"
+      api_key = "assist"
+      secret  = "livekit-server-secret"
+    } :
+    var.livekit_server != null ? {
+      url     = module.livekit[0].url
+      api_key = module.livekit[0].api_key
+      secret  = "livekit-server-secret"
+    } :
+    {
+      url     = var.livekit_cloud.url
+      api_key = var.livekit_cloud.api_key
+      secret  = "livekit-api-secret"
+    }
+  )
 }

@@ -40,6 +40,7 @@ _HAS_CAPTIONS = f"""({_CAPTIONS_KEPT}
 
 WAIT_SECONDS = 5  # データベースにつながるのを待つ時間。アプリは15秒で諦めるので、その前に断る
 
+CONNECTIONS_PER_CALL = 6  # 次の発言のための接続を待たせておく通話が、Geminiに同時に開く接続の、ほぼ最大
 MAX_REPORT_ATTEMPTS = 3
 # 作りかけのまま止まったもの（APIが落ちたなど）と、失敗したものを、やり直すまでの時間
 _REPORT_LOST = "(r.state = 'working' AND r.changed_at < now() - interval '5 minutes')"
@@ -198,6 +199,13 @@ class Store:
             self._params | {"only": only})).fetchall()
         return {r["broadcast_id"] for r in rows
                 if len({languages.base(code) for code in r["languages"]}) > 1}
+
+    async def has_room(self) -> bool:
+        """すべての通話が、次の発言のための接続を待たせておいても、Geminiの上限に収まるか。"""
+        if not (limit := self._config.gemini_connections):
+            return True
+        async with self._pool.connection() as c:
+            return len(await self._translated_calls(c)) * CONNECTIONS_PER_CALL <= limit
 
     async def needs_translation(self, c: AsyncConnection, broadcast_id: str) -> bool:
         return broadcast_id in await self._translated_calls(c, broadcast_id)

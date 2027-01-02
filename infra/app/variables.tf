@@ -43,8 +43,27 @@ variable "livekit_server" {
   default = null
 
   validation {
-    condition     = var.livekit_server != null || var.livekit_cloud != null
-    error_message = "livekit_cloud か livekit_server のどちらかを指定してください。"
+    condition     = var.livekit_server != null || var.livekit_cloud != null || var.livekit_demo
+    error_message = "livekit_cloud、livekit_server、livekit_demo のどれかを指定してください。"
+  }
+  validation {
+    condition     = !var.livekit_demo || var.livekit_server == null
+    error_message = "livekit_demo と livekit_server は、どちらか1つにしてください。"
+  }
+}
+
+variable "livekit_demo" {
+  description = "LiveKitもContainer Appsで動かす。証明書は要らないが、443番しか通さないネットワークからは通話できない。デモ専用"
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.livekit_demo || var.recording == null
+    error_message = "デモ用の構成（livekit_demo）では、録画を使えません。recording を消してください。"
+  }
+  validation {
+    condition     = !var.livekit_demo || var.agent_replicas == 1
+    error_message = "デモ用の構成（livekit_demo）では、LiveKitも翻訳エージェントも1つだけです。agent_replicas を1にしてください。"
   }
 }
 
@@ -151,7 +170,18 @@ variable "gemini_connections" {
 
   validation {
     condition     = var.gemini_connections >= 6
-    error_message = "1組の通話で6本使うので、6以上にしてください。"
+    error_message = "1組だけの通話でも6本ほど使うので、6以上にしてください。"
+  }
+}
+
+variable "gemini_connections_per_call" {
+  description = "1組の通話に見込むGeminiの接続の数。6にすると受け付ける通話が減り、いつも接続を待たせて訳を早く出せる"
+  type        = number
+  default     = 2
+
+  validation {
+    condition     = var.gemini_connections_per_call >= 2 && var.gemini_connections_per_call <= 6
+    error_message = "2から6にしてください。2より少ないと、混んだときに訳が抜けます。"
   }
 }
 

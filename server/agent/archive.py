@@ -1,4 +1,4 @@
-"""APIとのやり取り。通話の背景を受け取り、残す設定の通話なら字幕を送って保存する。"""
+"""APIとのやり取り。通話の背景と、接続の数の余裕を受け取り、残す設定の通話なら字幕を送って保存する。"""
 
 import asyncio
 import contextlib
@@ -18,6 +18,7 @@ MAX_BATCH = 200
 REFUSED = (400, 413, 422)  # 同じ内容を送り直しても、受け付けられない
 CLOSE_SECONDS = 8  # 通話が終わった後、残りを送り切るまで待つ時間
 CONTEXT_SECONDS = 3  # 通話の背景を待つ時間。届かなければ、背景なしで訳し始める
+ROOM_SECONDS = 5  # 接続の数の余裕を、APIにたずねる間隔
 
 
 def authorization(secret: str, room: str, audience: str) -> dict[str, str]:
@@ -42,6 +43,44 @@ async def fetch_context(api_url: str, secret: str, room: str) -> dict:
     except (aiohttp.ClientError, TimeoutError) as e:
         log.error("translating without the context of the call: %s", e)
         return {}
+
+
+class RoomWatch:
+    """Geminiに同時に開ける接続の数に余裕があるかを、APIに繰り返したずねる。
+
+    通話ごとに別の処理で動くので、ほかの通話の数はAPIだけが知っている。分からない間は、余裕がないとみなす。
+    使う接続が減るだけで、翻訳は続けられる。
+    """
+
+    def __init__(self, api_url: str, secret: str, room: str) -> None:
+        self._url = f"{api_url.rstrip('/')}/v1/internal/broadcasts/{room}/connections"
+        self._secret, self._room = secret, room
+        self._roomy = False
+        self._task = asyncio.create_task(self._run())
+
+    def __call__(self) -> bool:
+        return self._roomy
+
+    async def _run(self) -> None:
+        async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=ROOM_SECONDS), raise_for_status=True) as http:
+            while True:
+                roomy = False
+                try:
+                    async with http.get(self._url, headers=authorization(
+                            self._secret, self._room, "connections")) as r:
+                        roomy = (await r.json())["roomy"] is True
+                except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as e:
+                    log.warning("could not learn whether there is room for connections: %s", e)
+                if roomy != self._roomy:
+                    log.info("spare connections: %s", "on" if roomy else "off")
+                self._roomy = roomy
+                await asyncio.sleep(ROOM_SECONDS)
+
+    async def aclose(self) -> None:
+        self._task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._task
 
 
 class CaptionArchive:

@@ -67,10 +67,12 @@ def _is_microphone(person: rtc.RemoteParticipant, track: rtc.RemoteTrackPublicat
 class Interpreter:
     def __init__(self, room: rtc.Room, glossary: Glossary, engine: str,
                  create_model: Callable[[str, str, Glossary], UtteranceModel],
-                 leave: Callable[[], None], archive: CaptionArchive | None = None) -> None:
+                 leave: Callable[[], None], archive: CaptionArchive | None = None,
+                 roomy: Callable[[], bool] = lambda: True) -> None:
+        """roomyは、Geminiに同時に開ける接続の数に余裕があるか。"""
         self._room, self._glossary, self._engine = room, glossary, engine
         self._create_model = create_model
-        self._leave, self._archive = leave, archive
+        self._leave, self._archive, self._roomy = leave, archive, roomy
         self._enabled = True
         self._off_for: set[str] = set()  # 翻訳を切ったときにいた人
         self._sessions: dict[Pair, TranslationSession] = {}
@@ -289,6 +291,7 @@ class Interpreter:
         model.on_audio = lambda frame: check.on_audio(frame.duration, hearing.loudness(frame))
         model.on_speaking = check.on_voice
         model.on_picked_up, model.overlapped = on_picked_up, overlapped
+        model.roomy = self._roomy
         model.on_source, model.on_translation = on_heard, on_translated
         model.on_voice = lambda frame, at: self._voices.add(pair.speaker, pair.target, frame, at)
         model.likeness, model.voices_end = self._voices.likeness, self._voices.end
