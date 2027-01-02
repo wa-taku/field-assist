@@ -13,5 +13,8 @@ github_subject = "repo:wa-taku@107201387/field-assist@1512706680:ref:refs/heads/
 # Geminiを使うGoogle Cloudのプロジェクト。消すと、次に動かしたときに許可も消える
 google_project = "remote-assist-translator"
 
+# 「AIに聞く」で使うAIと声を、Azureに置く。置くだけなら費用はかからない（docs/work-assistant.md）
+azure_ai = true
+
 # LiveKitを自社のVMで動かすときに true にする（docs/setup-livekit-vm.md）
 # livekit_certificate = true

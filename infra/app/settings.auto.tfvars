@@ -15,11 +15,11 @@ translation_engine = "gemini"
 # off = 作らない / fake = テスト用 / gemini = 本物
 summary_engine = "off"
 
-# ---- 映像を見て答える作業支援AI（先に docs/work-assistant.md の「Azureのサーバーで使う」を行う） ----
+# ---- AIに聞く（docs/work-assistant.md）。azure は、先に infra/setup の terraform apply で、AIを置いておく ----
 # off = 使わない / fake = テスト用 / azure = 本物 / gemini = 本物。画像が国外に残りうるので、顧客の画像には使わない
-assist_engine = "off"
+assist_engine = "azure"
 # その質問を声でして、答えを声で聞く。上が off なら使えない。off = 使わない / fake = テスト用 / azure = 本物
-assist_voice = "off"
+assist_voice = "azure"
 
 # ---- 台数 ----
 running        = true # falseにすると止まる

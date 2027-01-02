@@ -142,6 +142,9 @@ run "google_trusts_only_the_server" {
 }
 
 run "azure_ai_is_optional" {
+  variables {
+    azure_ai = false
+  }
   assert {
     condition     = output.app.azure_ai_url == null && output.app.azure_speech == null && length(azurerm_cognitive_account.ai) == 0 && length(azurerm_role_assignment.ai) == 0
     error_message = "azure_ai を指定しないときに、AIを置こうとしています"

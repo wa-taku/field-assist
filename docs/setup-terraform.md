@@ -8,7 +8,7 @@
 
 | 場所 | 作るもの | 動かす人 |
 |---|---|---|
-| [`infra/setup`](../infra/setup/) | リソースグループ、レジストリ、秘密の値の置き場所（Key Vault）、サーバーとCI/CDのID、権限、Google Cloud側の許可 | **サブスクリプションの所有者**。最初と、権限を変えるとき |
+| [`infra/setup`](../infra/setup/) | リソースグループ、レジストリ、秘密の値の置き場所（Key Vault）、サーバーとCI/CDのID、権限、Google Cloud側の許可、[AIに聞く](work-assistant.md)のAI | **サブスクリプションの所有者**。最初と、権限を変えるとき |
 | [`infra/app`](../infra/app/) | ネットワーク、データベース、APIと翻訳エージェント。録画を使うときは、録画係と保存先も | **CI/CD** |
 
 - **CI/CDは権限を配れません。** 触れるのは、このサービスのリソースグループと、stateの保存先だけです。
@@ -29,7 +29,7 @@
 
 [Azureの価格API](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices)で2026-12-27に確認した、東日本の単価（米ドル、税別）から計算しました。ロードバランサーとIPアドレスは、自分のネットワークの中で動かすとAzureが自動で作るもので、数は想定です。通信量と、5GBを超えるログは別にかかります。Key Vaultとstateの保存にも少額かかります。
 
-**LiveKit CloudとGeminiの料金は含みません。** 録画を使うときの費用は[6章](#6-録画を使う)にあります。
+**LiveKit Cloud、Gemini、[AIに聞く](work-assistant.md)の料金は含みません。** AIは、置くだけなら費用はかかりません。 録画を使うときの費用は[6章](#6-録画を使う)にあります。
 
 ## 1. 用意するもの
 
@@ -150,6 +150,7 @@ az keyvault secret show --vault-name "$(az keyvault list --resource-group remote
 | External IDでサインインする | `entra` の4つ（[手順](setup-entra.md)） |
 | PCのブラウザから試す | `allowed_origins`。最初は、`--web-port 8080` で動かしたものだけを許可している。本番では消す |
 | 録画を使う | `recording`（下の6章）。**先に `infra/setup` をもう一度動かす** |
+| AIに聞くを止める | `assist_engine` と `assist_voice` を `"off"` にする（[AIに聞く](work-assistant.md#azureのサーバーで使う)） |
 | LiveKitを自社のVMで動かす | `livekit_server`（[手順](setup-livekit-vm.md)） |
 | 証明書もLiveKit Cloudもなしにデモをする | `livekit_demo`（[手順](setup-livekit-demo.md)）。デモ専用 |
 
@@ -234,7 +235,7 @@ az containerapp job execution list --resource-group remote-assist --name recorde
    az disk list --resource-group $GROUP --query "[?starts_with(name, 'livekit')].id" --output tsv | xargs -r az disk delete --yes --ids
    ```
 
-4. 残ったものを確かめます。Key Vault、マネージドID 3つ、仮想ネットワーク、Log Analytics（録画を使っていたときは、保存先のストレージも）だけになり、最後に `false` と出れば終わりです。
+4. 残ったものを確かめます。Key Vault、AIに聞くのためのAI（使わなければ費用はかからない）、マネージドID 3つ、仮想ネットワーク、Log Analytics（録画を使っていたときは、保存先のストレージも）だけになり、最後に `false` と出れば終わりです。
 
    ```sh
    az resource list --resource-group $GROUP --query '[].{name:name,type:type}' --output table

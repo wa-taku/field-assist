@@ -217,10 +217,14 @@ run "summary" {
   }
 }
 
-run "assist_is_off_by_default" {
+run "assist_can_be_turned_off" {
+  variables {
+    assist_engine = "off"
+    assist_voice  = "off"
+  }
   assert {
     condition     = one([for e in azurerm_container_app.api.template[0].container[0].env : e.value if e.name == "ASSIST_ENGINE"]) == "off" && !contains([for e in azurerm_container_app.api.template[0].container[0].env : e.name], "GOOGLE_CLOUD_PROJECT")
-    error_message = "指定していないのに、画像をAIに送れるようになっています"
+    error_message = "止めたのに、画像をAIに送れるようになっています"
   }
 }
 
@@ -405,11 +409,41 @@ run "needs_livekit" {
   expect_failures = [var.livekit_server]
 }
 
+run "assist_needs_the_ai_first" {
+  command = plan
+  variables {
+    translation_engine = "fake"
+    assist_engine      = "azure"
+    assist_voice       = "azure"
+  }
+  override_data {
+    target = data.terraform_remote_state.setup
+    values = {
+      outputs = {
+        app = {
+          location            = "japaneast"
+          resource_group      = "remote-assist"
+          suffix              = "abcd1234"
+          registry            = "assistabcd1234.azurecr.io"
+          key_vault_id        = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.KeyVault/vaults/assist-abcd1234"
+          key_vault_uri       = "https://assist-abcd1234.vault.azure.net/"
+          server_identity     = { id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.ManagedIdentity/userAssignedIdentities/assist", client_id = "a" }
+          livekit_identity_id = "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/remote-assist/providers/Microsoft.ManagedIdentity/userAssignedIdentities/livekit"
+          google              = null
+        }
+      }
+    }
+  }
+  expect_failures = [azurerm_container_app.api]
+}
+
 run "recording_needs_the_permission_first" {
   command = plan
   variables {
     recording          = { storage_account = "examplerecordings" }
     translation_engine = "fake"
+    assist_engine      = "off"
+    assist_voice       = "off"
   }
   override_data {
     target = data.terraform_remote_state.setup

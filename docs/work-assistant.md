@@ -7,7 +7,7 @@
 | 通話中の支援者 | 通話の画面の「AIに聞く」 | 相手から届いている映像の1枚 |
 | 1人で作業する人（通話は不要） | 最初の画面の「AIに聞く」 | その場で撮る写真 |
 
-**初期設定では使えません。** 本物のAIは、[Azureの東日本に置くもの](#azureのaiを使う)を第一候補にしています。**実際のAzureでは、まだ動かしていません。** それまでは、テスト用の答えか、[手元のPCで動かすAI](#手元のpcで無料で試す)で試せます。AzureのAIの正しさは、まだ写真で確かめていません（[確かめる道具](../poc/vision/README.md)）。
+**Azureのサーバーでは、本物のAIと声を使う設定にしてあります。** 先に、[AIをAzureの東日本に置いて](#azureのaiを使う)おきます。**実際のAzureでは、まだ動かしていません。** 手元のPCのサーバーでは、初めは使えません。テスト用の答えか、[手元のPCで動かすAI](#手元のpcで無料で試す)で試せます。AzureのAIの正しさは、まだ写真で確かめていません（[確かめる道具](../poc/vision/README.md)）。
 
 どのAIを選んだか、試した結果がどうだったかは [AIに聞く機能の調査](work-assistant-study.md) にあります。
 
@@ -141,7 +141,7 @@ ASSIST_MODEL=gemma4:e4b
 
 AIを置くだけなら費用はかからず、質問した分だけかかります。GPT-6 Lunaなら、1回0.1円に届かない見込みです。鍵は作らず、サーバーと、設定した人のIDだけが使えます。
 
-1. **AIを置きます。** `infra/setup/terraform.tfvars` に `azure_ai = true` を加え、サブスクリプションの所有者が `infra/setup` の `terraform apply` を行います（[手順](setup-terraform.md#2-最初の準備1回だけ)の2と同じ操作）。`0 to destroy` であることを確かめて `yes` と入力します。東日本に、GPT-6 LunaとGPT-6.1 Terraの2つが置かれます。
+1. **AIを置きます。** サブスクリプションの所有者が `infra/setup` の `terraform apply` を行います（[手順](setup-terraform.md#2-最初の準備1回だけ)の2と同じ操作）。`0 to destroy` であることを確かめて `yes` と入力します。東日本に、GPT-6 LunaとGPT-6.1 Terraの2つが置かれます。`infra/setup/terraform.tfvars` の `azure_ai = true` が、置くという設定です。無料試用などの契約には、このAIの割り当てがありません（[契約の確かめ方と、置けないときの戻し方](setup-livekit-demo.md#aiに聞くの準備)）。
 2. **一時的なトークンを出します。** 手元のPCから試すときに使います。約1時間で切れます。人に見せず、チャットにも貼らないでください。
 
    ```sh
@@ -179,9 +179,10 @@ AIを置くだけなら費用はかからず、質問した分だけかかりま
 
 ## Azureのサーバーで使う
 
-1. [AzureのAIを置く手順](#azureのaiを使う)の1と、[Microsoftへの確認](work-assistant-study.md#4-microsoftに確かめること)を済ませます。
-2. `infra/app/settings.auto.tfvars` の `assist_engine` を `"azure"` にして `main` に入れます。声も使うなら、`assist_voice` も `"azure"` にします。鍵の追加は要りません。
-3. 了承を得た会社を有効にします。
+1. [AzureのAIを置く手順](#azureのaiを使う)の1を行います。**まだなら、反映は「AzureのAIを使うには、…」と出て止まります。動いているサーバーは変わりません。**
+2. 反映します。`infra/app/settings.auto.tfvars` の `assist_engine` と `assist_voice` は、`"azure"` にしてあります。鍵の追加は要りません。
+3. 顧客の画像を送る前に、[Microsoftへの確認](work-assistant-study.md#4-microsoftに確かめること)を済ませます。
+4. External IDでサインインするサーバーでは、了承を得た会社を有効にします。共通のコードでサインインするサーバーでは、全員が使えるので、この操作は要りません。
 
    ```sh
    az containerapp exec --resource-group remote-assist --name api --command bash
