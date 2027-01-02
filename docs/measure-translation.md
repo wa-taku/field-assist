@@ -67,6 +67,8 @@ docker compose run --rm --build --no-deps agent python -m agent.check connect
 
 初めに、Geminiにつなぐ時間が出ます。次に、似た文を続けて流し、「接続を待たせておく」と「話し始めてからつなぐ」の訳と、訳が聞こえるまでの時間を並べます。
 
+これまでの結果は[規模と台数](hosting.md#geminiに同時に開ける接続)にあります。
+
 - つなぐ時間が1秒より短く、正しい訳の数がほとんど同じなら、混んでいるときもそのまま使えます。
 - つなぐ時間が2秒以上かかるか、訳が明らかに減るなら、結果を知らせてください。それまでの間は、受け付ける通話を減らすと、いつも接続を待たせておく前の使い方に戻せます。手元のPCでは `MAX_TRANSLATED_CALLS=3`、Azureでは `gemini_connections_per_call = 6` にします。
 
